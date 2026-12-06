@@ -349,7 +349,7 @@ void BowedString::reset() {
             Player& pl = vo.pl[p];
             if (prepared_) pl.s.clear();
             pl.stage = 0; pl.active = false; pl.pending = false;
-            pl.fm = pl.speed = 0.f; pl.level = 0.f; pl.rampInit = false;
+            pl.fm = pl.speed = 0.f; pl.level = 0.f; pl.rampInit = false; pl.sub = 1;
             pl.nzHp = pl.nzLp = pl.nzLp2 = pl.hairLp = pl.hairHp = 0.f;
             pl.dispF0 = -1.f;
         }

@@ -485,7 +485,7 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
     if (ex == kImpulsion) fcN = 20000.f;
     const float fcBreath = 250.f * std::pow(48.f, hardness_);
     float E[kMaxRes], outw[kMaxRes], Nc[kMaxRes];
-    double sumA = 0.0, sumA2 = 0.0, sumRms2 = 0.0, sumF = 0.0, sumF2 = 0.0, sumS = 0.0;
+    double sumA = 0.0, sumA2 = 0.0, sumRms2 = 0.0, sumF = 0.0, sumF2 = 0.0, sumS = 0.0, sumN2 = 0.0;
     for (int k = 0; k < ms.count; ++k) {
         const float f = f1 * ms.ratio[k];
         if (f >= nyq) continue;
@@ -504,6 +504,7 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
         sumA += std::fabs(a);
         sumS += a;
         sumA2 += (double)a * a + (double)an * an;
+        sumN2 += (double)an * an;
         const float af = ms.ws[k] * ow * (ex == kPince ? 1.f / std::max(ms.ratio[k], 0.25f) : 1.f);
         sumF += std::fabs(af);
         sumF2 += (double)af * af;
@@ -520,6 +521,10 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
         // cosines after a short strike: a pluck of a many-mode low note really peaks at |sum a|)
         double est = std::sqrt(std::max(1e-12, sumA * 1.8 * std::sqrt(sumA2)));
         est = std::max(est, 0.85 * std::fabs(sumS));
+        est = std::max(est, 2.2 * std::sqrt(sumN2));  // a loud contact noise alone (random phases)
+#ifdef MO_DEBUG
+        std::fprintf(stderr, "sumA %g sumA2 %g sumS %g sumN2 %g estFlat %g est %g\n", sumA, sumA2, sumS, sumN2, estFlat, est);
+#endif
         // a mallet far too soft for this pitch just sounds soft: compensate at most +18 dB
         const double estFlat = std::sqrt(std::max(1e-12, sumF * 1.8 * std::sqrt(sumF2)));
         est = std::max(est, 0.125 * estFlat);
