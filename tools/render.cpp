@@ -1,5 +1,6 @@
 // Penombre — offline renderer: plays the generative song through the full engine and writes a WAV.
 //   penombre_render out.wav [seconds] [key=value ...]
+//   scene=<n> loads a factory scene (1-based) before the other keys.
 //   keys are parameter ids (e.g. g.style=0 g.tonic=2 t1.algo=1 t2.mix.engine=3) with PLAIN values.
 #include <chrono>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "Engine.h"
+#include "Scenes.h"
 #include "../tests/TestUtil.h"
 
 int main(int argc, char** argv) {
@@ -40,6 +42,13 @@ int main(int argc, char** argv) {
     for (int a = 3; a < argc; ++a) {
         const char* eq = std::strchr(argv[a], '=');
         if (!eq) continue;
+        if (!std::strncmp(argv[a], "scene=", 6)) {  // scene=<n> (1-based) applies a factory scene first
+            const pnb::Scene& sc = pnb::scene(std::atoi(eq + 1) - 1);
+            std::printf("scene: %s\n", sc.name.c_str());
+            for (const auto& v : sc.values) setPlain(v.first, v.second);
+            for (const auto& m : sc.mods) engine.assignMod(m.lfo, engine.paramIndex(m.paramId), m.amount);
+            continue;
+        }
         if (!std::strncmp(argv[a], "mod", 3)) {  // mod<lfo>:<paramId>=amount
             const char* colon = std::strchr(argv[a], ':');
             if (!colon) continue;
@@ -48,7 +57,7 @@ int main(int argc, char** argv) {
             engine.assignMod(lfo, engine.paramIndex(id), (float)std::atof(eq + 1));
             continue;
         }
-        setPlain(std::string(argv[a], eq), (float)std::atof(eq + 1));
+        setPlain(std::string((const char*)argv[a], eq), (float)std::atof(eq + 1));
     }
     setPlain("g.play", 1.f);
 

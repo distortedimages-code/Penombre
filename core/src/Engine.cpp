@@ -17,7 +17,7 @@ const double kBarsPerChord[5] = {0.5, 1.0, 2.0, 4.0, 8.0};
 // default engine and mix per track: piano, violin, poly, bass, choir, ondes
 const int kDefEngine[kNumTracks] = {(int)EngineType::Feutre, (int)EngineType::Archet, (int)EngineType::Poly60,
                                     (int)EngineType::Minotaure, (int)EngineType::Choeur, (int)EngineType::Ondes};
-const float kDefLevel[kNumTracks] = {-4.f, -7.f, -14.f, -6.f, -13.f, -8.f};
+const float kDefLevel[kNumTracks] = {-4.f, -2.f, -12.f, -13.f, -11.5f, -13.f};
 const float kDefPan[kNumTracks] = {-0.15f, 0.25f, -0.35f, 0.f, 0.1f, 0.3f};
 const float kDefEcho[kNumTracks] = {0.08f, 0.12f, 0.3f, 0.f, 0.08f, 0.3f};
 const float kDefRev[kNumTracks] = {0.3f, 0.4f, 0.3f, 0.04f, 0.55f, 0.45f};
@@ -129,6 +129,13 @@ void Engine::buildLayout() {
         ParamBuilder b(layout_, "fx.master.", "FX", MasterBus::kName);
         masterFirst_ = b.first();
         MasterBus::addParams(b);
+    }
+    // Effect sections read "Bande · Temps", "Réverbe · Espace"… so pages stay legible.
+    for (int i = echoFirst_; i < layout_.size(); ++i) {
+        ParamDef& d = layout_.defMutable(i);
+        const char* fx = i < reverbFirst_ ? TapeEcho::kName : i < masterFirst_ ? CloudsReverb::kName : MasterBus::kName;
+        if (d.section != fx) d.section = std::string(fx) + " · " + d.section;
+        if (d.id == "fx.master.volume") d.def = 6.f;  // the mix sits around -20 dBFS rms with headroom under the limiter
     }
     for (int k = 0; k < kNumLfos; ++k) {
         ParamBuilder b(layout_, "lfo" + std::to_string(k + 1) + ".", "MOD", "LFO " + std::to_string(k + 1));

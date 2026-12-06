@@ -100,9 +100,9 @@ static const ModelDef kModels[kNumModels] = {
     {kBodyViolin, 1.10f, 0.11f, 1.0f, 0.22f, 5.5f, 0.80f, 0.34f, 0.10f, 1.00f, 1.00f, 1.0f, 0.00f, 0.00f, 0.00f, 0.443f},
     {kBodyViola, 1.20f, 0.10f, 1.4f, 0.24f, 5.2f, 0.80f, 0.35f, 0.10f, 0.95f, 1.00f, 1.0f, 0.00f, 0.00f, 0.00f, 0.604f},
     {kBodyCello, 1.60f, 0.09f, 2.2f, 0.26f, 5.0f, 0.80f, 0.36f, 0.10f, 0.95f, 1.00f, 1.0f, 0.00f, 0.00f, 0.00f, 0.602f},
-    {kBodyBass, 2.00f, 0.08f, 4.5f, 0.30f, 4.6f, 0.80f, 0.38f, 0.10f, 0.90f, 1.05f, 1.1f, -0.05f, 0.00f, 0.00f, 0.632f},
+    {kBodyBass, 2.00f, 0.08f, 4.5f, 0.30f, 4.6f, 0.80f, 0.38f, 0.10f, 0.90f, 1.05f, 1.1f, -0.05f, 0.00f, 0.00f, 0.670f},
     {kBodyViolin, 1.00f, 0.10f, 1.0f, 0.22f, 5.5f, 0.80f, 0.34f, 0.10f, 0.80f, 0.95f, 2.0f, 0.30f, 0.40f, 0.15f, 0.602f},
-    {kBodyViol, 1.40f, 0.07f, 0.4f, 0.20f, 6.0f, 0.75f, 0.36f, 0.12f, 0.85f, 0.85f, 1.2f, 0.00f, 0.00f, 0.05f, 0.581f},
+    {kBodyViol, 1.40f, 0.07f, 0.4f, 0.20f, 6.0f, 0.75f, 0.36f, 0.12f, 0.85f, 0.85f, 1.2f, 0.00f, 0.00f, 0.05f, 0.623f},
 };
 const ModelDef& modelDef(int m) { return kModels[std::max(0, std::min(m, kNumModels - 1))]; }
 

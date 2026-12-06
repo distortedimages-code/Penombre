@@ -485,7 +485,35 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
     if (ex == kImpulsion) fcN = 20000.f;
     const float fcBreath = 250.f * std::pow(48.f, hardness_);
     float E[kMaxRes], outw[kMaxRes], Nc[kMaxRes];
-    double sumA = 0.0, sumA2 = 0.0, sumRms2 = 0.0, sumF = 0.0, sumF2 = 0.0, sumS = 0.0, sumN2 = 0.0;
+    double sumA = 0.0, sumA2 = 0.0, sumRms2 = 0.0, maxF = 0.0, sumS = 0.0, sumN2 = 0.0;
+    // near-degenerate modes (bell / glass doublets) beat: their joint amplitude is the maximum of their
+    // decaying beat envelope over the first second
+    float gA[4], gW[4], gAl[4];
+    int gN = 0;
+    auto flushGroup = [&]() {
+        if (gN == 0) return;
+        double G = std::fabs(gA[0]), s0 = gA[0];
+        if (gN > 1) {
+            float dwMax = 0.f;
+            for (int m = 1; m < gN; ++m) { s0 += gA[m]; dwMax = std::max(dwMax, std::fabs(gW[m] - gW[0])); }
+            const float T = std::min(1.f, kPi / std::max(dwMax, 1e-3f));
+            G = 0.0;
+            for (int j = 0; j <= 16; ++j) {
+                const float t = T * (float)j / 16.f;
+                double re = 0.0, im = 0.0;
+                for (int m = 0; m < gN; ++m) {
+                    const float d = gA[m] * std::exp(-gAl[m] * t), ph = (gW[m] - gW[0]) * t;
+                    re += d * std::cos(ph);
+                    im += d * std::sin(ph);
+                }
+                G = std::max(G, std::sqrt(re * re + im * im));
+            }
+        }
+        sumA += G;
+        sumA2 += G * G;
+        sumS += s0;
+        gN = 0;
+    };
     for (int k = 0; k < ms.count; ++k) {
         const float f = f1 * ms.ratio[k];
         if (f >= nyq) continue;
@@ -501,36 +529,37 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
         const float a = ms.ws[k] * er * ow;
         const float nc = 1.f / std::sqrt(1.f + (f / fcN) * (f / fcN));
         const float an = 0.5f * noise_ * ms.ws[k] * nc * ow;  // contact-noise share (random phase)
-        sumA += std::fabs(a);
-        sumS += a;
-        sumA2 += (double)a * a + (double)an * an;
+        if (gN > 0 && (gN == 4 || std::fabs(f / (gW[0] / kTwoPi) - 1.f) >= 0.012f)) flushGroup();
+        gA[gN] = a; gW[gN] = kTwoPi * f; gAl[gN] = materialAlpha(f) * ms.dk[k];
+        ++gN;
+        sumA2 += (double)an * an;
         sumN2 += (double)an * an;
         const float af = ms.ws[k] * ow * (ex == kPince ? 1.f / std::max(ms.ratio[k], 0.25f) : 1.f);
-        sumF += std::fabs(af);
-        sumF2 += (double)af * af;
+        maxF = std::max(maxF, (double)std::fabs(af));
         const float cb = 1.f / std::sqrt(1.f + (f / fcBreath) * (f / fcBreath));
         sumRms2 += (double)(ms.ws[k] * ow * cb) * (ms.ws[k] * ow * cb);
         E[k] = e; outw[k] = ow; Nc[k] = nc;
     }
+    flushGroup();
 
     // level normalisation (peak about -12 dBFS at velocity 0.8)
     float norm = 1.f;
-    const float trim[kNumResonators] = {0.9f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f, 0.9f, 0.9f};
+    const float trim[kNumResonators] = {0.9f, 1.f, 1.f, 0.9f, 1.f, 1.f, 1.f, 0.85f, 0.9f, 1.f};
     if (impulsive) {
         // between the coherent sum and an incoherent one; at least the signed sum (all modes start as
         // cosines after a short strike: a pluck of a many-mode low note really peaks at |sum a|)
         double est = std::sqrt(std::max(1e-12, sumA * 1.8 * std::sqrt(sumA2)));
         est = std::max(est, 0.85 * std::fabs(sumS));
         est = std::max(est, 2.2 * std::sqrt(sumN2));  // a loud contact noise alone (random phases)
+        // a mallet far too soft for this pitch just sounds soft: when even the strongest mode is reduced
+        // by more than 18 dB by the contact spectrum, stop compensating
 #ifdef MO_DEBUG
-        std::fprintf(stderr, "sumA %g sumA2 %g sumS %g sumN2 %g estFlat %g est %g\n", sumA, sumA2, sumS, sumN2, estFlat, est);
+        std::fprintf(stderr, "sumA %.4g rms %.4g sumS %.4g sqrtN2 %.4g maxF %.4g est %.4g ", sumA, std::sqrt(sumA2), sumS, std::sqrt(sumN2), maxF, est);
 #endif
-        // a mallet far too soft for this pitch just sounds soft: compensate at most +18 dB
-        const double estFlat = std::sqrt(std::max(1e-12, sumF * 1.8 * std::sqrt(sumF2)));
-        est = std::max(est, 0.125 * estFlat);
+        est = std::max(est, 0.125 * maxF);
         // measured: centre-panned peak ~3 dB under the estimate, ~0.6 dB/octave droop towards the treble
         const float tiltDb = clampf(0.6f * (note - 60.f) / 12.f, -3.f, 3.f);
-        norm = (float)(0.25 * kImpulseCal / est) * dbToGain(tiltDb);
+        norm = (float)(0.25 * kImpulseCal / est) * dbToGain(tiltDb) * (ex == kMarteau ? 0.9f : 1.f);
     } else if (ex == kSouffle) {
         norm = (float)(0.13 / std::max(1e-6, std::sqrt(sumRms2 * 0.5)));
     }

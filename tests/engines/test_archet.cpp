@@ -605,6 +605,27 @@ void renders() {
         std::printf("    HF-burst index (legato / glissando): %.1f dB\n", ci);
         CHECK(ci < 20.0, "legato click index %.1f dB", ci);
     }
+    {   // eco quality: legato glissandi across the short-loop sub-stepping switch (no render saved)
+        Rig rig(0);
+        rig.P[BS::kMode] = 1.f;
+        rig.P[BS::kGlide] = 400.f;
+        rig.P[BS::kVibrato] = 0.f;
+        rig.P[BS::kHuman] = 0.f;
+        rig.P[BS::kIntonation] = 1.f;
+        rig.note(0.2, 1.2, 76.f, 0.7f);
+        rig.note(1.3, 1.6, 96.f, 0.7f);
+        rig.note(2.8, 1.2, 79.f, 0.7f);
+        rig.note(3.9, 1.6, 98.f, 0.7f);
+        rig.render(6.0, L, R);
+        const auto m = mono(L, R);
+        const double ci = clickIndexDb(m);
+        const double e96 = cents(estimateFreq(m, (size_t)(2.0 * 48000), 33600, 2093.0, 48000.0), 2093.0);
+        const double e98 = cents(estimateFreq(m, (size_t)(4.6 * 48000), 33600, 2349.32, 48000.0), 2349.32);
+        std::printf("    eco legato across the 2x string sub-stepping: HF-burst %.1f dB, C7 %+.2f ct, D7 %+.2f ct\n", ci,
+                    e96, e98);
+        CHECK(ci < 20.0, "eco legato click index %.1f dB", ci);
+        CHECK(std::fabs(e96) < 3.0 && std::fabs(e98) < 3.0, "eco legato tuning %.2f / %.2f ct", e96, e98);
+    }
     {   // range: violin chromatic-ish across the instrument, poly overlapping
         Rig rig(1);
         rig.P[BS::kAttack] = 60.f;
