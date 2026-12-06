@@ -911,6 +911,8 @@
   async function setupMidi() {
     try {
       if (isPlugin || !navigator.requestMIDIAccess) return;
+      const pol = document.permissionsPolicy || document.featurePolicy;
+      if (pol && pol.allowsFeature && !pol.allowsFeature('midi')) return;  // e.g. inside a sandboxed frame
       const acc = await navigator.requestMIDIAccess();
       const hook = (inp) => { inp.onmidimessage = (ev) => {
         const [st, n, v] = ev.data, ty = st & 0xf0;

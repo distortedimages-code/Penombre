@@ -35,9 +35,8 @@ const char* mimeType(const juce::String& path) {
         {"woff2", "font/woff2"}, {"woff", "font/woff"}, {"ttf", "font/ttf"}, {"otf", "font/otf"},
         {"wasm", "application/wasm"}};
     const juce::String ext = path.fromLastOccurrenceOf(".", false, false).toLowerCase();
-    static juce::String tmp; // PNB-SELFTEST
     for (const auto& t : kTypes)
-        if (ext == t.first) { if (std::getenv("PNB_NOCHARSET")) { tmp = juce::String(t.second).upToFirstOccurrenceOf(";", false, false); std::cerr << "[mime] " << tmp << std::endl; return tmp.toRawUTF8(); } return t.second; } // PNB-SELFTEST
+        if (ext == t.first) return t.second;
     return "application/octet-stream";
 }
 
@@ -74,7 +73,9 @@ WebEditor::WebEditor(PenombreProcessor& p)
       browser_(browserOptions()) {
     proc_.addUiFrameConsumer();
     addAndMakeVisible(browser_);
-    browser_.goToURL(juce::WebBrowserComponent::getResourceProviderRoot() + (std::getenv("PNB_ROOT") ? "" : "index.html")); // PNB-SELFTEST
+    // by name, not the bare root: WebKitGTK derives the MIME type of a custom-scheme response from the URL
+    // path, and without "text/html" it ignores <meta charset> and decodes the page as windows-1252
+    browser_.goToURL(juce::WebBrowserComponent::getResourceProviderRoot() + "index.html");
 
     setResizable(true, true);
     setResizeLimits(kDesignW * 3 / 4, kDesignH * 3 / 4, kDesignW * 2, kDesignH * 2);
@@ -399,6 +400,20 @@ void WebEditor::selfTest() {
                         [log](juce::WebBrowserComponent::EvaluationResult r) {
                             log("page: " + (r.getResult() ? r.getResult()->toString() : r.getError()->message));
                         });
+                    juce::Timer::callAfterDelay(2500, [self, log] {
+                        if (!self) return;
+                        self->setBoundsConstrained({0, 0, 1500, 700});
+                        log("asked 1500x700 -> " + juce::String(self->getWidth()) + "x" + juce::String(self->getHeight()));
+                        self->setBoundsConstrained({0, 0, 600, 400});
+                        log("asked 600x400 -> " + juce::String(self->getWidth()) + "x" + juce::String(self->getHeight()));
+                        juce::Timer::callAfterDelay(1500, [self, log] {
+                            if (!self) return;
+                            self->browser_.evaluateJavascript("JSON.stringify({size:[innerWidth, innerHeight], transform: document.querySelector('#panel').style.transform})",
+                                [log](juce::WebBrowserComponent::EvaluationResult r) {
+                                    log("page after resize: " + (r.getResult() ? r.getResult()->toString() : r.getError()->message));
+                                });
+                        });
+                    });
                 });
             });
         });
