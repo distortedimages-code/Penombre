@@ -1,45 +1,81 @@
-<!DOCTYPE html>
-<html lang="fr">
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pénombre</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Cormorant+Garamond:wght@500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="start" class="start">
-  <div class="start-card">
-    <h1 class="mark">Pénombre</h1>
-    <p>Séquenceur algorithmique et voix organiques : piano feutré, archet, objets résonants, polyphonique analogique, basse à pédales, Ondes, chœur, écho à bande et réverbe.</p>
-    <button id="startBtn" class="big">Allumer la lumière</button>
-    <p id="startMsg" class="small"></p>
+<div id="stage">
+<div id="panel" class="panel">
+  <span class="screw" style="left:12px;top:12px"></span><span class="screw" style="right:12px;top:12px"></span>
+  <span class="screw" style="left:12px;bottom:12px"></span><span class="screw" style="right:12px;bottom:12px"></span>
+  <div class="brand">PÉNOMBRE</div>
+
+  <div class="main">
+    <section class="col-tracks">
+      <div class="silk"><span>TRACKS</span></div>
+      <div class="bracket" id="tracks"></div>
+    </section>
+
+    <section class="col-center">
+      <div class="bezel">
+        <div class="oled" id="oled">
+          <div class="oled-top">
+            <div class="otop-l">
+              <button class="ochip" id="oScene" title="Factory scenes">—</button>
+              <button class="ochip hot" id="oTempo" title="Drag up/down to change the tempo · double-click: 92">92.0</button>
+              <button class="ochip" id="oKey" title="Key and progression">—</button>
+              <button class="ochip" id="oQual" title="Oversampling quality (click to change)">—</button>
+            </div>
+            <span id="oInfo">—</span>
+          </div>
+          <div class="prog" id="prog">
+            <div class="chords" id="chords"></div>
+            <div class="timeline"><i class="arrow" id="arrow"></i></div>
+          </div>
+          <div class="oled-path"><span id="oPath">—</span><div class="banks" id="banks"></div></div>
+          <div class="oled-body" id="oBody"></div>
+          <div class="pstrip" id="pstrip"></div>
+          <div class="glass" aria-hidden="true"></div>
+          <div class="menu" id="sceneMenu" hidden></div>
+        </div>
+      </div>
+      <div class="encoders" id="encoders"></div>
+      <div class="silk center"><span>PARAMETERS</span></div>
+    </section>
+
+    <section class="col-right">
+      <div class="silk"><span>PAGES</span></div>
+      <div id="pages"></div>
+      <div class="silk gap"><span>LFO</span></div>
+      <div class="lfos" id="lfos"></div>
+      <div class="silk gap"><span>PLAY</span></div>
+      <div class="transport">
+        <button class="pad small" id="bPlay" aria-label="Play"><img src="assets/pad.png" alt=""><i class="lit"></i><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1l10 6-10 6z"/></svg></button>
+        <button class="pad small" id="bStop" aria-label="Stop"><img src="assets/pad.png" alt=""><i class="lit"></i><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10"/></svg></button>
+        <div class="vu" id="vu" aria-hidden="true"></div>
+      </div>
+    </section>
   </div>
+
+  <section class="steps-wrap">
+    <div class="steps" id="steps"></div>
+    <div class="silk center"><span id="stepsLabel">STEPS</span></div>
+  </section>
+</div>
 </div>
 
-<div id="app" class="app" hidden>
-  <header class="top">
-    <div class="brand"><span class="mark">Pénombre</span><span class="sub">séquenceur algorithmique · voix organiques</span></div>
-    <div class="row" id="transport"></div>
-    <div class="meter" title="Sortie"><i id="masterMeter"></i></div>
-  </header>
-  <section class="prog">
-    <div class="row" id="progression"></div>
-    <div class="chords" id="chords"></div>
-  </section>
-  <main class="main">
-    <aside class="tracks" id="tracks"></aside>
-    <section class="work">
-      <nav class="tabs" id="tabs"></nav>
-      <div class="pages" id="page"></div>
-    </section>
-  </main>
-  <footer class="kbd">
-    <div class="kbd-help">Clavier : A W S E D F T G Y H U J K · Z/X octave · Espace lecture · <span id="octLabel">C4</span></div>
-    <div id="keys" class="keys"></div>
-  </footer>
+<div id="start" class="start" hidden>
+  <div class="start-box">
+    <div class="brand big">PÉNOMBRE</div>
+    <p>Algorithmic synthesizer and sequencer · physical voices, tape echo, reverb.</p>
+    <button class="start-btn" id="startBtn">POWER ON</button>
+    <p class="small" id="startMsg">Sound starts after this click (browser rule).<br>Play: keys A W S E D F T G Y H U J K · octave Z / X · play/stop: space.</p>
+  </div>
 </div>
+<script src="assets/i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

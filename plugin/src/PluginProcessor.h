@@ -6,6 +6,8 @@
 
 #include <array>
 #include <atomic>
+#include <string>
+#include <vector>
 
 #include "Engine.h"
 
@@ -74,6 +76,29 @@ public:
 
     void extractBass(int source, int target);
     void applyScene(int sceneIndex);
+    void clearModulation();
+    struct ModAssignment { int lfo, param; float amount; };
+    std::vector<ModAssignment> modAssignments() const;
+
+    // ---- web interface (WebEditor, docs/UI_BRIDGE.md); message thread unless noted
+    /// pnb::layoutJson: reads only the immutable layout, safe outside the audio thread.
+    std::string layoutJson() const;
+    /// [[index, plain], ...] that turn `target` into a bass following `source` ("[]" if invalid).
+    std::string bassChangesJson(int source, int target) const;
+    /// Live keyboard notes of the interface, queued to the audio thread (track < 0 = all notes off).
+    void queueLiveNote(int track, float note, float velocity, bool on);
+    void queueAllNotesOff() { queueLiveNote(-1, 0.f, 0.f, false); }
+    /// Parameters whose modulated value the audio thread refreshes in modulatedNorm() every block.
+    static constexpr int kMaxUiWatch = 256;
+    void setUiWatch(const std::vector<int>& params);
+    /// Frames (Engine::uiFrame) are produced at ~60 Hz while at least one consumer is registered.
+    void addUiFrameConsumer() { uiFrameConsumers_.fetch_add(1); }
+    void removeUiFrameConsumer() { uiFrameConsumers_.fetch_sub(1); }
+    /// Copies the newest frame (kUiFrameSize floats) if it is newer than `serial`; updates `serial`.
+    bool copyUiFrame(float* dest, uint32_t& serial) const;
+    std::atomic<int> scopeTrack{0};          // track whose scope / notes go into the frame (-1 = none)
+    std::atomic<uint32_t> stateSerial{0};    // incremented by setStateInformation
+    int pendingLiveNotes() const { return liveFifo_.getNumReady(); } // PNB-SELFTEST
 
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -94,8 +119,23 @@ private:
     std::vector<uint8_t> modFlag_;
 
     mutable juce::SpinLock chordLock_;
-    juce::StringArray chordNames_;
+    char chordNames_[pnb::kMaxChanges][32] = {};
+    int numChordNames_ = 0;
     uint64_t chordNamesHash_ = 0;
+
+    // web interface feed
+    struct LiveNote { int track; float note, velocity; bool on; };
+    static constexpr int kLiveFifo = 256;
+    juce::AbstractFifo liveFifo_{kLiveFifo};
+    std::array<LiveNote, kLiveFifo> liveNotes_{};
+    juce::SpinLock liveWriteLock_;  // serialises writers only; the audio thread reads lock-free
+    std::array<std::atomic<int>, kMaxUiWatch> uiWatch_;
+    std::atomic<int> numUiWatch_{0};
+    std::atomic<int> uiFrameConsumers_{0};
+    mutable juce::SpinLock uiFrameLock_;  // audio thread: try-lock only
+    std::array<float, pnb::Engine::kUiFrameSize> uiFrame_{}, uiFrameWork_{};
+    uint32_t uiFrameSerial_ = 0;
+    int uiFrameInterval_ = 800, uiFrameCountdown_ = 0;
 
     juce::AudioBuffer<float> scratch_;
 

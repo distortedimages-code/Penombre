@@ -1,4 +1,5 @@
-// Penombre — AudioWorklet: runs the WebAssembly engine on the audio thread.
+// Pénombre — AudioWorklet : fait tourner le moteur WebAssembly sur le fil audio.
+// Messages : voir docs/UI_BRIDGE.md (même protocole que le plugin).
 class PenombreProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -12,12 +13,13 @@ class PenombreProcessor extends AudioWorkletProcessor {
     if (this.ex._initialize) this.ex._initialize();
     this.block = 128;
     this.ex.pnb_create(sampleRate, this.block);
+    this.frameSize = this.ex.pnb_ui_frame_size();
     this.watch = [];
+    this.view = 1;
     this.tick = 0;
-    this.lastChordKey = '';
+    this.lastChords = '';
     this.alive = true;
     this.port.onmessage = (e) => this.onMessage(e.data);
-    this.port.postMessage({ type: 'layout', bytes: this.cstr(this.ex.pnb_layout_json()) });
   }
 
   cstr(ptr) {
@@ -30,6 +32,7 @@ class PenombreProcessor extends AudioWorkletProcessor {
   onMessage(m) {
     const ex = this.ex;
     switch (m.type) {
+      case 'hello': this.port.postMessage({ type: 'layout', bytes: this.cstr(ex.pnb_layout_json()) }); this.lastChords = ''; break;
       case 'param': ex.pnb_set_param(m.i, m.v); break;
       case 'params': for (const [i, v] of m.list) ex.pnb_set_param(i, v); break;
       case 'noteOn': ex.pnb_note_on(m.t, m.n, m.v); break;
@@ -38,8 +41,10 @@ class PenombreProcessor extends AudioWorkletProcessor {
       case 'mod': ex.pnb_set_mod(m.lfo, m.i, m.amt); break;
       case 'clearMods': ex.pnb_clear_mods(); break;
       case 'watch': this.watch = m.list; break;
+      case 'view': this.view = m.track; break;
       case 'bass': this.port.postMessage({ type: 'bass', bytes: this.cstr(ex.pnb_bass_json(m.src, m.dst)) }); break;
       case 'stop': this.alive = false; break;
+      default: break;  // 'gesture' : sans objet dans le navigateur
     }
   }
 
@@ -51,21 +56,18 @@ class PenombreProcessor extends AudioWorkletProcessor {
       const k = Math.min(this.block, n - pos);
       ex.pnb_process(k);
       const buf = ex.memory.buffer;
-      const L = new Float32Array(buf, ex.pnb_out_l(), k);
-      const R = new Float32Array(buf, ex.pnb_out_r(), k);
-      out[0].set(L, pos);
-      if (out[1]) out[1].set(R, pos);
+      out[0].set(new Float32Array(buf, ex.pnb_out_l(), k), pos);
+      if (out[1]) out[1].set(new Float32Array(buf, ex.pnb_out_r(), k), pos);
     }
     if (++this.tick % 8 === 0) {
-      const ui = new Float32Array(ex.memory.buffer, ex.pnb_ui(), 56).slice();
-      const mods = this.watch.map((i) => ex.pnb_get_mod_norm(i));
-      const msg = { type: 'ui', ui, mods };
-      const key = ui[1] + ':' + Math.floor(ui[2] / 16);
-      if (key !== this.lastChordKey || this.tick % 240 === 0) {
-        this.lastChordKey = key;
+      const frame = new Float32Array(ex.memory.buffer, ex.pnb_ui_frame(this.view), this.frameSize).slice();
+      const msg = { type: 'ui', frame, mods: this.watch.map((i) => ex.pnb_get_mod_norm(i)) };
+      const key = frame[1] + ':' + Math.floor(frame[2] / 4);
+      if (key !== this.lastChords) {
+        this.lastChords = key;
         msg.chords = this.cstr(ex.pnb_chords_json());
       }
-      this.port.postMessage(msg);
+      this.port.postMessage(msg, [frame.buffer]);
     }
     return this.alive;
   }

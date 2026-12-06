@@ -1,8 +1,12 @@
 // Penombre — JUCE audio processor wrapping pnb::Engine.
 #include "PluginProcessor.h"
 
+#include <cstring>
+
 #include "PluginEditor.h"
 #include "Scenes.h"
+#include "UiJson.h"
+#include "WebEditor.h"
 
 namespace {
 juce::String utf8(const std::string& s) { return juce::String::fromUTF8(s.c_str()); }
@@ -31,6 +35,7 @@ PenombreProcessor::PenombreProcessor()
             pushedAmt_[(size_t)k][(size_t)s] = 0.f;
         }
     }
+    for (auto& w : uiWatch_) w.store(-1);
 }
 
 PenombreProcessor::~PenombreProcessor() = default;
@@ -74,6 +79,8 @@ void PenombreProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     pushParams();
     engine_.prepare(sampleRate, std::max(64, samplesPerBlock));
     scratch_.setSize(2, std::max(64, samplesPerBlock));
+    uiFrameInterval_ = std::max(1, (int)(sampleRate / 60.0));
+    uiFrameCountdown_ = 0;
 }
 
 float PenombreProcessor::plainValue(int index) const { return raw_[(size_t)index]->load(); }
@@ -140,8 +147,16 @@ bool PenombreProcessor::isModulated(int param) const {
 }
 
 juce::StringArray PenombreProcessor::getChordNames() const {
-    const juce::SpinLock::ScopedLockType lock(chordLock_);
-    return chordNames_;
+    char names[pnb::kMaxChanges][32];
+    int count = 0;
+    {
+        const juce::SpinLock::ScopedLockType lock(chordLock_);
+        count = numChordNames_;
+        std::memcpy(names, chordNames_, sizeof names);
+    }
+    juce::StringArray out;
+    for (int i = 0; i < count; ++i) out.add(juce::String::fromUTF8(names[i]));
+    return out;
 }
 
 void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
@@ -164,6 +179,14 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     } else {
         engine_.clearHostTransport();
     }
+
+    // web interface keyboard (track given by the interface)
+    liveFifo_.read(liveFifo_.getNumReady()).forEach([this](int i) {
+        const LiveNote& e = liveNotes_[(size_t)i];
+        if (e.track < 0) engine_.allNotesOff();
+        else if (e.on) engine_.liveNoteOn(e.track, e.note, e.velocity);
+        else engine_.liveNoteOff(e.track, e.note);
+    });
 
     // MIDI in (host + on-screen keyboard) -> live notes on the selected track
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
@@ -201,6 +224,11 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
     for (int k = 0; k < pnb::kNumLfos; ++k) lfoValues[k].store(engine_.lfoValue(k));
     for (int p : engine_.modulatedParams()) modNorm_[(size_t)p].store(engine_.paramModulatedNorm(p), std::memory_order_relaxed);
+    const int numParams = engine_.layout().size();
+    for (int k = 0, nw = numUiWatch_.load(std::memory_order_acquire); k < nw; ++k) {
+        const int p = uiWatch_[(size_t)k].load(std::memory_order_relaxed);
+        if (p >= 0 && p < numParams) modNorm_[(size_t)p].store(engine_.paramModulatedNorm(p), std::memory_order_relaxed);
+    }
     masterMeter.store(engine_.masterMeter());
     beatPos.store(engine_.beatPosition());
     chordIndex.store(engine_.chordIndex());
@@ -213,15 +241,83 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
         const juce::SpinLock::ScopedTryLockType lock(chordLock_);
         if (lock.isLocked()) {
             chordNamesHash_ = h;
-            chordNames_.clearQuick();
-            for (int i = 0; i < engine_.chordCount(); ++i) chordNames_.add(juce::String(engine_.chordName(i)));
+            numChordNames_ = std::min(engine_.chordCount(), pnb::kMaxChanges);
+            for (int i = 0; i < numChordNames_; ++i) {
+                const std::string name = engine_.chordName(i);  // short: fits the small-string buffer
+                const size_t len = std::min(name.size(), sizeof chordNames_[i] - 1);
+                std::memcpy(chordNames_[i], name.data(), len);
+                chordNames_[i][len] = 0;
+            }
         }
     }
+
+    // web interface frame (~60 Hz while an interface is open)
+    if (uiFrameConsumers_.load(std::memory_order_relaxed) > 0) {
+        uiFrameCountdown_ -= n;
+        if (uiFrameCountdown_ <= 0) {
+            engine_.uiFrame(scopeTrack.load(std::memory_order_relaxed), uiFrameWork_.data());
+            const juce::SpinLock::ScopedTryLockType lock(uiFrameLock_);
+            if (lock.isLocked()) {
+                uiFrame_ = uiFrameWork_;
+                ++uiFrameSerial_;
+                uiFrameCountdown_ = uiFrameInterval_;
+            }
+        }
+    }
+}
+
+bool PenombreProcessor::copyUiFrame(float* dest, uint32_t& serial) const {
+    const juce::SpinLock::ScopedLockType lock(uiFrameLock_);
+    if (uiFrameSerial_ == serial) return false;
+    std::copy(uiFrame_.begin(), uiFrame_.end(), dest);
+    serial = uiFrameSerial_;
+    return true;
+}
+
+void PenombreProcessor::queueLiveNote(int track, float note, float velocity, bool on) {
+    const juce::SpinLock::ScopedLockType lock(liveWriteLock_);
+    liveFifo_.write(1).forEach([&](int i) { liveNotes_[(size_t)i] = LiveNote{track, note, velocity, on}; });
+}
+
+void PenombreProcessor::setUiWatch(const std::vector<int>& params) {
+    const int count = std::min((int)params.size(), kMaxUiWatch);
+    numUiWatch_.store(0, std::memory_order_release);
+    for (int k = 0; k < count; ++k) {
+        const int p = params[(size_t)k];
+        uiWatch_[(size_t)k].store(p, std::memory_order_relaxed);
+        // seed until the next block: a parameter without modulation reads its own value
+        if (p >= 0 && p < layout().size() && !isModulated(p))
+            modNorm_[(size_t)p].store(params_[(size_t)p]->getValue(), std::memory_order_relaxed);
+    }
+    numUiWatch_.store(count, std::memory_order_release);
+}
+
+std::string PenombreProcessor::layoutJson() const { return pnb::layoutJson(engine_); }
+
+std::string PenombreProcessor::bassChangesJson(int source, int target) const {
+    // only reads the per-track parameter offsets, which are fixed at construction
+    if (source == target || source < 0 || target < 0 || source >= pnb::kNumTracks || target >= pnb::kNumTracks) return "[]";
+    return pnb::changesJson(engine_.bassExtractionChanges(source, target));
 }
 
 void PenombreProcessor::extractBass(int source, int target) {
     if (source == target) return;
     for (const auto& c : engine_.bassExtractionChanges(source, target)) setPlainValue(c.first, c.second);
+}
+
+void PenombreProcessor::clearModulation() {
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) { modParam_[(size_t)k][(size_t)s].store(-1); modAmt_[(size_t)k][(size_t)s].store(0.f); }
+}
+
+std::vector<PenombreProcessor::ModAssignment> PenombreProcessor::modAssignments() const {
+    std::vector<ModAssignment> out;
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) {
+            const int p = modParam_[(size_t)k][(size_t)s].load();
+            if (p >= 0) out.push_back({k, p, modAmt_[(size_t)k][(size_t)s].load()});
+        }
+    return out;
 }
 
 void PenombreProcessor::applyScene(int sceneIndex) {
@@ -230,8 +326,7 @@ void PenombreProcessor::applyScene(int sceneIndex) {
     // every scene starts from the defaults
     for (int i = 0; i < L.size(); ++i)
         if (L.def(i).id != "g.play") setPlainValue(i, L.def(i).def);
-    for (int k = 0; k < pnb::kNumLfos; ++k)
-        for (int s = 0; s < pnb::kMaxModSlots; ++s) { modParam_[(size_t)k][(size_t)s].store(-1); modAmt_[(size_t)k][(size_t)s].store(0.f); }
+    clearModulation();
     const pnb::Scene& sc = pnb::scene(sceneIndex);
     for (const auto& kv : sc.values) {
         const int i = L.indexOf(kv.first);
@@ -263,8 +358,7 @@ void PenombreProcessor::getStateInformation(juce::MemoryBlock& destData) {
 void PenombreProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
     if (!xml) return;
-    for (int k = 0; k < pnb::kNumLfos; ++k)
-        for (int s = 0; s < pnb::kMaxModSlots; ++s) { modParam_[(size_t)k][(size_t)s].store(-1); modAmt_[(size_t)k][(size_t)s].store(0.f); }
+    clearModulation();
     if (auto* mods = xml->getChildByName("MODULATION")) {
         for (auto* e : mods->getChildIterator()) {
             const int idx = layout().indexOf(e->getStringAttribute("param").toStdString());
@@ -274,8 +368,14 @@ void PenombreProcessor::setStateInformation(const void* data, int sizeInBytes) {
     }
     selectedTrack.store(juce::jlimit(0, pnb::kNumTracks - 1, xml->getIntAttribute("selectedTrack", 0)));
     if (xml->hasTagName(apvts_.state.getType())) apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+    stateSerial.fetch_add(1);
 }
 
-juce::AudioProcessorEditor* PenombreProcessor::createEditor() { return new PenombreEditor(*this); }
+juce::AudioProcessorEditor* PenombreProcessor::createEditor() {
+#if JUCE_WEB_BROWSER
+    if (WebEditor::isSupported()) return new WebEditor(*this);
+#endif
+    return new PenombreEditor(*this);
+}
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PenombreProcessor(); }

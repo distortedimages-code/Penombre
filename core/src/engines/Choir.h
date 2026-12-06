@@ -83,9 +83,9 @@ struct Voice {
     SlowNoise vowelDrift;
     Singer s[kMaxSingers];
     // formant bank, SoA [formant][singer]
-    alignas(16) float c1[kFormants][kMaxSingers], c2[kFormants][kMaxSingers], c3[kFormants][kMaxSingers];
-    alignas(16) float gain[kFormants][kMaxSingers];
-    alignas(16) float ic1[kFormants][kMaxSingers], ic2[kFormants][kMaxSingers];
+    alignas(16) float c1[kFormants][kMaxSingers] = {}, c2[kFormants][kMaxSingers] = {}, c3[kFormants][kMaxSingers] = {};
+    alignas(16) float gain[kFormants][kMaxSingers] = {};
+    alignas(16) float ic1[kFormants][kMaxSingers] = {}, ic2[kFormants][kMaxSingers] = {};  // filter states
 };
 
 }  // namespace choeur

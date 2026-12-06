@@ -1,0 +1,45 @@
+# Pont interface ↔ moteur
+
+L'interface « Instrument » (HTML/CSS/JS, dossier `web/`) est la même pour la version navigateur et pour le plugin.
+
+- **Navigateur** : `app.js` dialogue avec `worklet.js`, qui fait tourner le moteur WebAssembly, par `port.postMessage`.
+- **Plugin** : le plugin affiche les mêmes fichiers dans un `juce::WebBrowserComponent`.
+  - Interface vers moteur : `window.__JUCE__.backend.emitEvent('pnb', msg)`, reçu en C++ par `Options::withEventListener("pnb", …)`.
+  - Moteur vers interface : `emitEventIfBrowserIsVisible("pnb", var)`, reçu en JS par `window.__JUCE__.backend.addEventListener('pnb', fn)`.
+
+Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres sont **normalisées 0..1**, sauf indication contraire, et identifiées par leur **index** dans `ParamLayout`.
+
+## Interface → moteur
+
+| type | champs | effet |
+|---|---|---|
+| `hello` | — | l'interface est prête ; le moteur répond `layout`, puis `state` (plugin) |
+| `param` | `i`, `v` | fixe le paramètre `i` à la valeur normalisée `v` |
+| `params` | `list: [[i, v], …]` | plusieurs paramètres |
+| `gesture` | `i`, `on` | début/fin d'un geste (plugin : `beginChangeGesture` / `endChangeGesture` pour l'automation) |
+| `noteOn` | `t`, `n`, `v` | note jouée au clavier sur la piste `t` (0..5), vélocité 0..1 |
+| `noteOff` | `t`, `n` | |
+| `allOff` | — | toutes les notes coupées |
+| `mod` | `lfo`, `i`, `amt` | profondeur −1..1 du LFO `lfo` (0..3) sur le paramètre `i` ; 0 retire l'assignation |
+| `clearMods` | — | retire toutes les assignations |
+| `watch` | `list: [i, …]` | paramètres dont l'interface veut la valeur modulée à chaque trame |
+| `view` | `track` | piste dont l'oscilloscope et l'historique de notes vont dans la trame |
+| `bass` | `src`, `dst` | demande d'extraction de basse ; le moteur répond `bass` |
+
+## Moteur → interface
+
+| type | champs | sens |
+|---|---|---|
+| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : paramètres, offsets des pistes, LFO, scènes |
+| `state` | `values: [v0, v1, …]`, `mods: [[lfo, i, amt], …]` | **plugin** : état complet, après `hello` et après chaque `setStateInformation` |
+| `params` | `list: [[i, v], …]` | **plugin** : paramètres modifiés par l'hôte (automation, preset) depuis la dernière trame |
+| `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |
+| `bass` | `json` (chaîne) **ou** `bytes` | `[[i, plain], …]` : valeurs **brutes** à appliquer |
+
+## Trame `frame` (`Engine::uiFrame`, `kUiFrameSize` = 512 flottants)
+
+- `[0]` accord courant · `[1]` nombre d'accords · `[2]` temps (beats) · `[3]` crête master · `[4..7]` LFO 1-4 (−1..1)
+- `[8 + 8·t …]` pour chaque piste : pas, longueur du cycle, activité, crête, dernière note, bits du motif 0-23, 24-47, 48-63
+- `[56]` rapport de vitesse de la bande · `[57]` boucle active · `[58]` lecture · `[59]` tempo
+- `[64 … 319]` oscilloscope (256 échantillons, déclenché sur front montant) de la piste `view`
+- `[320 …]` 48 dernières notes de la piste `view` : début, fin (beats relatifs à maintenant ; 1e6 si tenue), note MIDI, vélocité

@@ -174,6 +174,8 @@ void Engine::prepareInstruments() {
             tr.inst[e]->setParams(&plain_[(size_t)tr.engFirst[e]]);
         }
         tr.hiL.assign((size_t)(maxBlock_ * 4 + 8), 0.f);
+        tr.scope.assign((size_t)Track::kScope, 0.f);
+        tr.scopePos = 0;
         tr.hiR.assign((size_t)(maxBlock_ * 4 + 8), 0.f);
         static const int kF[3] = {1, 2, 4};
         for (int k = 0; k < 3; ++k) { tr.down[k][0].prepare(kF[k], maxBlock_); tr.down[k][1].prepare(kF[k], maxBlock_); }
@@ -493,6 +495,7 @@ void Engine::process(float* outL, float* outR, int n) {
         uiChordIndex_ = H.chordIndex;
     }
     wasPlaying_ = play;
+    playing_ = play;
     // live notes at the start of the block
     for (int i = 0; i < numLive_; ++i) {
         const LiveEv& e = live_[i];
@@ -506,6 +509,7 @@ void Engine::process(float* outL, float* outR, int n) {
         }
     }
     numLive_ = 0;
+    for (auto& tr : tracks_) recordNotes(tr, b0, beatsPerSample);
 
     // ---- MIDI out (channel = track)
     for (int t = 0; t < kNumTracks; ++t) {
@@ -556,6 +560,8 @@ void Engine::process(float* outL, float* outR, int n) {
             echoL_[(size_t)i] += l * se; echoR_[(size_t)i] += r * se;
             revL_[(size_t)i] += l * sv; revR_[(size_t)i] += r * sv;
             peak = std::max(peak, std::max(std::fabs(l), std::fabs(r)));
+            tr.scope[(size_t)tr.scopePos] = 0.5f * (l + r);
+            tr.scopePos = (tr.scopePos + 1) & (Track::kScope - 1);
         }
         tr.meter = std::max(peak, tr.meter * 0.9f);
         tr.seq.decayActivity(0.85f);
@@ -590,6 +596,69 @@ void Engine::process(float* outL, float* outR, int n) {
     float pk = 0.f;
     for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(outL[i]), std::fabs(outR[i])));
     masterMeter_ = std::max(pk, masterMeter_ * 0.9f);
+}
+
+
+void Engine::recordNotes(Track& tr, double b0, double beatsPerSample) {
+    for (int k = 0; k < tr.numEvents; ++k) {
+        const SeqNoteEvent& e = tr.events[k];
+        const double at = b0 + e.offset * beatsPerSample;
+        if (e.on) {
+            Track::NoteRec& r = tr.notes[tr.noteHead];
+            r = Track::NoteRec{at, -1.0, e.note, e.vel};
+            tr.noteHead = (tr.noteHead + 1) % Track::kNoteRecs;
+            tr.noteCount = std::min(tr.noteCount + 1, Track::kNoteRecs);
+        } else {
+            for (int j = 1; j <= tr.noteCount; ++j) {
+                Track::NoteRec& r = tr.notes[(tr.noteHead - j + Track::kNoteRecs) % Track::kNoteRecs];
+                if (r.end < 0.0 && std::fabs(r.note - e.note) < 0.01f) { r.end = at; break; }
+            }
+        }
+    }
+}
+
+void Engine::uiFrame(int scopeTrack, float* out) const {
+    std::fill(out, out + kUiFrameSize, 0.f);
+    out[0] = (float)uiChordIndex_;
+    out[1] = (float)prog_.count;
+    out[2] = (float)beat_;
+    out[3] = masterMeter_;
+    for (int k = 0; k < kNumLfos; ++k) out[4 + k] = lfoOut_[k];
+    for (int t = 0; t < kNumTracks; ++t) {
+        const TrackUi u = trackUi(t);
+        float* o = out + 8 + t * 8;
+        o[0] = (float)u.step; o[1] = (float)u.cycleLen; o[2] = u.activity; o[3] = u.meter; o[4] = u.lastNote;
+        o[5] = (float)(uint32_t)(u.pattern & 0xFFFFFFu);
+        o[6] = (float)(uint32_t)((u.pattern >> 24) & 0xFFFFFFu);
+        o[7] = (float)(uint32_t)((u.pattern >> 48) & 0xFFFFu);
+    }
+    if (const auto* te = static_cast<const TapeEcho*>(echo_.get())) {
+        const double nom = te->nominalSpeed();
+        out[56] = nom > 0.0 ? (float)(te->motorSpeed() / nom) : 0.f;
+        out[57] = te->loopActive() ? 1.f : 0.f;
+    }
+    out[58] = playing_ ? 1.f : 0.f;
+    out[59] = plain_.empty() ? 0.f : plain_[(size_t)(globFirst_ + GlobP::Tempo)];
+    if (scopeTrack < 0 || scopeTrack >= kNumTracks || !prepared_) return;
+    const Track& tr = tracks_[(size_t)scopeTrack];
+    if (tr.scope.empty()) return;
+    // rising-edge trigger searched backwards so the newest complete window is shown
+    const int N = Track::kScope, W = kUiScope;
+    int startOff = N - W;  // offset from the oldest sample
+    for (int off = N - W - 1; off > N - W - 1 - 1024 && off > 0; --off) {
+        const float a = tr.scope[(size_t)((tr.scopePos + off - 1) & (N - 1))];
+        const float b = tr.scope[(size_t)((tr.scopePos + off) & (N - 1))];
+        if (a <= 0.f && b > 0.f) { startOff = off; break; }
+    }
+    for (int i = 0; i < W; ++i) out[64 + i] = tr.scope[(size_t)((tr.scopePos + startOff + i) & (N - 1))];
+    float* nb = out + kUiNotesAt;
+    for (int j = 0; j < std::min(tr.noteCount, kUiNotes); ++j) {
+        const Track::NoteRec& r = tr.notes[(tr.noteHead - 1 - j + Track::kNoteRecs) % Track::kNoteRecs];
+        nb[j * 4 + 0] = (float)(r.start - beat_);
+        nb[j * 4 + 1] = r.end < 0.0 ? 1e6f : (float)(r.end - beat_);
+        nb[j * 4 + 2] = r.note;
+        nb[j * 4 + 3] = r.vel;
+    }
 }
 
 }  // namespace pnb

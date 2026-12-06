@@ -104,6 +104,16 @@ public:
     bool playing() const { return playing_; }
     float masterMeter() const { return masterMeter_; }
 
+    /// One float frame for the interfaces (web worklet and plugin editor share this layout):
+    ///  [0] chord index [1] chord count [2] beat [3] master meter [4..7] LFO values
+    ///  [8 + t*8 .. ] per track: step, cycleLen, activity, meter, lastNote, pattern bits 0-23, 24-47, 48-63
+    ///  [56] tape speed ratio [57] tape loop active [58] playing [59] tempo
+    ///  [64 .. 64+kUiScope) scope of `scopeTrack` (rising-edge triggered, post-fader mono)
+    ///  [kUiNotesAt ..] last kUiNotes notes of `scopeTrack`: start, end (beats relative to now; end = 1e6 while held),
+    ///  MIDI note, velocity
+    static constexpr int kUiScope = 256, kUiNotes = 48, kUiNotesAt = 64 + kUiScope, kUiFrameSize = kUiNotesAt + kUiNotes * 4;
+    void uiFrame(int scopeTrack, float* out) const;
+
     // ---- global param indices helpers
     int globalParam(int g) const { return globFirst_ + g; }
     int seqParam(int track, int local) const { return tracks_[(size_t)track].seqFirst + local; }
@@ -131,7 +141,16 @@ private:
         int evCursor = 0;
         Smoother gainL, gainR;
         float meter = 0.f;
+        // interface feedback
+        static constexpr int kScope = 2048;
+        std::vector<float> scope;  // ring of post-fader mono samples
+        int scopePos = 0;
+        struct NoteRec { double start, end; float note, vel; };
+        static constexpr int kNoteRecs = 64;
+        NoteRec notes[kNoteRecs];
+        int noteHead = 0, noteCount = 0;
     };
+    void recordNotes(Track& tr, double b0, double beatsPerSample);
 
     void buildLayout();
     void prepareInstruments();
