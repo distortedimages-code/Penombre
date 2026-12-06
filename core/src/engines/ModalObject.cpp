@@ -104,12 +104,12 @@ const Mat kWood = {0.9f, 1.0f, 2500.f};
 const Mat kMetal = {7.0f, 0.35f, 4000.f};
 const Mat kGlass = {5.0f, 0.25f, 9000.f};
 
-constexpr float kFrictionCal = 1.0f;  // friction output calibration
-constexpr float kImpulseCal = 1.45f;  // struck / plucked output calibration
-constexpr float kSustainCeil = 0.3f;  // leveller ceiling of the sustained exciters at velocity 0.8
+constexpr float kFrictionCal = 1.0f;   // friction output calibration
+constexpr float kImpulseCal = 1.45f;   // struck / plucked output calibration
+constexpr float kSustainCeil = 0.3f;   // leveller ceiling of the sustained exciters at velocity 0.8
 constexpr float kBowSpeed = 0.15f;     // bow / finger speed at full velocity (model units)
 constexpr float kBowY = 1.5f;          // friction: admittance at resonance of the best-coupled mode ...
-constexpr float kBowK0 = 30.0f;        // ... plus this gain-bandwidth term (1/s)
+constexpr float kBowK0 = 30.0f;        // ... plus this gain-bandwidth term (1/s), reduced in the bass
 
 }  // namespace
 }  // namespace matiere
@@ -552,16 +552,13 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
         est = std::max(est, 0.85 * std::fabs(sumS));
         est = std::max(est, 2.2 * std::sqrt(sumN2));  // a loud contact noise alone (random phases)
         // a mallet far too soft for this pitch just sounds soft: when even the strongest mode is reduced
-        // by more than 18 dB by the contact spectrum, stop compensating
-#ifdef MO_DEBUG
-        std::fprintf(stderr, "sumA %.4g rms %.4g sumS %.4g sqrtN2 %.4g maxF %.4g est %.4g ", sumA, std::sqrt(sumA2), sumS, std::sqrt(sumN2), maxF, est);
-#endif
-        est = std::max(est, 0.125 * maxF);
+        // by more than 24 dB by the contact spectrum, stop compensating
+        est = std::max(est, 0.0625 * maxF);
         // measured: centre-panned peak ~3 dB under the estimate, ~0.6 dB/octave droop towards the treble
         const float tiltDb = clampf(0.6f * (note - 60.f) / 12.f, -3.f, 3.f);
         norm = (float)(0.25 * kImpulseCal / est) * dbToGain(tiltDb) * (ex == kMarteau ? 0.9f : 1.f);
     } else if (ex == kSouffle) {
-        norm = (float)(0.13 / std::max(1e-6, std::sqrt(sumRms2 * 0.5)));
+        norm = (float)(0.155 / std::max(1e-6, std::sqrt(sumRms2 * 0.5)));
     }
     norm *= trim[resonator_];
 
@@ -718,7 +715,7 @@ void ModalObject::setupVoice(Voice& v, float note, float vel, bool keepState) {
             v.uPrev = 0.f;
             v.agc = 1.f;
         }
-        v.agcCeil = kSustainCeil * velGain;
+        v.agcCeil = kSustainCeil * velGain * (ex == kSouffle ? 1.4f : 1.f);  // breath: mostly a safety net
         if (ex == kSouffle) {
             v.susGain = (0.25f + 0.75f * vel) / 1.f * (0.5f + pressure_);
             v.noiseDirect = noise_ * 0.06f * (0.25f + 0.75f * vel) * std::sqrt(sr_ / 48000.f);

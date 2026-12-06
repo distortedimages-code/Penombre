@@ -37,7 +37,7 @@ ParamKnob::ParamKnob(PenombreProcessor& p, int index) : proc_(p), index_(index) 
     addAndMakeVisible(value_);
     slider_.onValueChange = [this] { value_.setText(formatValue(proc_.layout().def(index_), (float)slider_.getValue()), juce::dontSendNotification); };
     slider_.onValueChange();
-    setTooltip(utf8(d.section + " · " + d.name) + (d.modulatable ? juce::String::fromUTF8("\nArmez un LFO puis tournez ce bouton pour le moduler.") : juce::String()));
+    slider_.setTooltip(utf8(d.section + " · " + d.name) + (d.modulatable ? juce::String::fromUTF8("\nArmez un LFO puis tournez ce bouton pour le moduler.") : juce::String()));
 }
 
 void ParamKnob::resized() {

@@ -387,6 +387,7 @@ private:
         float curV = 0.f, curK = 0.f, curDb = 8.f, curDn = 40.f, curG = 0.f;
         bool rampInit = false;
         int sub = 1;  // string sub-steps per sample (2 for short loops, see controlPlayer)
+        float compG = 0.f, compHi = 0.f;  // output gain compensation (frozen once the bow leaves)
         // left hand
         float vibPhase = 0.f, vibEnv = 0.f, vibT = 0.f, vibRateVar = 1.f;
         float inton0 = 0.f, intonT = 0.f;

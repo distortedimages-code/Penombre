@@ -178,6 +178,7 @@ void Body::design(int type, int slot, float corps, float mute) {
     add(bhF, s.bhQ, s.bhAmp * (1.f - 0.55f * mute));
     if (s.amp2 > 0.f) add(s.f2 * (1.f - 0.15f * mute), s.q2, s.amp2 * (1.f - 0.35f * mute));
 
+    const int oldN = n_;
     n_ = n;
     const float nyq = 0.45f * fs_;
     for (int i = 0; i < n; ++i) {
@@ -189,7 +190,18 @@ void Body::design(int type, int slot, float corps, float mute) {
         if (slot != 0) aa *= 1.f + 0.2f * hashBi(seed, (uint32_t)(i + 500));
         if (!broad && fr > 1500.f) aa *= 1.f - 0.5f * mute * std::min(1.f, (fr - 1500.f) / 1500.f);
         const float r = std::exp(-kPi * fr / (qq * fs_));
-        c1_[i] = 2.f * r * std::cos(kTwoPi * fr / fs_);
+        const float wn = kTwoPi * fr / fs_;
+        // a ringing mode keeps its amplitude and phase when retuned (model / corps / mute changes): the raw
+        // two-sample state reinterpreted at a much lower frequency would otherwise burst
+        if (i < oldN && c2_[i] < 0.f) {
+            const float ro = std::sqrt(-c2_[i]);
+            const float cw = clampf(c1_[i] / (2.f * ro), -1.f, 1.f);
+            const float sw = std::sqrt(std::max(1.f - cw * cw, 1e-12f));
+            const float u = y1_[i];
+            const float qd = (ro * y2_[i] - u * cw) / sw;
+            y2_[i] = (u * std::cos(wn) + qd * std::sin(wn)) / r;
+        }
+        c1_[i] = 2.f * r * std::cos(wn);
         c2_[i] = -r * r;
         b_[i] = (1.f - r) * s.gain;
         // stereo: low modes centred, higher modes radiate differently towards the two mics
@@ -415,6 +427,7 @@ void BowedString::startStroke(Player& p, float vel, bool bowChange) {
     p.t = 0.f;
     p.active = true;
     p.pending = false;
+    p.compG = -1.f;  // recomputed at the next control update
     const float v2 = vel * vel;
     p.acc = (0.08f + 0.75f * v2) * std::sqrt(clampf(0.12f / A, 0.15f, 1.f)) * (bowChange ? 0.6f : 1.f);
     p.accTau = clampf(0.05f + 0.2f * A, 0.05f, 0.3f);
@@ -770,8 +783,21 @@ void BowedString::controlPlayer(Voice& v, Player& p, float dt, float& targV, flo
     const float rf = pressureToRelForce(sPress_) * md.press;
     const float pComp = rf > 0.4f ? std::pow(0.4f / rf, 0.3f) : std::pow(0.4f / std::max(rf, 1e-3f), 0.15f);
     const float br = beta / 0.09f;
-    targG = md.gain * 0.5f * std::pow(br, 0.8f) * std::pow(0.155f / vParam, 0.5f) * secG * pComp;
-    targHi = std::pow(br, -0.36f) - 1.f;  // extra high-band gain relative to targG (0 at the default position)
+    // While the bow lifts, the compensation follows the settings only in proportion to the remaining bow force
+    // and freezes once the string rings freely: a ringing string must not get louder because Position / Pression
+    // / Vitesse / Modèle move afterwards.
+    const float liveG = md.gain * 0.5f * std::pow(br, 0.8f) * std::pow(0.155f / vParam, 0.5f) * pComp;
+    const float liveHi = std::pow(br, -0.36f) - 1.f;  // extra high-band gain relative to targG (0 at the default)
+    if (p.stage == 1 || p.compG < 0.f) {
+        p.compG = liveG;
+        p.compHi = liveHi;
+    } else {
+        const float a = clampf(p.fm, 0.f, 1.f) * (1.f - std::exp(-dt / 0.02f));
+        p.compG += a * (liveG - p.compG);
+        p.compHi += a * (liveHi - p.compHi);
+    }
+    targG = p.compG * secG;
+    targHi = p.compHi;
 }
 
 void BowedString::renderVoice(Voice& v, int n) {

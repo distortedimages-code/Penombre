@@ -41,8 +41,8 @@ const Pt kLogBGrand[] = {{21, -3.50f}, {28, -3.75f}, {36, -3.95f}, {45, -4.05f},
 const Pt kLogT60[] = {{21, 1.380f}, {36, 1.300f}, {48, 1.230f}, {60, 1.100f},
                       {72, 0.920f}, {84, 0.680f}, {96, 0.400f}, {108, 0.050f}};
 // Peak-level voicing correction (dB) measured on the normalised model (flat -12 dBFS at velocity 0.8).
-const Pt kLevelCorr[] = {{21, -0.4f}, {27, -0.4f}, {33, 0.4f}, {39, 1.4f}, {45, 1.9f}, {51, 3.4f}, {57, 5.0f},
-                         {63, 5.9f}, {69, 6.4f}, {75, 6.8f}, {81, 7.2f}, {87, 7.8f}, {99, 7.9f}, {108, 8.0f}};
+const Pt kLevelCorr[] = {{21, -0.4f}, {27, -0.2f}, {33, 0.8f}, {39, 2.0f}, {45, 2.6f}, {51, 4.4f}, {57, 6.4f},
+                         {63, 7.3f}, {69, 7.2f}, {75, 7.2f}, {81, 7.6f}, {87, 8.2f}, {99, 8.5f}, {108, 8.6f}};
 // Hammer contact time (ms) at mezzo-forte for a medium hammer, no felt.
 const Pt kLogTc[] = {{21, 0.623f}, {36, 0.531f}, {48, 0.431f}, {60, 0.322f},
                      {72, 0.176f}, {84, 0.000f}, {96, -0.187f}, {108, -0.377f}};
@@ -93,7 +93,7 @@ inline float rcEnv(float u) {
     return 1.f / std::sqrt(1.f + 1.29f * u2 + 2.2f * u2 * u2 * u2);
 }
 
-constexpr float kCal = 0.89f;    // global calibration (peak about -12.5 dBFS at velocity 0.8)
+constexpr float kCal = 0.95f;    // global calibration (peak about -12.5 dBFS at velocity 0.8)
 constexpr float kNarrow = 0.28f; // width of the sharp force peak relative to the contact time
 constexpr float kTauDiv = 8.2f;  // gamma drive time constant = Tc / 8.2 (same -6 dB point)
 
