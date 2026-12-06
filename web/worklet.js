@@ -55,9 +55,14 @@ class PenombreProcessor extends AudioWorkletProcessor {
     for (let pos = 0; pos < n; pos += this.block) {
       const k = Math.min(this.block, n - pos);
       ex.pnb_process(k);
-      const buf = ex.memory.buffer;
-      out[0].set(new Float32Array(buf, ex.pnb_out_l(), k), pos);
-      if (out[1]) out[1].set(new Float32Array(buf, ex.pnb_out_r(), k), pos);
+      // views are made once and only remade if the wasm memory grew: no allocation per audio block
+      if (this.buf !== ex.memory.buffer) {
+        this.buf = ex.memory.buffer;
+        this.outL = new Float32Array(this.buf, ex.pnb_out_l(), this.block);
+        this.outR = new Float32Array(this.buf, ex.pnb_out_r(), this.block);
+      }
+      if (k === this.block) { out[0].set(this.outL, pos); if (out[1]) out[1].set(this.outR, pos); }
+      else { out[0].set(this.outL.subarray(0, k), pos); if (out[1]) out[1].set(this.outR.subarray(0, k), pos); }
     }
     if (++this.tick % 8 === 0) {
       const frame = new Float32Array(ex.memory.buffer, ex.pnb_ui_frame(this.view), this.frameSize).slice();

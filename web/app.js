@@ -8,6 +8,9 @@
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const range = (a, n) => Array.from({ length: Math.max(0, n) }, (_, k) => a + k);
   const dec = new TextDecoder();
+  // write to the DOM only when something changed: on phones every write costs a repaint
+  const setText = (e, t) => { if (e.__t !== t) { e.__t = t; e.textContent = t; } };
+  const setCls = (e, c) => { if (e.className !== c) e.className = c; };
   const parseMaybe = (m) => (m.json != null ? JSON.parse(m.json) : m.bytes ? JSON.parse(dec.decode(m.bytes)) : null);
 
   const LFOC = ['#3fd6b4', '#a879ff', '#f2c94c', '#4f8dff'];
@@ -292,6 +295,7 @@
       const d = S.P[i], n = S.norm[i], lit = Math.round(n * 24);
       const bip = d.min < 0 && d.max > 0 && d.type === 0, mid = Math.round(toNorm(i, 0) * 24);
       const live = S.modNorm.has(i) ? Math.round(clamp(S.modNorm.get(i), 0, 1) * 24) : -1;
+      s.live = live;
       s.dots.forEach((dot, j) => {
         const on = bip ? (j >= Math.min(mid, lit) && j <= Math.max(mid, lit)) : (n > 0.002 && j <= lit);
         dot.className = j === live && live !== lit ? 'dot live' : on ? 'dot on' : 'dot';
@@ -307,6 +311,8 @@
     S.enc.forEach((s) => {
       const i = s.idx; if (i < 0 || !S.modNorm.has(i)) return;
       const lit = Math.round(S.norm[i] * 24), live = Math.round(clamp(S.modNorm.get(i), 0, 1) * 24);
+      if (s.live === live) return;
+      s.live = live;
       s.dots.forEach((dot, j) => {
         if (dot.classList.contains('live') && j !== live) dot.classList.remove('live');
         if (j === live && live !== lit) dot.classList.add('live');
@@ -336,22 +342,26 @@
       cell.c.style.setProperty('--armc', LFOC[S.lfo]);
     });
   }
-  function updateTouch() {
-    const info = $('#oInfo');
-    if (S.touch && performance.now() - S.touch.t < 1500) {
+  function updateTouch() { S.touchOn = null; updateInfo(); }
+  function updateInfo() {
+    const info = $('#oInfo'), on = !!(S.touch && performance.now() - S.touch.t < 1500);
+    if (on) {
       const i = S.touch.i, a = S.mods[S.lfo].get(i);
-      info.innerHTML = '';
-      const b = el('b', null, pname(i) + '  '), em = el('em', null, fmtVal(i, plain(i)));
-      info.append(b, em);
-      if (S.armed && S.P[i].mod) info.append(el('span', null, '  ·  LFO ' + (S.lfo + 1) + ' ' + (a ? (a > 0 ? '+' : '−') + Math.round(Math.abs(a) * 100) + ' %' : '0 %')));
+      const key = 't' + i + fmtVal(i, plain(i)) + (S.armed ? a : '');
+      if (info.__k !== key) {
+        info.__k = key; info.innerHTML = '';
+        info.append(el('b', null, pname(i) + '  '), el('em', null, fmtVal(i, plain(i))));
+        if (S.armed && S.P[i].mod) info.append(el('span', null, '  ·  LFO ' + (S.lfo + 1) + ' ' + (a ? (a > 0 ? '+' : '−') + Math.round(Math.abs(a) * 100) + ' %' : '0 %')));
+      }
     } else {
       const f = S.frame, bpb = (S.P[gi(G.Bpb)] && parseInt(choiceName(gi(G.Bpb)), 10)) || 4;
       const beat = f ? f[2] : 0, bar = Math.floor(beat / bpb) + 1, bt = Math.floor(beat % bpb) + 1;
-      info.textContent = (f && f[58] > 0.5 ? '▶  ' : '■  ') + 'BAR ' + bar + ' · ' + bt;
+      const txt = (f && f[58] > 0.5 ? '▶  ' : '■  ') + 'BAR ' + bar + ' · ' + bt;
+      if (info.__k !== txt) { info.__k = txt; info.textContent = txt; }
     }
-    updateStrip();
+    if (S.touchOn !== on) { S.touchOn = on; updateStrip(); }
   }
-  function flash(msg) { S.touch = null; const info = $('#oInfo'); info.innerHTML = ''; info.append(el('em', null, msg)); S.flashUntil = performance.now() + 1800; }
+  function flash(msg) { S.touch = null; const info = $('#oInfo'); info.__k = null; info.innerHTML = ''; info.append(el('em', null, msg)); S.flashUntil = performance.now() + 1800; }
 
   // ======================================================================= header area (inside the screen)
   const SCALE_SHORT = { 'Majeur': 'MAJOR', 'Mineur': 'MINOR', 'Dorien': 'DORIAN', 'Phrygien': 'PHRYGIAN', 'Lydien': 'LYDIAN', 'Mixolydien': 'MIXOLYDIAN', 'Mineur harm.': 'HARM MINOR', 'Mineur mél.': 'MEL MINOR', 'Penta maj.': 'PENTA MAJ', 'Penta min.': 'PENTA MIN' };
@@ -573,15 +583,15 @@
     const page0 = step >= 0 ? Math.floor(step / 16) * 16 : 0;
     S.steps.forEach((s, k) => {
       const st = page0 + k, inside = st < len, hit = inside && bit(st), cur = inside && st === step;
-      s.lab.textContent = inside ? String(st + 1) : '';
-      s.w.className = 'step' + (hit || cur ? ' on' : '') + (inside ? '' : ' blank');
-      s.pad.className = 'pad' + (cur ? ' play' : hit ? ' on' : '');
+      setText(s.lab, inside ? String(st + 1) : '');
+      setCls(s.w, 'step' + (hit || cur ? ' on' : '') + (inside ? '' : ' blank'));
+      setCls(s.pad, 'pad' + (cur ? ' play' : hit ? ' on' : ''));
     });
   }
 
   // ======================================================================= OLED bodies
   function canvas(parent, x, y, w, h) {
-    const c = el('canvas'), r = Math.min(3, Math.max(1, (window.devicePixelRatio || 1) * (S.scale || 1)));
+    const c = el('canvas'), r = Math.min(2, Math.max(1, (window.devicePixelRatio || 1) * (S.scale || 1)));
     c.width = Math.round(w * r); c.height = Math.round(h * r); c.style.left = x + 'px'; c.style.top = y + 'px'; c.style.width = w + 'px'; c.style.height = h + 'px';
     const g = c.getContext('2d'); g.scale(r, r); parent.append(c);
     return { c, g, w, h };
@@ -709,12 +719,10 @@
     for (let j = 0; j < N; j++) {
       const r = N - 1 - j, arr = rows[j];
       g.strokeStyle = r === 0 ? INK : `rgba(143,227,245,${Math.max(0.12, 0.7 - r * 0.045).toFixed(2)})`; g.lineWidth = r === 0 ? 1.5 : 0.8;
-      if (r === 0) { g.shadowColor = 'rgba(170,240,255,.6)'; g.shadowBlur = 6; } else g.shadowBlur = 0;
       g.beginPath();
       for (let x = 0; x < 256; x += 2) { const [px, py] = pt(r, x / 256, arr[x]); x ? g.lineTo(px, py) : g.moveTo(px, py); }
       g.stroke();
     }
-    g.shadowBlur = 0;
     if (!N) { g.fillStyle = DIM; g.fillText('…', 16, h / 2); }
   }
   function drawOrbit({ g, w, h }) {
@@ -763,8 +771,11 @@
       g.fillRect(x0, Y(n) - 3, x1 - x0 - 1, 6);
     });
     g.fillStyle = LED; g.fillRect(w - 2, 0, 2, h);
-    lbl.innerHTML = '';
-    lbl.append(el('span', null, 'T' + (S.track + 1) + '  ·  LAST 2 BARS'), el('span', null, notes.length ? noteName(Math.round(lo + 2)) + ' – ' + noteName(Math.round(hi - 2)) : 'SILENCE'));
+    const rng = notes.length ? noteName(Math.round(lo + 2)) + ' – ' + noteName(Math.round(hi - 2)) : 'SILENCE';
+    if (lbl.__r !== rng || lbl.__t !== S.track) {
+      lbl.__r = rng; lbl.__t = S.track; lbl.innerHTML = '';
+      lbl.append(el('span', null, 'T' + (S.track + 1) + '  ·  LAST 2 BARS'), el('span', null, rng));
+    }
   }
   function drawTape(B) {
     const f = S.frame, R = B.reels; R.g.clearRect(0, 0, R.w, R.h);
@@ -790,12 +801,12 @@
     g.restore();
     // speed readout + history
     const motor = plain(pid('fx.echo.motor')) > 0.5;
-    B.sBig.innerHTML = ''; B.sBig.append(document.createTextNode(Math.abs(speed).toFixed(2) + '× '));
     const last = S.speedHist.length > 8 ? S.speedHist[S.speedHist.length - 8] : speed;
     const st = !motor ? (Math.abs(speed) < 0.01 ? 'STOPPED' : '▼ STOPPING') : speed < last - 0.004 ? '▼ SLOWING' : speed > last + 0.004 ? '▲ SPEEDING UP' : speed < 0 ? 'REVERSE' : 'NOMINAL';
-    B.sBig.append(el('em', null, st));
+    const big = Math.abs(speed).toFixed(2) + '× |' + st;
+    if (B.sBig.__t !== big) { B.sBig.__t = big; B.sBig.innerHTML = ''; B.sBig.append(document.createTextNode(Math.abs(speed).toFixed(2) + '× '), el('em', null, st)); }
     const ti = pid('fx.echo.time'), fb = pid('fx.echo.feedback'), sy = pid('fx.echo.sync'), dv = pid('fx.echo.division');
-    B.sInfo.textContent = 'TIME ' + (plain(sy) > 0.5 ? choiceName(dv) : fmtVal(ti, plain(ti))) + '  ·  FEEDBACK ' + fmtVal(fb, plain(fb)) + '  ·  HEADS ' + choiceName(pid('fx.echo.heads'));
+    setText(B.sInfo, 'TIME ' + (plain(sy) > 0.5 ? choiceName(dv) : fmtVal(ti, plain(ti))) + '  ·  FEEDBACK ' + fmtVal(fb, plain(fb)) + '  ·  HEADS ' + choiceName(pid('fx.echo.heads')));
     const sp = B.speed; sp.g.clearRect(0, 0, sp.w, sp.h);
     sp.g.strokeStyle = GRID; sp.g.beginPath(); sp.g.moveTo(0, 8.5); sp.g.lineTo(sp.w, 8.5); sp.g.stroke();
     sp.g.strokeStyle = INK; sp.g.lineWidth = 1.5; sp.g.beginPath();
@@ -867,19 +878,21 @@
     const f = S.frame, cur = f ? f[0] : -1, count = Math.min(8, S.chords.length);
     S.ccells.forEach((x, k) => {
       const name = S.chords[k];
-      x.c.className = 'chord' + (k < count ? ' used' : '') + (k === cur ? ' on' : '');
-      x.s.textContent = name != null ? degree(name) : '';
-      x.b.textContent = name != null ? name : '';
+      setCls(x.c, 'chord' + (k < count ? ' used' : '') + (k === cur ? ' on' : ''));
+      setText(x.s, name != null ? degree(name) : '');
+      setText(x.b, name != null ? name : '');
     });
     // on a phone only the chords in use get a column each; elsewhere eight fixed columns
     const cols = S.mode === 'phone' ? Math.max(1, count) : 8;
     if (S.ccols !== cols) { S.ccols = cols; $('#chords').style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`; S.ccells.forEach((x, k) => { x.c.hidden = k >= cols; }); }
     const tl = document.querySelector('.timeline'), arrow = $('#arrow');
-    tl.style.width = (Math.max(1, count) / cols * 100) + '%';
+    const tw = (Math.max(1, count) / cols * 100) + '%';
+    if (tl.style.width !== tw) { tl.style.width = tw; S.tlw = 0; }
     if (f && cur >= 0) {
+      if (!S.tlw) S.tlw = tl.clientWidth;
       const frac = ((f[2] / chordBeats()) % 1 + 1) % 1;
-      arrow.style.left = (((cur + frac) / Math.max(1, count)) * 100).toFixed(2) + '%';
-      arrow.style.opacity = f[58] > 0.5 ? '1' : '0.45';
+      arrow.style.transform = `translateX(${(((cur + frac) / Math.max(1, count)) * S.tlw).toFixed(1)}px)`;
+      const op = f[58] > 0.5 ? '1' : '0.45'; if (arrow.style.opacity !== op) arrow.style.opacity = op;
     }
   }
 
@@ -893,18 +906,20 @@
     if (S.page === 'voix') { S.wf.push(Array.prototype.slice.call(f, FR.scope, FR.scope + 256)); if (S.wf.length > 16) S.wf.shift(); }
     if (!S.drawPending) { S.drawPending = true; requestAnimationFrame(draw); }
   }
-  function draw() {
+  function draw(now) {
     S.drawPending = false;
     const f = S.frame; if (!f || !S.L) return;
+    if (S.mode !== 'desk' && now - (S.lastDraw || 0) < 30) { S.drawPending = true; requestAnimationFrame(draw); return; }  // ~30 fps on phones and tablets
+    S.lastDraw = now;
     updateChords();
     if (!S.stepDefs) updatePattern();
     renderBodyForPage();
     updateLiveDots();
-    if (!(S.flashUntil && performance.now() < S.flashUntil)) updateTouch();
-    S.trows.forEach((r, t) => r.led.classList.toggle('on', f[8 + t * 8 + 2] > 0.12 && plain(si(t, SEQ.Mute)) < 0.5));
+    if (!(S.flashUntil && performance.now() < S.flashUntil)) updateInfo();
+    S.trows.forEach((r, t) => { const on = f[8 + t * 8 + 2] > 0.12 && plain(si(t, SEQ.Mute)) < 0.5; if (r.led.__on !== on) { r.led.__on = on; r.led.classList.toggle('on', on); } });
     const db = f[3] > 1e-5 ? 20 * Math.log10(f[3]) : -90, lit = Math.round(clamp((db + 42) / 42, 0, 1) * 10);
-    S.vu.forEach((i, k) => { i.className = k < lit ? 'on' + (k >= 9 ? ' clip' : k >= 7 ? ' hot' : '') : ''; });
-    $('#bPlay').classList.toggle('on', f[58] > 0.5);
+    if (S.vuLit !== lit) { S.vuLit = lit; S.vu.forEach((i, k) => setCls(i, k < lit ? 'on' + (k >= 9 ? ' clip' : k >= 7 ? ' hot' : '') : '')); }
+    const pl = f[58] > 0.5; if (S.playLit !== pl) { S.playLit = pl; $('#bPlay').classList.toggle('on', pl); }
   }
 
   // ======================================================================= keyboard & MIDI
@@ -994,7 +1009,8 @@
     const msg = $('#startMsg');
     try {
       msg.textContent = 'Loading the engine…';
-      const ctx = new AudioContext({ latencyHint: 'interactive' });
+      const touchDevice = matchMedia('(pointer: coarse)').matches;
+      const ctx = new AudioContext({ latencyHint: touchDevice ? 'balanced' : 'interactive' });
       const resp = await fetch('penombre.wasm');
       if (!resp.ok) throw new Error('penombre.wasm not found');
       const bytes = await resp.arrayBuffer();

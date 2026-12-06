@@ -27,7 +27,11 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 .panel {
   position: relative; width: 1360px; height: 860px; flex-shrink: 0; transform-origin: center center;
   padding: 34px 36px 34px; display: flex; flex-direction: column; gap: 26px; overflow: hidden;
-  font-size: 10.5px; letter-spacing: 1px; user-select: none; -webkit-user-select: none; border-radius: 16px;
+  font-size: 10.5px; letter-spacing: 1px; user-select: none; -webkit-user-select: none; border-radius: 16px; isolation: isolate;
+}
+/* the static face sits on its own layer: lights and screens change above it without repainting the metal */
+.panel::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; will-change: transform; pointer-events: none;
   background-image:
     radial-gradient(120% 85% at 15% -12%, rgba(255,255,255,.11), rgba(255,255,255,0) 58%),
     radial-gradient(150% 130% at 50% 45%, rgba(0,0,0,0) 55%, rgba(0,0,0,.5) 100%),
@@ -62,13 +66,16 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 /* ---------- silicone pads sitting in a machined well */
 .pad { position: relative; width: 56px; height: 56px; padding: 0; border: none; background: none; flex-shrink: 0; isolation: isolate; }
 .pad::before { content: ""; position: absolute; inset: -4px; border-radius: 14px; z-index: -1;
-  background: linear-gradient(180deg, #0b0c0e, #17181b); box-shadow: inset 0 2px 4px rgba(0,0,0,.85), 0 1px 0 rgba(255,255,255,.09); }
-.pad img { display: block; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0,0,0,.65)); }
-.pad .lit { position: absolute; inset: 9%; border-radius: 15%; opacity: 0; pointer-events: none; mix-blend-mode: screen; transition: opacity .05s;
-  background: radial-gradient(circle at 50% 42%, var(--led-hot) 0%, var(--led) 48%, #a8380a 100%); }
-.pad.on .lit { opacity: .92; box-shadow: 0 0 16px rgba(255,122,46,.9), 0 0 34px rgba(255,122,46,.45); }
-.pad.play .lit { opacity: .95; background: radial-gradient(circle at 50% 42%, #ffffff, #ffe9d6 55%, #d9b89c); box-shadow: 0 0 16px rgba(255,241,224,.9), 0 0 30px rgba(255,241,224,.4); }
-.pad:active img { filter: brightness(.82) drop-shadow(0 1px 1px rgba(0,0,0,.65)); transform: translateY(1px); }
+  background: radial-gradient(ellipse at 50% 72%, #050506 50%, #17181b 100%); box-shadow: inset 0 2px 4px rgba(0,0,0,.85), 0 1px 0 rgba(255,255,255,.09); }
+.pad img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.pad .lit { position: absolute; inset: 9%; border-radius: 15%; opacity: 0; pointer-events: none; transition: opacity .06s; will-change: opacity;
+  background: radial-gradient(circle at 50% 42%, rgba(255,222,196,.97) 0%, rgba(255,130,56,.9) 48%, rgba(176,60,12,.85) 100%);
+  box-shadow: 0 0 16px rgba(255,122,46,.85), 0 0 34px rgba(255,122,46,.4); }
+.pad .lit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .06s;
+  background: radial-gradient(circle at 50% 42%, #ffffff, #ffe9d6 55%, #d9b89c); box-shadow: 0 0 16px rgba(255,241,224,.9), 0 0 30px rgba(255,241,224,.4); }
+.pad.on .lit, .pad.play .lit { opacity: 1; }
+.pad.play .lit::after { opacity: 1; }
+.pad:active img { filter: brightness(.82); }
 .pad.small { width: 40px; height: 40px; }
 .pad.small::before { border-radius: 11px; }
 .pad svg { position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%); fill: #a3a6ab; pointer-events: none; }
@@ -97,10 +104,13 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
   box-shadow: inset 0 -3px 0 rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35), 0 0 0 4px #101113, 0 0 0 5px rgba(255,255,255,.06), 0 4px 6px rgba(0,0,0,.6);
   filter: saturate(.7) brightness(.78); transition: filter .1s; }
 .lfo.sel { filter: none; box-shadow: inset 0 -3px 0 rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.4), 0 0 0 4px #101113, 0 0 0 5px rgba(255,255,255,.06), 0 0 18px var(--c); }
-.lfo.armed { filter: none; animation: arm 0.9s ease-in-out infinite; }
-@keyframes arm { 0%, 100% { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #101113, 0 0 26px var(--c), 0 0 46px var(--c); } 50% { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #101113, 0 0 8px var(--c); } }
+.lfo.armed { filter: none; }
+.lfo::after { content: ""; position: absolute; inset: -2px; border-radius: 11px; opacity: 0; pointer-events: none; will-change: opacity;
+  box-shadow: 0 0 0 2px #fff, 0 0 24px var(--c), 0 0 44px var(--c); }
+.lfo.armed::after { animation: arm 0.9s ease-in-out infinite; }
+@keyframes arm { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .transport { display: flex; align-items: center; gap: 14px; margin-top: 6px; padding-left: 4px; }
-.vu { display: flex; gap: 3px; margin-left: 2px; }
+.vu { display: flex; gap: 3px; margin-left: 2px; will-change: transform; contain: layout paint; padding: 6px; margin: -6px -6px -6px -4px; }
 .vu i { width: 4px; height: 14px; border-radius: 1px; background: #241a15; box-shadow: inset 0 0 1px #000; }
 .vu i.on { background: #4de3bf; box-shadow: 0 0 4px #4de3bf, 0 0 9px rgba(77,227,191,.6); }
 .vu i.on.hot { background: var(--led); box-shadow: 0 0 4px var(--led), 0 0 9px rgba(255,122,46,.7); }
@@ -109,12 +119,13 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 /* ---------- the screen, recessed in a bezel */
 .bezel { padding: 7px; border-radius: 16px; background: linear-gradient(180deg, #1b1c1f, #0c0d0f);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.09), inset 0 -1px 0 rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.06), 0 12px 26px rgba(0,0,0,.5); }
-.oled { position: relative; height: 392px; border-radius: 10px; padding: 12px 22px 0; color: var(--oled-ink); overflow: hidden;
-  display: flex; flex-direction: column; gap: 8px;
-  background-color: #020304; background-image: radial-gradient(rgba(255,255,255,.022) 0.8px, transparent 1px); background-size: 3px 3px;
+.oled { position: relative; height: 392px; border-radius: 10px; padding: 12px 22px 0; color: var(--oled-ink); overflow: hidden; contain: layout paint; will-change: transform;
+  display: flex; flex-direction: column; gap: 8px; background-color: #020304; isolation: isolate;
   box-shadow: inset 0 3px 16px rgba(0,0,0,.95), inset 0 0 0 1px #000;
   text-shadow: 0 0 6px rgba(150,230,250,.28); }
-.oled .glass { position: absolute; inset: 0; border-radius: 10px; pointer-events: none;
+.oled::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; will-change: transform;
+  background-image: radial-gradient(rgba(255,255,255,.022) 0.8px, transparent 1px); background-size: 3px 3px; }
+.oled .glass { position: absolute; inset: 0; border-radius: 10px; pointer-events: none; will-change: transform;
   background: linear-gradient(162deg, rgba(255,255,255,.07), rgba(255,255,255,.015) 30%, rgba(255,255,255,0) 42%); }
 .oled-top { display: flex; justify-content: space-between; align-items: center; height: 22px; white-space: nowrap; }
 .otop-l { display: flex; gap: 2px; margin-left: -8px; }
@@ -139,7 +150,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
   background-image: radial-gradient(circle, #3d6670 1px, transparent 1.4px); background-size: 7px 10px; background-repeat: repeat-x; }
 .timeline .arrow { position: absolute; bottom: -1px; width: 0; height: 0; margin-left: -5px;
   border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 7px solid var(--led);
-  filter: drop-shadow(0 0 4px var(--led)) drop-shadow(0 0 8px rgba(255,122,46,.6)); transition: left .12s linear; }
+  filter: drop-shadow(0 0 4px var(--led)); left: 0; will-change: transform; transition: transform .12s linear; }
 .oled-path { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 18px; color: var(--oled-dim); white-space: nowrap; letter-spacing: 1.5px; }
 .banks { display: flex; gap: 16px; overflow: hidden; }
 .bank { border: none; background: none; color: var(--oled-faint); padding: 2px 0; font-size: 9.5px; letter-spacing: 1.5px; white-space: nowrap; text-shadow: none; border-bottom: 1px solid transparent; }
@@ -183,26 +194,25 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 .enc { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .enc .ring { position: relative; width: 112px; height: 112px; touch-action: none; cursor: ns-resize; }
 .enc .ring::before { content: ""; position: absolute; left: 17px; top: 17px; width: 78px; height: 78px; border-radius: 50%;
-  background: radial-gradient(circle, #08090a 58%, #17181b); box-shadow: inset 0 3px 6px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.09); }
+  background: radial-gradient(circle at 50% 60%, #000 52%, #08090a 62%, #17181b); box-shadow: inset 0 3px 6px rgba(0,0,0,.9), 0 1px 0 rgba(255,255,255,.09); }
 .enc .mod { position: absolute; inset: 0; border-radius: 50%;
   -webkit-mask: radial-gradient(circle, transparent 52px, #000 53px, #000 55px, transparent 56px);
-  mask: radial-gradient(circle, transparent 52px, #000 53px, #000 55px, transparent 56px); filter: drop-shadow(0 0 3px rgba(255,255,255,.3)); }
+  mask: radial-gradient(circle, transparent 52px, #000 53px, #000 55px, transparent 56px); }
 .enc .dot { position: absolute; width: 6px; height: 6px; border-radius: 50%;
   background: radial-gradient(circle at 40% 35%, #4a3226, #1d120c); box-shadow: inset 0 0 1px #000, 0 1px 0 rgba(255,255,255,.06); }
 .enc .dot.on { background: radial-gradient(circle at 45% 40%, #fff6ec 0 18%, #ffb27a 38%, var(--led) 62%, #c4440f);
   box-shadow: 0 0 3px #ffa463, 0 0 8px rgba(255,122,46,.95), 0 0 16px rgba(255,122,46,.5); }
 .enc .dot.live { background: radial-gradient(circle, #fff, #ffe9d6); box-shadow: 0 0 5px #fff, 0 0 12px rgba(255,241,224,.8); }
-.enc img { position: absolute; left: 21px; top: 21px; width: 70px; height: 70px; pointer-events: none;
-  filter: drop-shadow(0 7px 7px rgba(0,0,0,.75)) drop-shadow(0 1px 1px rgba(0,0,0,.9)); }
+.enc img { position: absolute; left: 21px; top: 21px; width: 70px; height: 70px; pointer-events: none; }
 .enc .ptr { position: absolute; left: 54.5px; top: 27px; width: 3px; height: 14px; border-radius: 2px; background: #fbfbfc; pointer-events: none;
-  box-shadow: 0 0 2px rgba(0,0,0,.9), 0 0 4px rgba(255,255,255,.3); transform-origin: 1.5px 29px; }
+  box-shadow: 0 0 2px rgba(0,0,0,.9), 0 0 4px rgba(255,255,255,.3); transform-origin: 1.5px 29px; will-change: transform; }
 .enc .n { color: var(--silk-dim); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
 .enc.empty .ring { opacity: .45; cursor: default; }
 .enc.touch .dot.on { box-shadow: 0 0 4px #ffc08f, 0 0 12px rgba(255,122,46,1), 0 0 24px rgba(255,122,46,.6); }
 .enc.armed .ring::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: repeating-conic-gradient(var(--armc) 0deg 6deg, transparent 6deg 12deg);
   -webkit-mask: radial-gradient(circle, transparent 52px, #000 53px, #000 55px, transparent 56px);
-  mask: radial-gradient(circle, transparent 52px, #000 53px, #000 55px, transparent 56px); filter: drop-shadow(0 0 4px var(--armc)); }
+  mask: radial-gradient(circle, transparent 52px, #000 53px, #000 55px, transparent 56px); opacity: .9; }
 
 /* ---------- steps */
 .steps-wrap { display: flex; flex-direction: column; gap: 12px; flex-shrink: 0; margin-top: 6px; }
@@ -285,3 +295,6 @@ html.mode-phone .panel { width: 100%; min-width: 340px; row-gap: 16px; column-ga
 .mode-phone .oled .big { font-size: 22px; }
 .mode-phone .menu { width: calc(100% - 24px); left: 12px; }
 .mode-phone .start-box { width: calc(100% - 32px); padding: 28px 22px; }
+
+/* phones: no glow on the screen's text (repainted every frame) */
+.mode-phone .oled { text-shadow: none; }
