@@ -117,12 +117,15 @@ inline float onePolePhaseDelay(float a, float w) {
 }
 
 /// Phase delay and magnitude of the DC blocker y = x - x1 + R*y1 at w.
+/// (1 - cos w and 1 - R cos w are written with sin^2(w/2): R ~ 1 and w ~ 1e-3 at high rates / low notes.)
 inline float dcBlockPhaseDelay(float R, float w) {
-    return (0.5f * w + std::atan2(R * std::sin(w), 1.f - R * std::cos(w)) - 0.5f * kPi) / w;
+    const float h = std::sin(0.5f * w);
+    return (0.5f * w + std::atan2(R * std::sin(w), (1.f - R) + 2.f * R * h * h) - 0.5f * kPi) / w;
 }
 inline float dcBlockMag(float R, float w) {
-    const float num = 2.f * std::sin(0.5f * w);
-    const float den = std::sqrt(std::max(1.f - 2.f * R * std::cos(w) + R * R, 1e-12f));
+    const float h = std::sin(0.5f * w);
+    const float num = 2.f * h;
+    const float den = std::sqrt(std::max((1.f - R) * (1.f - R) + 4.f * R * h * h, 1e-20f));
     return num / den;
 }
 

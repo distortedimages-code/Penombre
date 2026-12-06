@@ -18,11 +18,13 @@ void designLoss(float f0, float fs, float t0, float th, float fh, float& g, floa
         return;
     }
     const float r = Gh / G0, r2 = r * r;
-    const float c0 = std::cos(w0), ch = std::cos(wh);
-    const float B = (c0 - r2 * ch) / std::max(1.f - r2, 1e-9f);
-    a = B > 1.f ? B - std::sqrt(B * B - 1.f) : 0.95f;
+    // |H|^2 of (1-a)/(1-a z^-1) is (1-a)^2 / ((1-a)^2 + 4a sin^2(w/2)); solving r^2 = |H(wh)|^2 / |H(w0)|^2
+    // for a gives a = B - sqrt(B^2 - 1) with B = 1 + eps (eps written without cancellation)
+    const float s0 = std::sin(0.5f * w0), sh = std::sin(0.5f * wh);
+    const float eps = 2.f * (r2 * sh * sh - s0 * s0) / std::max(1.f - r2, 1e-9f);
+    a = eps > 0.f ? 1.f + eps - std::sqrt(eps * (2.f + eps)) : 0.95f;
     a = clampf(a, 0.f, 0.95f);
-    g = G0 * std::sqrt(std::max(1.f - 2.f * a * c0 + a * a, 0.f)) / (1.f - a);
+    g = G0 * std::sqrt((1.f - a) * (1.f - a) + 4.f * a * s0 * s0) / (1.f - a);
     g = clampf(g, 0.f, 0.99995f);
 }
 
