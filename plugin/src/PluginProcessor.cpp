@@ -1,0 +1,281 @@
+// Penombre — JUCE audio processor wrapping pnb::Engine.
+#include "PluginProcessor.h"
+
+#include "PluginEditor.h"
+#include "Scenes.h"
+
+namespace {
+juce::String utf8(const std::string& s) { return juce::String::fromUTF8(s.c_str()); }
+}
+
+PenombreProcessor::PenombreProcessor()
+    : juce::AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts_(*this, nullptr, "PENOMBRE", createLayout()) {
+    const auto& L = engine_.layout();
+    params_.resize((size_t)L.size());
+    raw_.resize((size_t)L.size());
+    lastPlain_.assign((size_t)L.size(), std::numeric_limits<float>::quiet_NaN());
+    for (int i = 0; i < L.size(); ++i) {
+        params_[(size_t)i] = apvts_.getParameter(utf8(L.def(i).id));
+        raw_[(size_t)i] = apvts_.getRawParameterValue(utf8(L.def(i).id));
+    }
+    modNorm_.reset(new std::atomic<float>[(size_t)L.size()]);
+    for (int i = 0; i < L.size(); ++i) modNorm_[(size_t)i].store(0.f);
+    modFlag_.assign((size_t)L.size(), 0);
+    for (int k = 0; k < pnb::kNumLfos; ++k) {
+        lfoValues[k].store(0.f);
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) {
+            modParam_[(size_t)k][(size_t)s].store(-1);
+            modAmt_[(size_t)k][(size_t)s].store(0.f);
+            pushedParam_[(size_t)k][(size_t)s] = -1;
+            pushedAmt_[(size_t)k][(size_t)s] = 0.f;
+        }
+    }
+}
+
+PenombreProcessor::~PenombreProcessor() = default;
+
+juce::AudioProcessorValueTreeState::ParameterLayout PenombreProcessor::createLayout() {
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    const auto& L = engine_.layout();
+    for (int i = 0; i < L.size(); ++i) {
+        const pnb::ParamDef& d = L.def(i);
+        const juce::ParameterID id(utf8(d.id), 1);
+        juce::String name = utf8(d.page) + " " + utf8(d.section) + " " + utf8(d.name);
+        if (d.page == "GLOBAL" || d.page == "FX" || d.page == "MOD") name = utf8(d.section) + " " + utf8(d.name);
+        switch (d.type) {
+            case pnb::ParamType::Float: {
+                juce::NormalisableRange<float> r(d.min, d.max, 0.f, d.skew);
+                auto attrs = juce::AudioParameterFloatAttributes().withLabel(utf8(d.unit));
+                layout.add(std::make_unique<juce::AudioParameterFloat>(id, name, r, d.def, attrs));
+            } break;
+            case pnb::ParamType::Int:
+                layout.add(std::make_unique<juce::AudioParameterInt>(id, name, (int)d.min, (int)d.max, (int)d.def,
+                                                                     juce::AudioParameterIntAttributes().withLabel(utf8(d.unit))));
+                break;
+            case pnb::ParamType::Choice: {
+                juce::StringArray choices;
+                for (const auto& c : d.choices) choices.add(utf8(c));
+                layout.add(std::make_unique<juce::AudioParameterChoice>(id, name, choices, (int)d.def));
+            } break;
+            case pnb::ParamType::Bool:
+                layout.add(std::make_unique<juce::AudioParameterBool>(id, name, d.def > 0.5f));
+                break;
+        }
+    }
+    return layout;
+}
+
+bool PenombreProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+}
+
+void PenombreProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    pushParams();
+    engine_.prepare(sampleRate, std::max(64, samplesPerBlock));
+    scratch_.setSize(2, std::max(64, samplesPerBlock));
+}
+
+float PenombreProcessor::plainValue(int index) const { return raw_[(size_t)index]->load(); }
+
+void PenombreProcessor::setPlainValue(int index, float plain) {
+    if (auto* p = params_[(size_t)index]) p->setValueNotifyingHost(p->convertTo0to1(plain));
+}
+
+void PenombreProcessor::pushParams() {
+    const auto& L = engine_.layout();
+    for (int i = 0; i < L.size(); ++i) {
+        const float v = raw_[(size_t)i]->load(std::memory_order_relaxed);
+        if (v != lastPlain_[(size_t)i]) {
+            lastPlain_[(size_t)i] = v;
+            engine_.setParamNorm(i, L.toNorm(i, v));
+        }
+    }
+}
+
+void PenombreProcessor::pushModSlots() {
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) {
+            const int p = modParam_[(size_t)k][(size_t)s].load(std::memory_order_relaxed);
+            const float a = modAmt_[(size_t)k][(size_t)s].load(std::memory_order_relaxed);
+            if (p != pushedParam_[(size_t)k][(size_t)s] || a != pushedAmt_[(size_t)k][(size_t)s]) {
+                pushedParam_[(size_t)k][(size_t)s] = p;
+                pushedAmt_[(size_t)k][(size_t)s] = a;
+                engine_.setModSlot(k, s, p, a);
+            }
+        }
+}
+
+float PenombreProcessor::getModAmount(int lfo, int param) const {
+    for (int s = 0; s < pnb::kMaxModSlots; ++s)
+        if (modParam_[(size_t)lfo][(size_t)s].load() == param) return modAmt_[(size_t)lfo][(size_t)s].load();
+    return 0.f;
+}
+
+void PenombreProcessor::setModAmount(int lfo, int param, float amount) {
+    if (lfo < 0 || lfo >= pnb::kNumLfos || param < 0 || param >= layout().size()) return;
+    if (!layout().def(param).modulatable) return;
+    amount = juce::jlimit(-1.f, 1.f, amount);
+    int freeSlot = -1;
+    for (int s = 0; s < pnb::kMaxModSlots; ++s) {
+        const int p = modParam_[(size_t)lfo][(size_t)s].load();
+        if (p == param) {
+            if (std::abs(amount) < 1e-3f) { modParam_[(size_t)lfo][(size_t)s].store(-1); modAmt_[(size_t)lfo][(size_t)s].store(0.f); }
+            else modAmt_[(size_t)lfo][(size_t)s].store(amount);
+            return;
+        }
+        if (p < 0 && freeSlot < 0) freeSlot = s;
+    }
+    if (freeSlot >= 0 && std::abs(amount) >= 1e-3f) {
+        modAmt_[(size_t)lfo][(size_t)freeSlot].store(amount);
+        modParam_[(size_t)lfo][(size_t)freeSlot].store(param);
+    }
+}
+
+bool PenombreProcessor::isModulated(int param) const {
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s)
+            if (modParam_[(size_t)k][(size_t)s].load(std::memory_order_relaxed) == param) return true;
+    return false;
+}
+
+juce::StringArray PenombreProcessor::getChordNames() const {
+    const juce::SpinLock::ScopedLockType lock(chordLock_);
+    return chordNames_;
+}
+
+void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    pushParams();
+    pushModSlots();
+
+    // transport
+    if (auto* ph = getPlayHead()) {
+        if (auto pos = ph->getPosition()) {
+            const bool playing = pos->getIsPlaying();
+            const double bpm = pos->getBpm().orFallback(120.0);
+            const double ppq = pos->getPpqPosition().orFallback(0.0);
+            const int num = pos->getTimeSignature() ? pos->getTimeSignature()->numerator : 4;
+            engine_.setHostTransport(playing, bpm, ppq, num);
+        } else {
+            engine_.clearHostTransport();
+        }
+    } else {
+        engine_.clearHostTransport();
+    }
+
+    // MIDI in (host + on-screen keyboard) -> live notes on the selected track
+    keyboardState.processNextMidiBuffer(midi, 0, n, true);
+    const int sel = selectedTrack.load();
+    for (const auto meta : midi) {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn()) engine_.liveNoteOn(sel, (float)m.getNoteNumber(), m.getFloatVelocity());
+        else if (m.isNoteOff()) engine_.liveNoteOff(sel, (float)m.getNoteNumber());
+        else if (m.isAllNotesOff() || m.isAllSoundOff()) engine_.allNotesOff();
+    }
+    midi.clear();
+
+    float* L = buffer.getWritePointer(0);
+    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : scratch_.getWritePointer(1);
+    engine_.process(L, R, n);
+
+    // MIDI out: the generated sequence, one channel per track
+    int count = 0;
+    const pnb::MidiOutEvent* ev = engine_.midiOut(count);
+    for (int i = 0; i < count; ++i) {
+        const int ch = (ev[i].status & 0x0F) + 1;
+        if ((ev[i].status & 0xF0) == 0x90) midi.addEvent(juce::MidiMessage::noteOn(ch, ev[i].data1, (juce::uint8)ev[i].data2), ev[i].offset);
+        else midi.addEvent(juce::MidiMessage::noteOff(ch, ev[i].data1), ev[i].offset);
+    }
+
+    // UI snapshot
+    for (int t = 0; t < pnb::kNumTracks; ++t) {
+        const auto ui = engine_.trackUi(t);
+        trackSnap[t].step.store(ui.step);
+        trackSnap[t].cycleLen.store(ui.cycleLen);
+        trackSnap[t].pattern.store(ui.pattern);
+        trackSnap[t].activity.store(ui.activity);
+        trackSnap[t].meter.store(ui.meter);
+        trackSnap[t].lastNote.store(ui.lastNote);
+    }
+    for (int k = 0; k < pnb::kNumLfos; ++k) lfoValues[k].store(engine_.lfoValue(k));
+    for (int p : engine_.modulatedParams()) modNorm_[(size_t)p].store(engine_.paramModulatedNorm(p), std::memory_order_relaxed);
+    masterMeter.store(engine_.masterMeter());
+    beatPos.store(engine_.beatPosition());
+    chordIndex.store(engine_.chordIndex());
+    chordCount.store(engine_.chordCount());
+    uint64_t h = (uint64_t)engine_.chordCount();
+    for (int g : {pnb::GlobP::ProgStyle, pnb::GlobP::Changes, pnb::GlobP::Variation, pnb::GlobP::Tonic, pnb::GlobP::Scale})
+        h = h * 1315423911ull + (uint64_t)engine_.paramPlain(engine_.globalParam(g));
+    h = h * 31 + (uint64_t)(engine_.beatPosition() / 64.0);  // refresh periodically (mutations)
+    if (h != chordNamesHash_) {
+        const juce::SpinLock::ScopedTryLockType lock(chordLock_);
+        if (lock.isLocked()) {
+            chordNamesHash_ = h;
+            chordNames_.clearQuick();
+            for (int i = 0; i < engine_.chordCount(); ++i) chordNames_.add(juce::String(engine_.chordName(i)));
+        }
+    }
+}
+
+void PenombreProcessor::extractBass(int source, int target) {
+    if (source == target) return;
+    for (const auto& c : engine_.bassExtractionChanges(source, target)) setPlainValue(c.first, c.second);
+}
+
+void PenombreProcessor::applyScene(int sceneIndex) {
+    const auto& L = engine_.layout();
+    if (sceneIndex < 0 || sceneIndex >= pnb::numScenes()) return;
+    // every scene starts from the defaults
+    for (int i = 0; i < L.size(); ++i)
+        if (L.def(i).id != "g.play") setPlainValue(i, L.def(i).def);
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) { modParam_[(size_t)k][(size_t)s].store(-1); modAmt_[(size_t)k][(size_t)s].store(0.f); }
+    const pnb::Scene& sc = pnb::scene(sceneIndex);
+    for (const auto& kv : sc.values) {
+        const int i = L.indexOf(kv.first);
+        if (i >= 0) setPlainValue(i, kv.second);
+    }
+    for (const auto& m : sc.mods) {
+        const int i = L.indexOf(m.paramId);
+        if (i >= 0) setModAmount(m.lfo, i, m.amount);
+    }
+}
+
+void PenombreProcessor::getStateInformation(juce::MemoryBlock& destData) {
+    auto st = apvts_.copyState();
+    std::unique_ptr<juce::XmlElement> xml(st.createXml());
+    auto* mods = xml->createNewChildElement("MODULATION");
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) {
+            const int p = modParam_[(size_t)k][(size_t)s].load();
+            if (p < 0) continue;
+            auto* e = mods->createNewChildElement("SLOT");
+            e->setAttribute("lfo", k);
+            e->setAttribute("param", juce::String::fromUTF8(layout().def(p).id.c_str()));
+            e->setAttribute("amount", (double)modAmt_[(size_t)k][(size_t)s].load());
+        }
+    xml->setAttribute("selectedTrack", selectedTrack.load());
+    copyXmlToBinary(*xml, destData);
+}
+
+void PenombreProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
+    if (!xml) return;
+    for (int k = 0; k < pnb::kNumLfos; ++k)
+        for (int s = 0; s < pnb::kMaxModSlots; ++s) { modParam_[(size_t)k][(size_t)s].store(-1); modAmt_[(size_t)k][(size_t)s].store(0.f); }
+    if (auto* mods = xml->getChildByName("MODULATION")) {
+        for (auto* e : mods->getChildIterator()) {
+            const int idx = layout().indexOf(e->getStringAttribute("param").toStdString());
+            setModAmount(e->getIntAttribute("lfo"), idx, (float)e->getDoubleAttribute("amount"));
+        }
+        xml->removeChildElement(mods, true);
+    }
+    selectedTrack.store(juce::jlimit(0, pnb::kNumTracks - 1, xml->getIntAttribute("selectedTrack", 0)));
+    if (xml->hasTagName(apvts_.state.getType())) apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+}
+
+juce::AudioProcessorEditor* PenombreProcessor::createEditor() { return new PenombreEditor(*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PenombreProcessor(); }

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pénombre</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Cormorant+Garamond:wght@500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="start" class="start">
+  <div class="start-card">
+    <h1 class="mark">Pénombre</h1>
+    <p>Séquenceur algorithmique et voix organiques : piano feutré, archet, objets résonants, polyphonique analogique, basse à pédales, Ondes, chœur, écho à bande et réverbe.</p>
+    <button id="startBtn" class="big">Allumer la lumière</button>
+    <p id="startMsg" class="small"></p>
+  </div>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="brand"><span class="mark">Pénombre</span><span class="sub">séquenceur algorithmique · voix organiques</span></div>
+    <div class="row" id="transport"></div>
+    <div class="meter" title="Sortie"><i id="masterMeter"></i></div>
+  </header>
+  <section class="prog">
+    <div class="row" id="progression"></div>
+    <div class="chords" id="chords"></div>
+  </section>
+  <main class="main">
+    <aside class="tracks" id="tracks"></aside>
+    <section class="work">
+      <nav class="tabs" id="tabs"></nav>
+      <div class="pages" id="page"></div>
+    </section>
+  </main>
+  <footer class="kbd">
+    <div class="kbd-help">Clavier : A W S E D F T G Y H U J K · Z/X octave · Espace lecture · <span id="octLabel">C4</span></div>
+    <div id="keys" class="keys"></div>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

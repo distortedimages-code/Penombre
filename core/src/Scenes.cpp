@@ -1,0 +1,91 @@
+// Penombre — factory scenes.
+#include "Scenes.h"
+
+namespace pnb {
+
+namespace {
+
+std::vector<Scene> makeScenes() {
+    std::vector<Scene> s;
+
+    s.push_back({"Pénombre", "La scène par défaut : piano feutré, violon intime, figures en boucle, basse, chœur.", {}, {}});
+
+    s.push_back({"Feutre & houle",
+                 "Piano feutré seul en ostinato balancé, mélodie chantée, longues houles dynamiques, chœur lointain.",
+                 {{"g.tempo", 76.f}, {"g.tonic", 5.f}, {"g.scale", 0.f}, {"g.style", 2.f}, {"g.changes", 4.f},
+                  {"g.bars", 2.f}, {"g.mutation", 0.2f},
+                  {"t1.algo", 2.f}, {"t1.fost", 1.f}, {"t1.fmel", 0.7f}, {"t1.fswell", 16.f}, {"t1.fswdep", 0.75f},
+                  {"t1.frub", 0.45f}, {"t1.fbreath", 0.3f}, {"t1.div", 3.f},
+                  {"t2.mute", 1.f}, {"t3.mute", 1.f},
+                  {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.mix.level", -12.f},
+                  {"t5.mix.level", -18.f}, {"t5.mix.reverb", 0.7f}},
+                 {{0, "t1.fdens", 0.25f}}});
+
+    s.push_back({"Processus additif",
+                 "Figures répétées qui grandissent puis rétrécissent, contre-voix 3 contre 2, harmonie lente et médiantes.",
+                 {{"g.tempo", 132.f}, {"g.tonic", 9.f}, {"g.scale", 1.f}, {"g.style", 0.f}, {"g.changes", 4.f},
+                  {"g.bars", 2.f},
+                  {"t1.algo", 1.f}, {"t1.gfig", 3.f}, {"t1.gproc", 1.f}, {"t1.greps", 3.f}, {"t1.div", 3.f}, {"t1.oct", 3.f},
+                  {"t2.algo", 1.f}, {"t2.gfig", 1.f}, {"t2.gproc", 0.f}, {"t2.div", 4.f}, {"t2.oct", 5.f}, {"t2.gate", 0.9f},
+                  {"t3.algo", 1.f}, {"t3.gfig", 0.f}, {"t3.gproc", 3.f}, {"t3.gcross", 1.f}, {"t3.div", 3.f},
+                  {"t3.mix.level", -10.f},
+                  {"t4.bstyle", 6.f}, {"t4.brhy", 0.f}, {"t4.div", 2.f},
+                  {"t5.mute", 1.f}},
+                 {}});
+
+    s.push_back({"Tintinnabuli",
+                 "Une voix mélodique par degrés conjoints et sa voix-triade, sur une basse qui descend lentement.",
+                 {{"g.tempo", 58.f}, {"g.tonic", 2.f}, {"g.scale", 1.f}, {"g.style", 1.f}, {"g.changes", 8.f},
+                  {"g.bars", 1.f},
+                  {"t1.algo", 0.f}, {"t1.div", 2.f}, {"t1.steps", 4.f}, {"t1.pulses", 3.f}, {"t1.voicing", 2.f},
+                  {"t1.harm", 6.f}, {"t1.style", 0.f}, {"t1.phrase", 2.f}, {"t1.phamt", 6.f}, {"t1.phlen", 2.f},
+                  {"t1.gate", 1.8f},
+                  {"t2.div", 1.f}, {"t2.steps", 4.f}, {"t2.pulses", 3.f}, {"t2.harm", 6.f}, {"t2.voicing", 1.f},
+                  {"t2.phrase", 3.f}, {"t2.gate", 2.f},
+                  {"t3.mute", 1.f},
+                  {"t4.bstyle", 0.f}, {"t4.brhy", 2.f},
+                  {"t5.div", 0.f}, {"t5.harm", 0.f}, {"t5.voicing", 3.f}},
+                 {}});
+
+    s.push_back({"Pulsation sombre",
+                 "Basse en croches obstinées, notes de piano isolées dans l'écho, nappe analogique qui respire.",
+                 {{"g.tempo", 100.f}, {"g.tonic", 4.f}, {"g.scale", 1.f}, {"g.style", 3.f}, {"g.changes", 4.f},
+                  {"g.bars", 2.f}, {"g.echoret", 1.0f},
+                  {"t1.algo", 0.f}, {"t1.div", 4.f}, {"t1.steps", 16.f}, {"t1.pulses", 3.f}, {"t1.rotate", 2.f},
+                  {"t1.oct", 5.f}, {"t1.melody", 0.4f}, {"t1.mix.echo", 0.45f},
+                  {"t2.mute", 1.f},
+                  {"t3.algo", 0.f}, {"t3.div", 0.f}, {"t3.steps", 1.f}, {"t3.pulses", 1.f}, {"t3.voicing", 4.f},
+                  {"t3.style", 0.f}, {"t3.harm", 5.f}, {"t3.gate", 1.f}, {"t3.oct", 3.f}, {"t3.mix.level", -12.f},
+                  {"t4.bstyle", 3.f}, {"t4.brhy", 0.f}, {"t4.div", 3.f}, {"t4.bdens", 0.9f}, {"t4.mix.level", -5.f},
+                  {"t5.mute", 1.f}},
+                 {{0, "t3.mix.level", 0.08f}, {1, "t1.vel", 0.2f}}});
+
+    s.push_back({"Ondes & chœur",
+                 "Les Ondes chantent une ligne libre en glissandi au-dessus d'un chœur de voyelles.",
+                 {{"g.tempo", 66.f}, {"g.tonic", 0.f}, {"g.scale", 2.f}, {"g.style", 4.f}, {"g.changes", 5.f},
+                  {"g.bars", 1.f},
+                  {"t1.mute", 1.f}, {"t2.mute", 1.f}, {"t3.mute", 1.f},
+                  {"t4.bstyle", 1.f}, {"t4.brhy", 2.f}, {"t4.mix.level", -14.f},
+                  {"t5.div", 0.f}, {"t5.voicing", 4.f}, {"t5.mix.level", -9.f},
+                  {"t6.mute", 0.f}, {"t6.div", 2.f}, {"t6.steps", 8.f}, {"t6.pulses", 3.f}, {"t6.phrase", 3.f},
+                  {"t6.melody", 0.5f}, {"t6.gate", 1.8f}, {"t6.mix.level", -6.f}},
+                 {}});
+    return s;
+}
+
+const std::vector<Scene>& all() {
+    static const std::vector<Scene> scenes = makeScenes();
+    return scenes;
+}
+
+}  // namespace
+
+int numScenes() { return (int)all().size(); }
+const Scene& scene(int i) {
+    const auto& a = all();
+    if (i < 0) i = 0;
+    if (i >= (int)a.size()) i = (int)a.size() - 1;
+    return a[(size_t)i];
+}
+
+}  // namespace pnb

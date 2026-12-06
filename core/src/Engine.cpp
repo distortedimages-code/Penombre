@@ -1,0 +1,588 @@
+// Penombre — top-level engine (see Engine.h).
+#include "Engine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include "fx/CloudsReverb.h"
+#include "fx/MasterBus.h"
+#include "fx/TapeEcho.h"
+
+namespace pnb {
+
+namespace {
+const char* kTonics[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
+const double kBarsPerChord[5] = {0.5, 1.0, 2.0, 4.0, 8.0};
+// default engine and mix per track: piano, violin, poly, bass, choir, ondes
+const int kDefEngine[kNumTracks] = {(int)EngineType::Feutre, (int)EngineType::Archet, (int)EngineType::Poly60,
+                                    (int)EngineType::Minotaure, (int)EngineType::Choeur, (int)EngineType::Ondes};
+const float kDefLevel[kNumTracks] = {-4.f, -7.f, -14.f, -6.f, -13.f, -8.f};
+const float kDefPan[kNumTracks] = {-0.15f, 0.25f, -0.35f, 0.f, 0.1f, 0.3f};
+const float kDefEcho[kNumTracks] = {0.08f, 0.12f, 0.3f, 0.f, 0.08f, 0.3f};
+const float kDefRev[kNumTracks] = {0.3f, 0.4f, 0.3f, 0.04f, 0.55f, 0.45f};
+
+inline uint64_t fnv(uint64_t h, float v) {
+    uint32_t b;
+    std::memcpy(&b, &v, 4);
+    h ^= b;
+    return h * 1099511628211ull;
+}
+}  // namespace
+
+Engine::Engine() {
+    buildLayout();
+    const int N = layout_.size();
+    norm_.resize((size_t)N);
+    plain_.resize((size_t)N);
+    modCount_.assign((size_t)N, 0);
+    wasModulated_.assign((size_t)N, 0);
+    for (int i = 0; i < N; ++i) {
+        norm_[(size_t)i] = layout_.toNorm(i, layout_.def(i).def);
+        plain_[(size_t)i] = layout_.toPlain(i, norm_[(size_t)i]);
+    }
+    for (int t = 0; t < kNumTracks; ++t) {
+        Track& tr = tracks_[(size_t)t];
+        tr.seq.setIndex(t);
+        for (int e = 0; e < kNumEngineTypes; ++e) tr.inst[e].reset(engineDesc(e).create());
+    }
+    echo_.reset(new TapeEcho());
+    reverb_.reset(new CloudsReverb());
+    master_.reset(new MasterBus());
+    for (int k = 0; k < kNumLfos; ++k) lfos_[k].reset(0xA5A5u + 977u * (uint32_t)k);
+    modulated_.reserve(64);
+}
+
+Engine::~Engine() = default;
+
+void Engine::buildLayout() {
+    {
+        ParamBuilder b(layout_, "g.", "GLOBAL", "Transport");
+        globFirst_ = b.first();
+        b.f("tempo", "Tempo", 40.f, 220.f, 92.f, 1.f, "BPM");
+        b.toggle("play", "Lecture", false);
+        b.setSection("Tonalité");
+        b.choice("tonic", "Tonique", std::vector<std::string>(kTonics, kTonics + 12), 9);
+        std::vector<std::string> scales;
+        for (int s = 0; s < (int)ScaleId::Count; ++s) scales.push_back(scaleName(s));
+        b.choice("scale", "Gamme", scales, 1);
+        b.choice("bpb", "Mesure", {"2/4", "3/4", "4/4", "5/4", "6/4", "7/4"}, 2);
+        b.setSection("Progression");
+        b.choice("style", "Style", {"Glass", "Pärt", "Frahm", "Reznor / Ross", "Libre"}, 2);
+        b.i("changes", "Évolutions", 1, kMaxChanges, 4);
+        b.choice("bars", "Mesures/acc.", {"1/2", "1", "2", "4", "8"}, 2);
+        b.i("variation", "Variation", 0, 7, 0);
+        b.f("mutation", "Mutation", 0.f, 1.f, 0.12f);
+        b.toggle("keychord", "Accord clavier", true);
+        b.setSection("Moteur");
+        b.choice("quality", "Qualité", {"Éco", "Haute", "Ultra"}, 1);
+        b.setSection("Retours");
+        b.f("echoret", "Retour écho", 0.f, 1.5f, 0.8f);
+        b.f("revret", "Retour réverbe", 0.f, 1.5f, 0.85f);
+        b.f("echo2rev", "Écho→Réverbe", 0.f, 1.f, 0.3f);
+        layout_.defMutable(globFirst_ + GlobP::Quality).modulatable = false;
+        layout_.defMutable(globFirst_ + GlobP::Tonic).modulatable = false;
+        layout_.defMutable(globFirst_ + GlobP::BeatsPerBar).modulatable = false;
+    }
+    tracks_.resize(kNumTracks);
+    std::vector<std::string> engNames;
+    for (int e = 0; e < kNumEngineTypes; ++e) engNames.push_back(engineDesc(e).name);
+    for (int t = 0; t < kNumTracks; ++t) {
+        Track& tr = tracks_[(size_t)t];
+        const std::string page = "T" + std::to_string(t + 1);
+        const std::string pre = "t" + std::to_string(t + 1) + ".";
+        {
+            ParamBuilder b(layout_, pre, page, "Séquence");
+            tr.seqFirst = b.first();
+            addSequencerParams(b, t);
+            layout_.defMutable(tr.seqFirst + SeqP::Algo).modulatable = false;
+            layout_.defMutable(tr.seqFirst + SeqP::BSource).modulatable = false;
+        }
+        {
+            ParamBuilder b(layout_, pre + "mix.", page, "Mixage");
+            tr.mixFirst = b.first();
+            b.choice("engine", "Moteur", engNames, kDefEngine[t]);
+            b.f("level", "Niveau", -60.f, 6.f, kDefLevel[t], 2.0f, "dB");
+            b.f("pan", "Pan", -1.f, 1.f, kDefPan[t]);
+            b.f("echo", "Envoi écho", 0.f, 1.f, kDefEcho[t]);
+            b.f("reverb", "Envoi réverbe", 0.f, 1.f, kDefRev[t]);
+            layout_.defMutable(tr.mixFirst + MixP::Engine).modulatable = false;
+        }
+        for (int e = 0; e < kNumEngineTypes; ++e) {
+            const EngineDesc& d = engineDesc(e);
+            ParamBuilder b(layout_, pre + d.id + ".", page, d.name);
+            tr.engFirst[e] = b.first();
+            d.addParams(b);
+        }
+    }
+    {
+        ParamBuilder b(layout_, "fx.echo.", "FX", TapeEcho::kName);
+        echoFirst_ = b.first();
+        TapeEcho::addParams(b);
+    }
+    {
+        ParamBuilder b(layout_, "fx.rev.", "FX", CloudsReverb::kName);
+        reverbFirst_ = b.first();
+        CloudsReverb::addParams(b);
+    }
+    {
+        ParamBuilder b(layout_, "fx.master.", "FX", MasterBus::kName);
+        masterFirst_ = b.first();
+        MasterBus::addParams(b);
+    }
+    for (int k = 0; k < kNumLfos; ++k) {
+        ParamBuilder b(layout_, "lfo" + std::to_string(k + 1) + ".", "MOD", "LFO " + std::to_string(k + 1));
+        lfoFirst_[k] = b.first();
+        addLfoParams(b);
+    }
+}
+
+void Engine::prepare(double sampleRate, int maxBlock) {
+    sr_ = sampleRate;
+    maxBlock_ = std::max(32, maxBlock);
+    quality_ = (int)plain_[(size_t)(globFirst_ + GlobP::Quality)];
+    prepareInstruments();
+    for (auto& tr : tracks_) {
+        tr.outL.assign((size_t)maxBlock_, 0.f);
+        tr.outR.assign((size_t)maxBlock_, 0.f);
+        tr.gainL.setTime(0.02f, (float)sr_);
+        tr.gainR.setTime(0.02f, (float)sr_);
+    }
+    echoL_.assign((size_t)maxBlock_, 0.f); echoR_.assign((size_t)maxBlock_, 0.f);
+    revL_.assign((size_t)maxBlock_, 0.f); revR_.assign((size_t)maxBlock_, 0.f);
+    mixL_.assign((size_t)maxBlock_, 0.f); mixR_.assign((size_t)maxBlock_, 0.f);
+    echo_->prepare(sr_, maxBlock_);
+    reverb_->prepare(sr_, maxBlock_);
+    master_->prepare(sr_, maxBlock_);
+    prepared_ = true;
+}
+
+void Engine::prepareInstruments() {
+    for (auto& tr : tracks_) {
+        for (int e = 0; e < kNumEngineTypes; ++e) {
+            int os = tr.inst[e]->oversampling(quality_);
+            os = os >= 4 ? 4 : (os >= 2 ? 2 : 1);
+            tr.os[e] = os;
+            tr.inst[e]->prepare(sr_ * os, kControl * os);
+            tr.inst[e]->setParams(&plain_[(size_t)tr.engFirst[e]]);
+        }
+        tr.hiL.assign((size_t)(maxBlock_ * 4 + 8), 0.f);
+        tr.hiR.assign((size_t)(maxBlock_ * 4 + 8), 0.f);
+        static const int kF[3] = {1, 2, 4};
+        for (int k = 0; k < 3; ++k) { tr.down[k][0].prepare(kF[k], maxBlock_); tr.down[k][1].prepare(kF[k], maxBlock_); }
+        tr.active = -1;
+        tr.lastFactor = 1;
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+void Engine::setParamNorm(int i, float v) {
+    if (i < 0 || i >= layout_.size()) return;
+    v = clampf(v, 0.f, 1.f);
+    norm_[(size_t)i] = v;
+    if (modCount_[(size_t)i] == 0) plain_[(size_t)i] = layout_.toPlain(i, v);
+}
+
+float Engine::paramModulatedNorm(int i) const {
+    if (modCount_[(size_t)i] == 0) return norm_[(size_t)i];
+    return layout_.toNorm(i, plain_[(size_t)i]);
+}
+
+void Engine::setHostTransport(bool hostPlaying, double bpm, double ppq, int numerator) {
+    hostValid_ = true;
+    hostPlaying_ = hostPlaying;
+    hostBpm_ = bpm > 1.0 ? bpm : 120.0;
+    hostPpq_ = ppq;
+    hostNum_ = numerator > 0 ? numerator : 4;
+}
+
+int Engine::beatsPerBar() const {
+    if (hostValid_ && hostPlaying_) return std::clamp(hostNum_, 1, 16);
+    return 2 + (int)plain_[(size_t)(globFirst_ + GlobP::BeatsPerBar)];
+}
+
+void Engine::liveNoteOn(int track, float note, float vel) {
+    if (numLive_ < 64) live_[numLive_++] = LiveEv{track, note, vel, true};
+    if (numHeld_ < 16) held_[numHeld_++] = note;
+}
+void Engine::liveNoteOff(int track, float note) {
+    if (numLive_ < 64) live_[numLive_++] = LiveEv{track, note, 0.f, false};
+    for (int i = 0; i < numHeld_; ++i)
+        if (held_[i] == note) { held_[i] = held_[--numHeld_]; break; }
+}
+void Engine::allNotesOff() {
+    for (auto& tr : tracks_)
+        for (int e = 0; e < kNumEngineTypes; ++e) tr.inst[e]->allNotesOff(false);
+    numHeld_ = 0;
+}
+
+// ------------------------------------------------------------------------------------------------
+void Engine::setModSlot(int lfo, int slot, int param, float amount) {
+    if (lfo < 0 || lfo >= kNumLfos || slot < 0 || slot >= kMaxModSlots) return;
+    if (param >= layout_.size()) param = -1;
+    if (param >= 0 && !layout_.def(param).modulatable) param = -1;
+    slots_[lfo][slot].param = param;
+    slots_[lfo][slot].amount = clampf(amount, -1.f, 1.f);
+    modDirty_ = true;
+}
+
+int Engine::assignMod(int lfo, int param, float amount) {
+    if (lfo < 0 || lfo >= kNumLfos || param < 0 || param >= layout_.size()) return -1;
+    if (!layout_.def(param).modulatable) return -1;
+    int freeSlot = -1;
+    for (int s = 0; s < kMaxModSlots; ++s) {
+        if (slots_[lfo][s].param == param) {
+            if (std::fabs(amount) < 1e-4f) { setModSlot(lfo, s, -1, 0.f); return -1; }
+            setModSlot(lfo, s, param, amount);
+            return s;
+        }
+        if (slots_[lfo][s].param < 0 && freeSlot < 0) freeSlot = s;
+    }
+    if (freeSlot < 0 || std::fabs(amount) < 1e-4f) return -1;
+    setModSlot(lfo, freeSlot, param, amount);
+    return freeSlot;
+}
+
+float Engine::modAmount(int lfo, int param) const {
+    for (int s = 0; s < kMaxModSlots; ++s)
+        if (slots_[lfo][s].param == param) return slots_[lfo][s].amount;
+    return 0.f;
+}
+
+void Engine::updateModulation(double dt) {
+    if (modDirty_) {
+        modDirty_ = false;
+        std::fill(modCount_.begin(), modCount_.end(), 0);
+        for (int k = 0; k < kNumLfos; ++k)
+            for (int s = 0; s < kMaxModSlots; ++s)
+                if (slots_[k][s].param >= 0) ++modCount_[(size_t)slots_[k][s].param];
+        // restore params that are no longer modulated
+        for (int i : modulated_)
+            if (modCount_[(size_t)i] == 0) plain_[(size_t)i] = layout_.toPlain(i, norm_[(size_t)i]);
+        modulated_.clear();
+        for (int i = 0; i < layout_.size(); ++i)
+            if (modCount_[(size_t)i] > 0) modulated_.push_back(i);
+    }
+    const int bpb = beatsPerBar();
+    for (int k = 0; k < kNumLfos; ++k)
+        lfoOut_[k] = lfos_[k].tick(&plain_[(size_t)lfoFirst_[k]], dt, beat_, playing_, bpb);
+    if (modulated_.empty()) return;
+    for (int i : modulated_) {
+        float sum = 0.f;
+        for (int k = 0; k < kNumLfos; ++k)
+            for (int s = 0; s < kMaxModSlots; ++s)
+                if (slots_[k][s].param == i) sum += lfoOut_[k] * slots_[k][s].amount;
+        plain_[(size_t)i] = layout_.toPlain(i, clampf(norm_[(size_t)i] + sum, 0.f, 1.f));
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+void Engine::ensureProgression(uint32_t cycle) {
+    uint64_t h = 1469598103934665603ull;
+    for (int g : {GlobP::ProgStyle, GlobP::Changes, GlobP::Variation, GlobP::Mutation, GlobP::Scale})
+        h = fnv(h, plain_[(size_t)(globFirst_ + g)]);
+    if (h == progHash_ && cycle == progCycle_) return;
+    progHash_ = h;
+    progCycle_ = cycle;
+    const int style = (int)plain_[(size_t)(globFirst_ + GlobP::ProgStyle)];
+    const int changes = (int)plain_[(size_t)(globFirst_ + GlobP::Changes)];
+    const int variation = (int)plain_[(size_t)(globFirst_ + GlobP::Variation)];
+    const int scale = (int)plain_[(size_t)(globFirst_ + GlobP::Scale)];
+    const float mutation = plain_[(size_t)(globFirst_ + GlobP::Mutation)];
+    buildProgression(style, changes, variation, scale, mutation, cycle, 977u * (uint32_t)variation + 1u, prog_);
+}
+
+void Engine::harmonyAt(double beat, HarmonyContext& out) {
+    const int bpb = beatsPerBar();
+    const double chordLen =
+        kBarsPerChord[std::clamp((int)plain_[(size_t)(globFirst_ + GlobP::BarsPerChord)], 0, 4)] * bpb;
+    const int changes = std::clamp((int)plain_[(size_t)(globFirst_ + GlobP::Changes)], 1, kMaxChanges);
+    if (beat < 0.0) beat = 0.0;
+    const double cycLen = chordLen * changes;
+    const uint32_t cycle = (uint32_t)std::floor(beat / cycLen);
+    ensureProgression(cycle);
+    const long long chordAbs = (long long)std::floor(beat / chordLen);
+    const int idx = (int)(chordAbs % prog_.count);
+    out.tonic = (int)plain_[(size_t)(globFirst_ + GlobP::Tonic)];
+    out.scaleId = (int)plain_[(size_t)(globFirst_ + GlobP::Scale)];
+    out.chord = prog_.chords[idx];
+    out.nextChord = prog_.chords[(idx + 1) % prog_.count];
+    out.chordIndex = idx;
+    out.changes = prog_.count;
+    out.chordStartBeat = (double)chordAbs * chordLen;
+    out.chordLengthBeats = chordLen;
+    out.fromKeyboard = false;
+    if (plain_[(size_t)(globFirst_ + GlobP::KeyChord)] > 0.5f && numHeld_ > 0) {
+        int low = 999;
+        for (int i = 0; i < numHeld_; ++i) low = std::min(low, (int)held_[i]);
+        Chord c;
+        c.root = ((low - out.tonic) % 12 + 12) % 12;
+        c.bass = c.root;
+        c.n = 0;
+        for (int i = 0; i < numHeld_ && c.n < 6; ++i) {
+            const int iv = (((int)held_[i] - low) % 12 + 12) % 12;
+            bool dup = false;
+            for (int k = 0; k < c.n; ++k) if (c.iv[k] == iv) dup = true;
+            if (!dup) c.iv[c.n++] = iv;
+        }
+        std::sort(c.iv, c.iv + c.n);
+        if (c.n == 1) { c.iv[1] = 7; c.n = 2; }  // a single key: root + fifth
+        out.chord = c;
+        out.nextChord = c;
+        out.fromKeyboard = true;
+    }
+    out.chordScaleSize = chordScale(out.scaleId, out.chord, out.chordScale);
+}
+
+std::string Engine::chordName(int i) const {
+    if (i < 0 || i >= prog_.count) return "";
+    const Chord& c = prog_.chords[i];
+    const int tonic = (int)plain_[(size_t)(globFirst_ + GlobP::Tonic)];
+    std::string s = noteName(tonic + c.root);
+    bool minor = false, maj7 = false, sev = false, sus2 = false, sus4 = false, add9 = false, dim = false, six = false;
+    for (int k = 0; k < c.n; ++k) {
+        switch (c.iv[k]) {
+            case 3: minor = true; break;
+            case 2: sus2 = true; break;
+            case 5: sus4 = true; break;
+            case 6: dim = true; break;
+            case 9: six = true; break;
+            case 10: sev = true; break;
+            case 11: maj7 = true; break;
+            case 14: add9 = true; break;
+            default: break;
+        }
+    }
+    bool hasThird = false;
+    for (int k = 0; k < c.n; ++k) if (c.iv[k] == 3 || c.iv[k] == 4) hasThird = true;
+    if (dim && minor) s += "dim";
+    else if (minor) s += "m";
+    if (maj7) s += "maj7";
+    else if (sev) s += "7";
+    if (six) s += "6";
+    if (!hasThird && sus2) s += "sus2";
+    if (!hasThird && sus4) s += "sus4";
+    if (add9) s += "add9";
+    if (c.slash) s += std::string("/") + noteName(tonic + c.bass);
+    return s;
+}
+
+std::vector<std::pair<int, float>> Engine::bassExtractionChanges(int source, int target) const {
+    std::vector<std::pair<int, float>> ch;
+    const Track& tr = tracks_[(size_t)target];
+    ch.push_back({tr.seqFirst + SeqP::Algo, (float)SeqAlgo::Bass});
+    ch.push_back({tr.seqFirst + SeqP::Mute, 0.f});
+    ch.push_back({tr.seqFirst + SeqP::Follow, 1.f});
+    ch.push_back({tr.seqFirst + SeqP::BSource, (float)source});
+    ch.push_back({tr.seqFirst + SeqP::BStyle, 0.f});
+    ch.push_back({tr.seqFirst + SeqP::BRhythm, 1.f});
+    ch.push_back({tr.seqFirst + SeqP::BDensity, 0.6f});
+    ch.push_back({tr.seqFirst + SeqP::BGlide, 1.f});
+    ch.push_back({tr.seqFirst + SeqP::Division, 3.f});
+    ch.push_back({tr.seqFirst + SeqP::Octave, 2.f});
+    ch.push_back({tr.seqFirst + SeqP::Velocity, 0.75f});
+    ch.push_back({tr.seqFirst + SeqP::Gate, 0.9f});
+    ch.push_back({tr.mixFirst + MixP::Engine, (float)EngineType::Minotaure});
+    ch.push_back({tr.mixFirst + MixP::Level, -6.f});
+    ch.push_back({tr.mixFirst + MixP::Pan, 0.f});
+    ch.push_back({tr.mixFirst + MixP::SendReverb, 0.05f});
+    return ch;
+}
+
+Engine::TrackUi Engine::trackUi(int t) const {
+    const Track& tr = tracks_[(size_t)t];
+    return TrackUi{tr.seq.uiStep(), tr.seq.uiCycleLen(), tr.seq.uiPatternBits(), tr.seq.uiActivity(),
+                   tr.seq.uiLastNote(), tr.meter};
+}
+
+// ------------------------------------------------------------------------------------------------
+void Engine::renderTrack(Track& tr, int t, int start, int len) {
+    (void)t;
+    const int type = std::clamp((int)plain_[(size_t)(tr.mixFirst + MixP::Engine)], 0, kNumEngineTypes - 1);
+    if (type != tr.active) {
+        if (tr.active >= 0) tr.inst[tr.active]->allNotesOff(true);
+        tr.active = type;
+    }
+    Instrument* in = tr.inst[type].get();
+    const int f = tr.os[type];
+    in->setParams(&plain_[(size_t)tr.engFirst[type]]);
+    int pos = start;
+    const int end = start + len;
+    while (pos < end) {
+        while (tr.evCursor < tr.numEvents && tr.events[tr.evCursor].offset <= pos) {
+            const SeqNoteEvent& e = tr.events[tr.evCursor++];
+            if (e.on) in->noteOn(e.note, e.vel);
+            else in->noteOff(e.note);
+        }
+        int next = end;
+        if (tr.evCursor < tr.numEvents && tr.events[tr.evCursor].offset < next) next = tr.events[tr.evCursor].offset;
+        const int seg = next - pos;
+        if (seg > 0) {
+            float* hl = &tr.hiL[(size_t)(pos * f)];
+            float* hr = &tr.hiR[(size_t)(pos * f)];
+            std::memset(hl, 0, sizeof(float) * (size_t)(seg * f));
+            std::memset(hr, 0, sizeof(float) * (size_t)(seg * f));
+            if (!in->isSilent()) in->process(hl, hr, seg * f);
+        }
+        pos = next;
+    }
+}
+
+void Engine::process(float* outL, float* outR, int n) {
+    ScopedNoDenormals noDenormals;
+    if (!prepared_ || n <= 0) {
+        if (n > 0) { std::memset(outL, 0, sizeof(float) * (size_t)n); std::memset(outR, 0, sizeof(float) * (size_t)n); }
+        return;
+    }
+    if (n > maxBlock_) {  // split oversized blocks
+        int done = 0;
+        while (done < n) {
+            const int k = std::min(maxBlock_, n - done);
+            process(outL + done, outR + done, k);
+            done += k;
+        }
+        return;
+    }
+    midiCount_ = 0;
+
+    // ---- quality change => re-prepare (allocates; rare user action)
+    const int q = (int)plain_[(size_t)(globFirst_ + GlobP::Quality)];
+    if (q != quality_) {
+        quality_ = q;
+        prepareInstruments();
+    }
+
+    // ---- transport
+    const bool internalPlay = plain_[(size_t)(globFirst_ + GlobP::Play)] > 0.5f;
+    const bool play = (hostValid_ && hostPlaying_) || internalPlay;
+    const double bpm = (hostValid_ && hostPlaying_) ? hostBpm_ : (double)plain_[(size_t)(globFirst_ + GlobP::Tempo)];
+    if (hostValid_ && hostPlaying_) beat_ = hostPpq_;
+    if (play && !wasPlaying_) {
+        if (!(hostValid_ && hostPlaying_)) beat_ = 0.0;
+        for (auto& tr : tracks_) tr.seq.resync();
+    }
+    const double beatsPerSample = bpm / 60.0 / sr_;
+    const double samplesPerBeat = 1.0 / beatsPerSample;
+    const double b0 = beat_, b1 = beat_ + n * beatsPerSample;
+
+    for (auto& tr : tracks_) { tr.numEvents = 0; tr.evCursor = 0; }
+    if (!play && wasPlaying_) {
+        for (auto& tr : tracks_) tr.seq.flush(tr.events, tr.numEvents, 512, 0);
+    }
+    if (play) {
+        // non-bass tracks first so that bass followers see their onsets
+        SeqTrack* all[kNumTracks];
+        for (int t = 0; t < kNumTracks; ++t) all[t] = &tracks_[(size_t)t].seq;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int t = 0; t < kNumTracks; ++t) {
+                Track& tr = tracks_[(size_t)t];
+                const float* P = &plain_[(size_t)tr.seqFirst];
+                const bool isBass = (int)P[SeqP::Algo] == (int)SeqAlgo::Bass;
+                if ((pass == 0) == isBass) continue;
+                tr.seq.process(b0, b1, samplesPerBeat, bpm, P, *this, all, tr.events, tr.numEvents, 500);
+            }
+        HarmonyContext H;
+        harmonyAt(b0, H);
+        uiChordIndex_ = H.chordIndex;
+    }
+    wasPlaying_ = play;
+    // live notes at the start of the block
+    for (int i = 0; i < numLive_; ++i) {
+        const LiveEv& e = live_[i];
+        if (e.track < 0 || e.track >= kNumTracks) continue;
+        Track& tr = tracks_[(size_t)e.track];
+        if (tr.numEvents < 512) {
+            // insert at front keeping order: shift
+            for (int k = tr.numEvents; k > 0; --k) tr.events[k] = tr.events[k - 1];
+            tr.events[0] = SeqNoteEvent{0, e.note, e.vel, e.on};
+            ++tr.numEvents;
+        }
+    }
+    numLive_ = 0;
+
+    // ---- MIDI out (channel = track)
+    for (int t = 0; t < kNumTracks; ++t) {
+        const Track& tr = tracks_[(size_t)t];
+        for (int k = 0; k < tr.numEvents && midiCount_ < kMaxMidiOut; ++k) {
+            const SeqNoteEvent& e = tr.events[k];
+            const int note = std::clamp((int)std::lround(e.note), 0, 127);
+            midi_[midiCount_++] = MidiOutEvent{e.offset, (uint8_t)((e.on ? 0x90 : 0x80) | t), (uint8_t)note,
+                                               (uint8_t)(e.on ? std::clamp((int)std::lround(e.vel * 127.f), 1, 127) : 0)};
+        }
+    }
+
+    // ---- control-rate loop: modulation + track rendering
+    for (int start = 0; start < n; start += kControl) {
+        const int len = std::min(kControl, n - start);
+        updateModulation((double)len / sr_);
+        for (int t = 0; t < kNumTracks; ++t) renderTrack(tracks_[(size_t)t], t, start, len);
+        if (play) beat_ += len * beatsPerSample;
+    }
+    lastBlockEndBeat_ = b1;
+    if (play) beat_ = b1;
+
+    // ---- decimate & mix
+    std::memset(mixL_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(mixR_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(echoL_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(echoR_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(revL_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(revR_.data(), 0, sizeof(float) * (size_t)n);
+    for (int t = 0; t < kNumTracks; ++t) {
+        Track& tr = tracks_[(size_t)t];
+        const int f = tr.active >= 0 ? tr.os[tr.active] : 1;
+        const int fk = f == 4 ? 2 : (f == 2 ? 1 : 0);
+        if (f != tr.lastFactor) { tr.down[fk][0].reset(); tr.down[fk][1].reset(); tr.lastFactor = f; }
+        tr.down[fk][0].downsample(tr.hiL.data(), tr.outL.data(), n);
+        tr.down[fk][1].downsample(tr.hiR.data(), tr.outR.data(), n);
+        const float* M = &plain_[(size_t)tr.mixFirst];
+        const float lvl = M[MixP::Level] <= -59.5f ? 0.f : dbToGain(M[MixP::Level]);
+        const float pan = M[MixP::Pan];
+        const float gl = lvl * (pan <= 0.f ? 1.f : 1.f - pan);
+        const float gr = lvl * (pan >= 0.f ? 1.f : 1.f + pan);
+        const float se = M[MixP::SendEcho], sv = M[MixP::SendReverb];
+        float peak = 0.f;
+        for (int i = 0; i < n; ++i) {
+            const float l = tr.outL[(size_t)i] * tr.gainL.tick(gl);
+            const float r = tr.outR[(size_t)i] * tr.gainR.tick(gr);
+            mixL_[(size_t)i] += l; mixR_[(size_t)i] += r;
+            echoL_[(size_t)i] += l * se; echoR_[(size_t)i] += r * se;
+            revL_[(size_t)i] += l * sv; revR_[(size_t)i] += r * sv;
+            peak = std::max(peak, std::max(std::fabs(l), std::fabs(r)));
+        }
+        tr.meter = std::max(peak, tr.meter * 0.9f);
+        tr.seq.decayActivity(0.85f);
+    }
+
+    // ---- effects
+    echo_->setTempo(bpm);
+    reverb_->setTempo(bpm);
+    const float echoRet = plain_[(size_t)(globFirst_ + GlobP::EchoReturn)];
+    const float revRet = plain_[(size_t)(globFirst_ + GlobP::ReverbReturn)];
+    const float e2r = plain_[(size_t)(globFirst_ + GlobP::EchoToReverb)];
+    for (int start = 0; start < n; start += kControl) {
+        const int len = std::min(kControl, n - start);
+        echo_->setParams(&plain_[(size_t)echoFirst_]);
+        echo_->process(echoL_.data() + start, echoR_.data() + start, len);
+        for (int i = start; i < start + len; ++i) {
+            revL_[(size_t)i] += echoL_[(size_t)i] * e2r;
+            revR_[(size_t)i] += echoR_[(size_t)i] * e2r;
+        }
+        reverb_->setParams(&plain_[(size_t)reverbFirst_]);
+        reverb_->process(revL_.data() + start, revR_.data() + start, len);
+    }
+    for (int i = 0; i < n; ++i) {
+        outL[i] = mixL_[(size_t)i] + echoL_[(size_t)i] * echoRet + revL_[(size_t)i] * revRet;
+        outR[i] = mixR_[(size_t)i] + echoR_[(size_t)i] * echoRet + revR_[(size_t)i] * revRet;
+    }
+    for (int start = 0; start < n; start += kControl) {
+        const int len = std::min(kControl, n - start);
+        master_->setParams(&plain_[(size_t)masterFirst_]);
+        master_->process(outL + start, outR + start, len);
+    }
+    float pk = 0.f;
+    for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(outL[i]), std::fabs(outR[i])));
+    masterMeter_ = std::max(pk, masterMeter_ * 0.9f);
+}
+
+}  // namespace pnb

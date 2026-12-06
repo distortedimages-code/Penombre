@@ -1,0 +1,193 @@
+// Penombre — top-level engine: 6 algorithmic tracks, each with a sound engine, sends to a tape echo and a
+// Clouds-derived reverb, master bus, 4 assignable LFOs. Shared by the JUCE plugin and the web version.
+//
+// Threading: every public method must be called from the audio thread (or, before processing starts,
+// from the thread that owns the engine). Wrappers keep their own atomics and push values every block.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Params.h"
+#include "dsp/Oversampler.h"
+#include "engines/Instrument.h"
+#include "fx/Effect.h"
+#include "mod/Modulation.h"
+#include "seq/Harmony.h"
+#include "seq/Sequencer.h"
+
+namespace pnb {
+
+enum class EngineType : int { Feutre = 0, Archet, Matiere, Poly60, Minotaure, Ondes, Choeur, Count };
+constexpr int kNumEngineTypes = (int)EngineType::Count;
+
+struct EngineDesc {
+    const char* id;
+    const char* name;
+    void (*addParams)(ParamBuilder&);
+    Instrument* (*create)();
+};
+const EngineDesc& engineDesc(int type);  // EngineRegistry.cpp
+
+struct MidiOutEvent {
+    int offset;
+    uint8_t status, data1, data2;
+};
+
+/// Local indices of the per-track mixer parameters.
+struct MixP {
+    enum : int { Engine, Level, Pan, SendEcho, SendReverb, Count };
+};
+/// Local indices of the global parameters.
+struct GlobP {
+    enum : int {
+        Tempo, Play, Tonic, Scale, BeatsPerBar, ProgStyle, Changes, BarsPerChord, Variation, Mutation, KeyChord,
+        Quality, EchoReturn, ReverbReturn, EchoToReverb, Count
+    };
+};
+
+class Engine : public HarmonyProvider {
+public:
+    static constexpr int kControl = 32;  // control-rate block (host samples)
+    static constexpr int kMaxMidiOut = 1024;
+
+    Engine();
+    ~Engine() override;
+
+    const ParamLayout& layout() const { return layout_; }
+    void prepare(double sampleRate, int maxBlock);
+
+    // ---- parameters (normalised 0..1)
+    void setParamNorm(int index, float norm);
+    float paramNorm(int index) const { return norm_[(size_t)index]; }
+    /// current (modulated) plain value
+    float paramPlain(int index) const { return plain_[(size_t)index]; }
+    float paramModulatedNorm(int index) const;
+    int paramIndex(const std::string& id) const { return layout_.indexOf(id); }
+
+    // ---- transport
+    /// Plugin hosts: call before process(). If hostPlaying, the sequencer follows ppq.
+    void setHostTransport(bool hostPlaying, double bpm, double ppqPosition, int numerator);
+    void clearHostTransport() { hostValid_ = false; }
+
+    // ---- live input (keyboard / MIDI in): plays the track's sound engine and feeds "Accord clavier"
+    void liveNoteOn(int track, float note, float velocity);
+    void liveNoteOff(int track, float note);
+    void allNotesOff();
+
+    // ---- modulation (S-4 style)
+    void setModSlot(int lfo, int slot, int param, float amount);
+    const ModSlot& modSlot(int lfo, int slot) const { return slots_[lfo][slot]; }
+    /// Finds the slot of (lfo, param) or creates one; amount == 0 removes it. Returns slot or -1.
+    int assignMod(int lfo, int param, float amount);
+    float modAmount(int lfo, int param) const;
+    float lfoValue(int lfo) const { return lfoOut_[lfo]; }
+    const std::vector<int>& modulatedParams() const { return modulated_; }
+
+    // ---- actions
+    /// Parameter changes (index, plain value) that turn `target` into a bass that follows `source`.
+    std::vector<std::pair<int, float>> bassExtractionChanges(int source, int target) const;
+
+    // ---- audio
+    void process(float* outL, float* outR, int numSamples);
+    const MidiOutEvent* midiOut(int& count) const { count = midiCount_; return midi_; }
+
+    // ---- UI feedback
+    struct TrackUi { int step, cycleLen; uint64_t pattern; float activity, lastNote, meter; };
+    TrackUi trackUi(int t) const;
+    int chordIndex() const { return uiChordIndex_; }
+    int chordCount() const { return prog_.count; }
+    std::string chordName(int i) const;
+    double beatPosition() const { return beat_; }
+    bool playing() const { return playing_; }
+    float masterMeter() const { return masterMeter_; }
+
+    // ---- global param indices helpers
+    int globalParam(int g) const { return globFirst_ + g; }
+    int seqParam(int track, int local) const { return tracks_[(size_t)track].seqFirst + local; }
+    int mixParam(int track, int local) const { return tracks_[(size_t)track].mixFirst + local; }
+    int engineParamFirst(int track, int type) const { return tracks_[(size_t)track].engFirst[type]; }
+    int lfoParamFirst(int lfo) const { return lfoFirst_[lfo]; }
+
+    // HarmonyProvider
+    void harmonyAt(double beat, HarmonyContext& out) override;
+    int beatsPerBar() const override;
+
+private:
+    struct Track {
+        SeqTrack seq;
+        int seqFirst = 0, mixFirst = 0;
+        int engFirst[kNumEngineTypes] = {0};
+        std::unique_ptr<Instrument> inst[kNumEngineTypes];
+        int os[kNumEngineTypes] = {1};
+        int active = -1;
+        Oversampler down[3][2];  // decimators for factors 1, 2, 4 (L, R)
+        int lastFactor = 1;
+        std::vector<float> hiL, hiR, outL, outR;
+        SeqNoteEvent events[512];
+        int numEvents = 0;
+        int evCursor = 0;
+        Smoother gainL, gainR;
+        float meter = 0.f;
+    };
+
+    void buildLayout();
+    void prepareInstruments();
+    void updateModulation(double dtSeconds);
+    void ensureProgression(uint32_t cycle);
+    void renderTrack(Track& tr, int t, int start, int len);
+
+    ParamLayout layout_;
+    std::vector<float> norm_, plain_;
+    std::vector<int> modCount_;           // number of slots targeting each param
+    std::vector<int> modulated_;          // params currently modulated
+    std::vector<uint8_t> wasModulated_;
+    bool modDirty_ = true;
+
+    int globFirst_ = 0;
+    int echoFirst_ = 0, reverbFirst_ = 0, masterFirst_ = 0;
+    int lfoFirst_[kNumLfos] = {0};
+    std::vector<Track> tracks_;
+
+    std::unique_ptr<StereoEffect> echo_, reverb_, master_;
+    std::vector<float> echoL_, echoR_, revL_, revR_, mixL_, mixR_;
+
+    Lfo lfos_[kNumLfos];
+    float lfoOut_[kNumLfos] = {0};
+    ModSlot slots_[kNumLfos][kMaxModSlots];
+
+    double sr_ = 48000.0;
+    int maxBlock_ = 512;
+    int quality_ = -1;
+    bool prepared_ = false;
+
+    // transport
+    bool hostValid_ = false, hostPlaying_ = false;
+    double hostBpm_ = 120.0, hostPpq_ = 0.0;
+    int hostNum_ = 4;
+    double beat_ = 0.0;
+    bool playing_ = false;
+    bool wasPlaying_ = false;
+    double lastBlockEndBeat_ = 0.0;
+
+    // harmony cache
+    Progression prog_;
+    uint32_t progCycle_ = 0xFFFFFFFFu;
+    uint64_t progHash_ = 0;
+    int uiChordIndex_ = 0;
+
+    // live keys
+    struct LiveEv { int track; float note, vel; bool on; };
+    LiveEv live_[64];
+    int numLive_ = 0;
+    float held_[16];
+    int numHeld_ = 0;
+
+    MidiOutEvent midi_[kMaxMidiOut];
+    int midiCount_ = 0;
+    float masterMeter_ = 0.f;
+};
+
+}  // namespace pnb

@@ -1,0 +1,6 @@
+build/
+build-*/
+web/dist/
+renders/*.wav
+*.o
+.DS_Store
