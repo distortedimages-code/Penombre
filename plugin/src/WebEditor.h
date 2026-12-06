@@ -48,8 +48,6 @@ private:
     void sendParamChanges();
     void sendFrame();
     float watchedValue(size_t k) const;
-    void selfTest(); // PNB-SELFTEST
-    int framesSent_ = 0; // PNB-SELFTEST
 
     PenombreProcessor& proc_;
     const int numParams_;

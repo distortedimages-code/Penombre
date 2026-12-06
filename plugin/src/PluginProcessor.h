@@ -98,7 +98,6 @@ public:
     bool copyUiFrame(float* dest, uint32_t& serial) const;
     std::atomic<int> scopeTrack{0};          // track whose scope / notes go into the frame (-1 = none)
     std::atomic<uint32_t> stateSerial{0};    // incremented by setStateInformation
-    int pendingLiveNotes() const { return liveFifo_.getNumReady(); } // PNB-SELFTEST
 
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();

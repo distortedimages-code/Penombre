@@ -592,36 +592,42 @@
   }
   function buildBody() {
     const body = $('#oBody'); body.innerHTML = '';
-    const H = body.clientHeight || 196, W = 880;
+    const H = body.clientHeight || 196, W = body.clientWidth || 880, wide = W >= 640;
     const B = (S.body = { page: S.page, H, W });
+    const column = (x, w) => { const r = abs(body, '', x, 0, w); r.style.display = 'flex'; r.style.flexDirection = 'column'; r.style.gap = '6px'; if (!wide && x >= W) r.hidden = true; return r; };
     if (S.page === 'voix') {
-      B.wf = canvas(body, 0, 0, 520, H);
-      const r = abs(body, '', 548, 2, W - 548);
-      r.style.display = 'flex'; r.style.flexDirection = 'column'; r.style.gap = '7px';
+      const ww = wide ? Math.round(W * 0.59) : W;
+      B.wf = canvas(body, 0, 0, ww, H);
+      const r = column(wide ? ww + 28 : W, wide ? W - ww - 28 : 0);
       B.tLbl = el('div', 'lbl', 'LAST TOUCHED'); B.tBig = el('div', 'big'); B.tBar = el('div', 'bar'); B.tBarI = el('i'); B.tBar.append(B.tBarI);
       B.tMod = el('div', 'lbl'); B.cLbl = el('div', 'lbl'); B.cGrid = el('div', 'ogrid'); B.cGrid.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
       r.append(B.tLbl, B.tBig, B.tBar, B.tMod, B.cLbl, B.cGrid);
     } else if (S.page === 'sequence') {
-      B.orbit = canvas(body, 0, 0, Math.min(H, 200), Math.min(H, 200));
-      const l = abs(body, 'olist', 222, 0, 150);
+      const os = Math.min(H, wide ? 200 : Math.min(160, W * 0.42));
+      B.orbit = canvas(body, 0, 0, os, os);
+      const l = abs(body, 'olist', os + 22, 0, 150); if (!wide) l.hidden = true;
       l.append(el('div', 'lbl', 'ALGORITHM'));
       B.algos = (S.P[si(S.track, SEQ.Algo)].choices || []).map((c, k) => {
         const b = el('button', 'oitem', up(tr(c))); b.addEventListener('click', () => { setPlain(si(S.track, SEQ.Algo), k); touch(si(S.track, SEQ.Algo)); }); l.append(b); return b; });
-      B.rollLbl = abs(body, 'lbl', 396, 0, W - 396); B.rollLbl.style.display = 'flex'; B.rollLbl.style.justifyContent = 'space-between';
-      B.roll = canvas(body, 396, 18, W - 396, H - 20);
+      const rx = wide ? os + 22 + 150 + 24 : os + 16;
+      B.rollLbl = abs(body, 'lbl', rx, 0, W - rx); B.rollLbl.style.display = 'flex'; B.rollLbl.style.justifyContent = 'space-between';
+      B.roll = canvas(body, rx, 18, W - rx, H - 20);
     } else if (S.page === 'effets') {
-      B.reels = canvas(body, 0, 0, 400, H);
-      const r = abs(body, '', 424, 0, W - 424); r.style.display = 'flex'; r.style.flexDirection = 'column'; r.style.gap = '6px';
+      const rw = wide ? Math.round(Math.min(400, W * 0.45)) : Math.round(W * 0.44);
+      B.reels = canvas(body, 0, 0, rw, H);
+      const r = column(rw + 20, W - rw - 20);
       B.sBig = el('div', 'big'); B.sInfo = el('div', 'lbl'); B.sLbl = el('div', 'lbl', 'TAPE SPEED');
       r.append(B.sBig, B.sInfo, B.sLbl);
-      B.speed = canvas(r, 0, 0, W - 424, 48); B.speed.c.style.position = 'relative';
+      B.speed = canvas(r, 0, 0, W - rw - 20, wide ? 48 : 30); B.speed.c.style.position = 'relative';
       B.vLbl = el('div', 'lbl'); r.append(B.vLbl);
-      B.verb = canvas(r, 0, 0, W - 424, 40); B.verb.c.style.position = 'relative';
+      B.verb = canvas(r, 0, 0, W - rw - 20, wide ? 40 : 26); B.verb.c.style.position = 'relative';
+      if (!wide) { B.sInfo.hidden = true; B.sLbl.hidden = true; B.vLbl.hidden = true; }
     } else if (S.page === 'modulation') {
-      B.lHead = abs(body, '', 0, 0, 540); B.lHead.style.display = 'flex'; B.lHead.style.justifyContent = 'space-between';
-      B.lfo = canvas(body, 0, 20, 540, H - 44);
-      B.lArm = abs(body, '', 0, H - 18, 540); B.lArm.style.fontWeight = '700'; B.lArm.style.letterSpacing = '1.5px';
-      B.dests = abs(body, 'olist', 566, 0, W - 566);
+      const lw = wide ? Math.round(W * 0.61) : W;
+      B.lHead = abs(body, '', 0, 0, lw); B.lHead.style.display = 'flex'; B.lHead.style.justifyContent = 'space-between';
+      B.lfo = canvas(body, 0, 20, lw, H - 44);
+      B.lArm = abs(body, '', 0, H - 18, lw); B.lArm.style.fontWeight = '700'; B.lArm.style.letterSpacing = '1.5px';
+      B.dests = abs(body, 'olist', lw + 26, 0, Math.max(0, W - lw - 26)); if (!wide) B.dests.hidden = true;
     } else {
       B.mix = canvas(body, 0, 0, W, H);
     }
@@ -692,7 +698,7 @@
     const peak = rows.length ? rows[rows.length - 1].reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0;
     const target = peak > 1e-4 ? clamp(0.9 / peak, 1, 400) : S.wfGain;
     S.wfGain += (target - S.wfGain) * 0.08;
-    const A = 15 * S.wfGain, XW = 440;
+    const A = 15 * S.wfGain, XW = Math.max(120, w - 90);
     const pt = (r, x, v) => [14 + x * XW + r * 5, h - 30 - r * 9.6 - clamp(v * A, -22, 22)];
     g.lineWidth = 0.6; g.strokeStyle = 'rgba(47,104,120,.55)';
     for (let x = 0; x <= 256; x += 16) {
@@ -761,7 +767,9 @@
     lbl.append(el('span', null, 'T' + (S.track + 1) + '  ·  LAST 2 BARS'), el('span', null, notes.length ? noteName(Math.round(lo + 2)) + ' – ' + noteName(Math.round(hi - 2)) : 'SILENCE'));
   }
   function drawTape(B) {
-    const f = S.frame, { g, w, h } = B.reels; g.clearRect(0, 0, w, h);
+    const f = S.frame, R = B.reels; R.g.clearRect(0, 0, R.w, R.h);
+    const k = R.w / 400, g = R.g, w = 400, h = R.h / k;
+    g.save(); g.scale(k, k);
     const speed = f ? f[56] : 0;
     S.reel[0] += speed * 0.11; S.reel[1] += speed * 0.11 * 1.25;
     const reel = (cx, cy, pack, ang) => {
@@ -779,6 +787,7 @@
     [1, 2, 3].forEach((k) => { g.fillStyle = hs.has(k) ? LED : GRID; g.fillRect(146 + (k - 1) * 42, h - 15, 22, 14); });
     const loop = f && f[57] > 0.5;
     g.fillStyle = loop ? LED : GRID; g.font = '700 10px "JetBrains Mono"'; g.fillText(loop ? '● LOOP' : '○ LOOP', 172, 16);
+    g.restore();
     // speed readout + history
     const motor = plain(pid('fx.echo.motor')) > 0.5;
     B.sBig.innerHTML = ''; B.sBig.append(document.createTextNode(Math.abs(speed).toFixed(2) + '× '));
@@ -862,8 +871,11 @@
       x.s.textContent = name != null ? degree(name) : '';
       x.b.textContent = name != null ? name : '';
     });
+    // on a phone only the chords in use get a column each; elsewhere eight fixed columns
+    const cols = S.mode === 'phone' ? Math.max(1, count) : 8;
+    if (S.ccols !== cols) { S.ccols = cols; $('#chords').style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`; S.ccells.forEach((x, k) => { x.c.hidden = k >= cols; }); }
     const tl = document.querySelector('.timeline'), arrow = $('#arrow');
-    tl.style.width = (Math.max(1, count) / 8 * 100) + '%';
+    tl.style.width = (Math.max(1, count) / cols * 100) + '%';
     if (f && cur >= 0) {
       const frac = ((f[2] / chordBeats()) % 1 + 1) % 1;
       arrow.style.left = (((cur + frac) / Math.max(1, count)) * 100).toFixed(2) + '%';
@@ -924,10 +936,18 @@
 
   // ======================================================================= boot
   function fit() {
-    const s = Math.min(window.innerWidth / 1360, window.innerHeight / 860);
-    S.scale = s; $('#panel').style.transform = `scale(${s})`;
+    const vw = window.innerWidth, vh = window.innerHeight, root = document.documentElement, panel = $('#panel');
+    const mode = vw >= 900 && vw / vh >= 1.15 ? 'desk' : vw >= 600 ? 'tall' : 'phone';
+    root.classList.remove('mode-desk', 'mode-tall', 'mode-phone'); root.classList.add('mode-' + mode);
+    if (mode === 'desk') { S.scale = Math.min(vw / 1360, vh / 860); panel.style.transform = `scale(${S.scale})`; panel.style.zoom = ''; }
+    else if (mode === 'tall') { S.scale = Math.min(vw / 820, 1.4); panel.style.transform = 'none'; panel.style.zoom = String(S.scale); }
+    else { S.scale = 1; panel.style.transform = 'none'; panel.style.zoom = ''; }
+    const changed = mode !== S.mode || Math.abs(vw - (S.vw || 0)) > 40;
+    S.mode = mode; S.vw = vw;
+    return changed;
   }
-  window.addEventListener('resize', () => { const before = S.scale; fit(); if (S.L && Math.abs((S.scale || 1) - (before || 1)) > 0.15) buildBody(); });
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (fit() && S.L) buildBody(); }, 120); });
   function init(L) {
     S.L = L; S.P = L.params;
     S.P.forEach((d, i) => S.ids.set(d.id, i));

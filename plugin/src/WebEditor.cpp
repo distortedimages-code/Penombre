@@ -6,7 +6,6 @@
 #include <cmath>
 #include <iterator>
 
-#include <iostream> // PNB-SELFTEST
 #if JUCE_LINUX || JUCE_BSD
  #include <dlfcn.h>
  #include <cstdlib>
@@ -95,7 +94,8 @@ WebEditor::~WebEditor() {
 bool WebEditor::isSupported() {
 #if JUCE_WINDOWS
     // without the WebView2 runtime JUCE would silently fall back to Internet Explorer
-    return juce::WebBrowserComponent::areOptionsSupported(platformOptions());
+    static const bool webView2 = juce::WebBrowserComponent::areOptionsSupported(platformOptions());
+    return webView2;
 #elif JUCE_LINUX || JUCE_BSD
     // The page runs in a WebKitGTK child process. Without an X display (e.g. the LV2 helper that writes
     // ui.ttl at build time) the child exits at once and the next write to its pipe raises SIGPIPE; without
@@ -168,7 +168,6 @@ void WebEditor::resized() { browser_.setBounds(getLocalBounds()); }
 // interface -> engine (message thread)
 void WebEditor::onMessage(const juce::var& m) {
     const juce::String type = m["type"].toString();
-    if (std::getenv("PNB_SELFTEST")) std::cerr << "[pnb] <- " << juce::JSON::toString(m, true).substring(0, 160) << std::endl; // PNB-SELFTEST
     if (type == "param") {
         setParam(m["i"], m["v"]);
     } else if (type == "params") {
@@ -223,7 +222,6 @@ void WebEditor::onMessage(const juce::var& m) {
         ready_ = true;
         sendLayout();
         sendState();
-        if (std::getenv("PNB_SELFTEST")) selfTest(); // PNB-SELFTEST
     }
 }
 
@@ -254,14 +252,7 @@ void WebEditor::releaseHeldNotes() {
 
 // ------------------------------------------------------------------------------------------------
 // engine -> interface
-void WebEditor::send(const juce::var& msg) {
-    if (std::getenv("PNB_SELFTEST")) { // PNB-SELFTEST
-        const juce::String t = msg["type"].toString(); // PNB-SELFTEST
-        if (t == "ui") { if (++framesSent_ % 60 == 1) std::cerr << "[pnb] -> ui #" << framesSent_ << " json " << juce::JSON::toString(msg, true).length() << " chars, beat " << (double)msg["frame"][2] << ", mods " << juce::JSON::toString(msg["mods"], true) << (msg.hasProperty("chords") ? " chords " + msg["chords"].toString() : juce::String()) << std::endl; } // PNB-SELFTEST
-        else std::cerr << "[pnb] -> " << t << " " << juce::JSON::toString(msg, true).substring(0, 140) << " (" << juce::JSON::toString(msg, true).length() << " chars)" << std::endl; // PNB-SELFTEST
-    } // PNB-SELFTEST
-    browser_.emitEventIfBrowserIsVisible(kEvent, msg);
-}
+void WebEditor::send(const juce::var& msg) { browser_.emitEventIfBrowserIsVisible(kEvent, msg); }
 
 void WebEditor::sendLayout() {
     auto msg = message("layout");
@@ -335,91 +326,6 @@ void WebEditor::sendFrame() {
     }
     send(msg);
 }
-
-// PNB-SELFTEST-BEGIN
-void WebEditor::selfTest() {
-    static bool started = false;
-    if (started) return;
-    started = true;
-    const int tempo = proc_.globalParam(pnb::GlobP::Tempo), mutation = proc_.globalParam(pnb::GlobP::Mutation);
-    int modTarget = -1;
-    for (int i = 0; i < numParams_ && modTarget < 0; ++i) if (proc_.layout().def(i).modulatable && i != tempo) modTarget = i;
-    auto log = [](const juce::String& s) { std::cerr << "[selftest] " << s << std::endl; };
-    juce::Component::SafePointer<WebEditor> self(this);
-    juce::Timer::callAfterDelay(4000, [self, tempo, mutation, modTarget, log] {
-        if (!self) return;
-        auto& e = *self;
-        const juce::String js = juce::String(R"JS((function(){
-  const t = window.__pnbTest = {got:{}, bass:null};
-  window.__JUCE__.backend.addEventListener('pnb', m => { t.got[m.type]=(t.got[m.type]||0)+1;
-    if (m.type==='bass') t.bass=m.json; if (m.type==='params') t.params=m.list;
-    if (m.type==='state') t.state={n:m.values.length, mods:m.mods};
-    if (m.type==='ui') t.ui={n:m.frame.length, mods:m.mods, tempo:m.frame[59], playing:m.frame[58], beat:m.frame[2], scope0:m.frame[64]}; });
-  const e = (m) => window.__JUCE__.backend.emitEvent('pnb', m);
-  e({type:'gesture', i:TEMPO, on:true}); e({type:'param', i:TEMPO, v:0.25}); e({type:'gesture', i:TEMPO, on:false});
-  e({type:'params', list:[[MUT, 0.75]]});
-  e({type:'mod', lfo:0, i:MODT, amt:0.5}); e({type:'watch', list:[MODT, TEMPO]});
-  e({type:'view', track:2});
-  e({type:'noteOn', t:2, n:60, v:0.9}); e({type:'noteOff', t:2, n:60}); e({type:'noteOn', t:2, n:64, v:0.9}); e({type:'allOff'});
-  e({type:'bass', src:0, dst:5});
-  return 'sent';
-})())JS").replace("TEMPO", juce::String(tempo)).replace("MUT", juce::String(mutation)).replace("MODT", juce::String(modTarget));
-        e.browser_.evaluateJavascript(js, [log](juce::WebBrowserComponent::EvaluationResult r) {
-            log("inject: " + (r.getResult() ? juce::JSON::toString(*r.getResult(), true) : r.getError()->message));
-        });
-        juce::Timer::callAfterDelay(1500, [self, tempo, mutation, modTarget, log] {
-            if (!self) return;
-            auto& p = self->proc_;
-            log("param tempo norm=" + juce::String(p.param(tempo)->getValue()) + " plain=" + juce::String(p.plainValue(tempo)) +
-                " | params mutation norm=" + juce::String(p.param(mutation)->getValue()) +
-                " | mod lfo0 on " + juce::String(modTarget) + " (" + juce::String::fromUTF8(p.layout().def(modTarget).id.c_str()) + ") = " + juce::String(p.getModAmount(0, modTarget)) +
-                " | selectedTrack=" + juce::String(p.selectedTrack.load()) + " scopeTrack=" + juce::String(p.scopeTrack.load()) +
-                " | pending live notes=" + juce::String(p.pendingLiveNotes()) +
-                " | held=" + juce::String((int)self->held_.size()) + " | watch=" + juce::String((int)self->watch_.size()));
-            // host-side change (automation) -> expect `params` in the page
-            p.param(mutation)->setValueNotifyingHost(0.1f);
-            juce::Timer::callAfterDelay(500, [self, log] {
-                if (!self) return;
-                auto& p2 = self->proc_;
-                // preset / session recall -> expect `state` in the page
-                juce::MemoryBlock mb;
-                p2.getStateInformation(mb);
-                p2.setStateInformation(mb.getData(), (int)mb.getSize());
-                self->browser_.evaluateJavascript("window.__JUCE__.backend.emitEvent('pnb', {type:'clearMods'}); 'ok'", nullptr);
-                juce::Timer::callAfterDelay(1500, [self, log] {
-                    if (!self) return;
-                    log("after clearMods: mods=" + juce::String((int)self->proc_.modAssignments().size()));
-                    self->browser_.evaluateJavascript(R"JS(JSON.stringify({test: window.__pnbTest,
-  dom: {tracks: document.querySelectorAll('#tracks > *').length, encoders: document.querySelectorAll('#encoders > *').length,
-        tempo: (document.querySelector('#vTempo')||{}).textContent, key: (document.querySelector('#vKey')||{}).textContent,
-        chords: (document.querySelector('#chords')||{}).textContent, overlayHidden: document.querySelector('#start').hidden,
-        padImg: document.querySelector('#bPlay img').naturalWidth, alu: getComputedStyle(document.querySelector('#panel')).backgroundImage.slice(0,120),
-        fontMono: document.fonts.check('500 12px "JetBrains Mono"'), fontGrotesk: document.fonts.check('700 13px "Space Grotesk"'),
-        fontsStatus: document.fonts.status, loadedFaces: [...document.fonts].filter(f => f.status==='loaded').length,
-        url: location.href, size: [innerWidth, innerHeight]}}))JS",
-                        [log](juce::WebBrowserComponent::EvaluationResult r) {
-                            log("page: " + (r.getResult() ? r.getResult()->toString() : r.getError()->message));
-                        });
-                    juce::Timer::callAfterDelay(2500, [self, log] {
-                        if (!self) return;
-                        self->setBoundsConstrained({0, 0, 1500, 700});
-                        log("asked 1500x700 -> " + juce::String(self->getWidth()) + "x" + juce::String(self->getHeight()));
-                        self->setBoundsConstrained({0, 0, 600, 400});
-                        log("asked 600x400 -> " + juce::String(self->getWidth()) + "x" + juce::String(self->getHeight()));
-                        juce::Timer::callAfterDelay(1500, [self, log] {
-                            if (!self) return;
-                            self->browser_.evaluateJavascript("JSON.stringify({size:[innerWidth, innerHeight], transform: document.querySelector('#panel').style.transform})",
-                                [log](juce::WebBrowserComponent::EvaluationResult r) {
-                                    log("page after resize: " + (r.getResult() ? r.getResult()->toString() : r.getError()->message));
-                                });
-                        });
-                    });
-                });
-            });
-        });
-    });
-}
-// PNB-SELFTEST-END
 
 void WebEditor::timerCallback() {
     if (!ready_) return;

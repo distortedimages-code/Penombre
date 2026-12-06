@@ -223,3 +223,65 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 .start-btn { margin-top: 12px; height: 48px; padding: 0 36px; border-radius: 9px; border: none; color: #2a1306; font-weight: 700; letter-spacing: 3px;
   background: radial-gradient(circle at 50% 40%, var(--led-hot), var(--led) 55%, #c4440f); box-shadow: 0 0 18px rgba(255,122,46,.9), 0 0 40px rgba(255,122,46,.4); }
 .small { font-size: 10px; }
+
+/* ======================================================================
+   Compact layouts. "tall": tablets held upright (820 px wide, zoomed to fit).
+   "phone": one scrolling column at the phone's own width. Same elements, rearranged.
+   ====================================================================== */
+html.mode-tall, html.mode-phone, html.mode-tall body, html.mode-phone body { overflow-x: hidden; overflow-y: auto; height: auto; }
+html.mode-tall #stage, html.mode-phone #stage { position: static; display: block; min-height: 100vh; }
+html.mode-tall .panel, html.mode-phone .panel {
+  height: auto; border-radius: 0; transform: none !important; margin: 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px; row-gap: 22px;
+  grid-template-areas: "brand transport" "oled oled" "enc enc" "tracks tracks" "pages lfos" "steps steps";
+}
+html.mode-tall .panel { width: 820px; padding: 26px 24px 30px; }
+html.mode-phone .panel { width: 100%; min-width: 340px; row-gap: 16px; column-gap: 10px;
+  grid-template-areas: "brand transport" "oled oled" "enc enc" "tracks tracks" "pages pages" "lfos lfos" "steps steps";
+  padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+:is(.mode-tall, .mode-phone) :is(.main, .col-tracks, .col-center, .col-right) { display: contents; }
+:is(.mode-tall, .mode-phone) .silk { display: none; }
+:is(.mode-tall, .mode-phone) .screw { display: none; }
+:is(.mode-tall, .mode-phone) .brand { grid-area: brand; align-self: center; }
+:is(.mode-tall, .mode-phone) .transport { grid-area: transport; margin: 0; padding: 0; justify-self: end; }
+:is(.mode-tall, .mode-phone) .bezel { grid-area: oled; }
+:is(.mode-tall, .mode-phone) #encoders { grid-area: enc; }
+:is(.mode-tall, .mode-phone) #tracks { grid-area: tracks; height: auto; flex-direction: row; justify-content: space-between; padding: 0; }
+:is(.mode-tall, .mode-phone) .bracket::before { display: none; }
+:is(.mode-tall, .mode-phone) .trow { flex-direction: column-reverse; gap: 7px; }
+:is(.mode-tall, .mode-phone) .trow .tick { display: none; }
+:is(.mode-tall, .mode-phone) .trow .num { width: auto; text-align: center; }
+:is(.mode-tall, .mode-phone) #pages { grid-area: pages; flex-direction: row; justify-content: space-between; gap: 6px; margin: 0; }
+:is(.mode-tall, .mode-phone) .pagebtn { flex-direction: column; height: auto; gap: 7px; padding: 0; letter-spacing: 1.5px; touch-action: manipulation; }
+:is(.mode-tall, .mode-phone) .lfos { grid-area: lfos; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; align-self: end; }
+:is(.mode-tall, .mode-phone) .steps-wrap { grid-area: steps; margin: 0; }
+:is(.mode-tall, .mode-phone) .steps { grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 14px; }
+:is(.mode-tall, .mode-phone) button { touch-action: manipulation; }
+/* tablet upright: 8 encoders in one row, a slightly smaller ring */
+.mode-tall .enc .ring { zoom: .84; }
+.mode-tall .oled { height: 404px; }
+.mode-tall .lfo { width: 50px; height: 44px; }
+/* phone: 4 encoders by 2, soft labels on two rows to match, compact screen */
+.mode-phone .brand { font-size: 12px; letter-spacing: 6px; }
+.mode-phone .encoders { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 6px; }
+.mode-phone .enc .ring { zoom: .74; }
+.mode-phone .trow .pad { width: min(58px, 13.5vw); height: min(58px, 13.5vw); }
+.mode-phone .pagebtn .pad { width: min(48px, 12vw); height: min(48px, 12vw); }
+.mode-phone .pagebtn .led { display: none; }
+.mode-phone .lfo { width: 100%; height: 44px; }
+.mode-phone .steps { gap: 5px; row-gap: 12px; }
+.mode-phone .step .pad { width: min(44px, 10vw); height: min(44px, 10vw); }
+.mode-phone .step span { font-size: 8px; letter-spacing: 0; max-width: 100%; overflow: hidden; text-overflow: clip; }
+.mode-phone .bezel { padding: 5px; border-radius: 13px; }
+.mode-phone .oled { height: 392px; padding: 10px 12px 0; border-radius: 9px; }
+.mode-phone .oled-top { flex-wrap: wrap; height: auto; row-gap: 2px; }
+.mode-phone #oInfo, .mode-phone #oQual { display: none; }
+.mode-phone .chord span { display: none; }
+.mode-phone .chord b { font-size: 11px; }
+.mode-phone #oPath { display: none; }
+.mode-phone .banks { overflow-x: auto; scrollbar-width: none; gap: 14px; }
+.mode-phone .banks::-webkit-scrollbar { display: none; }
+.mode-phone .pstrip { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 38px; height: 78px; margin: 0 -12px; }
+.mode-phone .oled .big { font-size: 22px; }
+.mode-phone .menu { width: calc(100% - 24px); left: 12px; }
+.mode-phone .start-box { width: calc(100% - 32px); padding: 28px 22px; }
