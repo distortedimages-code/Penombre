@@ -688,7 +688,8 @@ void testFuzz() {
         e.allNotesOff(false);
         std::vector<float> zL((size_t)blk), zR((size_t)blk);
         int blocks = 0;
-        while (!e.isSilent() && blocks < (int)(12.0 * sr / blk)) {
+        // worst case: Relâche 3 s (bow lifting ~4 s) then a free ring with Amorti 0 (T60 6 s) from a raucous level
+        while (!e.isSilent() && blocks < (int)(20.0 * sr / blk)) {
             std::fill(zL.begin(), zL.end(), 0.f);
             std::fill(zR.begin(), zR.end(), 0.f);
             e.process(zL.data(), zR.data(), blk);
@@ -708,10 +709,12 @@ void testFuzz() {
 
 // ---------------------------------------------------------------------------
 void testCpu() {
-    std::printf("\n== CPU (internal 96 kHz = 2x oversampling, sustained notes, decimation included)\n");
-    struct Case { const char* name; int voices; int players; };
-    for (const Case c : {Case{"6 voices x 1 player", 6, 1}, Case{"4 voices x 4 players", 4, 4}, Case{"8 voices x 4 players", 8, 4}}) {
-        Rig rig(1);
+    std::printf("\n== CPU (sustained notes; 2x = internal 96 kHz with decimation, eco = internal 48 kHz)\n");
+    struct Case { const char* name; int voices; int players; int quality; };
+    for (const Case c : {Case{"2x  6 voices x 1 player", 6, 1, 1}, Case{"2x  4 voices x 4 players", 4, 4, 1},
+                         Case{"2x  8 voices x 4 players", 8, 4, 1}, Case{"eco 6 voices x 1 player", 6, 1, 0},
+                         Case{"eco 4 voices x 4 players", 4, 4, 0}}) {
+        Rig rig(c.quality);
         rig.P[BS::kSection] = (float)c.players;
         rig.P[BS::kVoices] = 8.f;
         const float notes[] = {55, 62, 67, 71, 74, 79, 83, 86};
@@ -722,7 +725,7 @@ void testCpu() {
         rig.render(secs, L, R);
         const double el = tm.seconds();
         const double rt = secs / el;
-        std::printf("  %-22s realtime x%6.1f   %.2f %% of a core (%.2f %% per voice)   active %d\n", c.name, rt,
+        std::printf("  %-25s realtime x%6.1f   %.2f %% of a core (%.2f %% per voice)   active %d\n", c.name, rt,
                     100.0 / rt, 100.0 / rt / c.voices, rig.eng.activeVoices());
     }
 }
