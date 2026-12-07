@@ -43,8 +43,10 @@ component() {  # <bundle> <install location> <identifier> [scripts dir]
     pkgbuild --analyze --root "$WORK/root-$3" "$WORK/$3.plist" >/dev/null
     local i=0  # the component list is an array, one entry per bundle found under the root
     while /usr/libexec/PlistBuddy -c "Print :$i" "$WORK/$3.plist" >/dev/null 2>&1; do
-        /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$WORK/$3.plist"
-        /usr/libexec/PlistBuddy -c "Set :$i:BundleIsVersionChecked false" "$WORK/$3.plist" 2>/dev/null || true
+        for key in BundleIsRelocatable BundleIsVersionChecked; do  # set it, or add it where pkgbuild left it out
+            /usr/libexec/PlistBuddy -c "Set :$i:$key false" "$WORK/$3.plist" 2>/dev/null ||
+                /usr/libexec/PlistBuddy -c "Add :$i:$key bool false" "$WORK/$3.plist"
+        done
         i=$((i + 1))
     done
     if [ -n "${4:-}" ]; then
