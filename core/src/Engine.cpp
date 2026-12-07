@@ -220,9 +220,71 @@ void Engine::liveNoteOff(int track, float note) {
         if (held_[i] == note) { held_[i] = held_[--numHeld_]; break; }
 }
 void Engine::allNotesOff() {
-    for (auto& tr : tracks_)
+    for (auto& tr : tracks_) {
         for (int e = 0; e < kNumEngineTypes; ++e) tr.inst[e]->allNotesOff(false);
+        tr.droneOn = false;
+        tr.numDrone = 0;
+    }
     numHeld_ = 0;
+}
+
+void Engine::liveExpression(int track, float note, float pressure, float timbre, float bend) {
+    if (track < 0 || track >= kNumTracks) return;
+    // keep only the latest value per (track, note) within a block
+    for (int i = 0; i < numExpr_; ++i)
+        if (expr_[i].track == track && expr_[i].note == note) { expr_[i] = ExprEv{track, note, pressure, timbre, bend}; return; }
+    if (numExpr_ < 128) expr_[numExpr_++] = ExprEv{track, note, pressure, timbre, bend};
+}
+
+void Engine::liveGesture(int track, const Instrument::LiveGesture& g) {
+    if (track < 0 || track >= kNumTracks) return;
+    Track& tr = tracks_[(size_t)track];
+    tr.gesture = g;
+    tr.gestureDirty = true;
+}
+
+void Engine::setDrone(int track, bool on) {
+    if (track >= 0 && track < kNumTracks) tracks_[(size_t)track].droneOn = on;
+}
+bool Engine::drone(int track) const { return track >= 0 && track < kNumTracks && tracks_[(size_t)track].droneOn; }
+
+void Engine::updateHarmony(const HarmonyContext& H) {
+    uint64_t h = (uint64_t)H.tonic * 1315423911u + (uint64_t)H.chord.root * 2654435761u + (uint64_t)H.chord.n;
+    for (int k = 0; k < H.chord.n; ++k) h = h * 31 + (uint64_t)H.chord.iv[k];
+    for (int k = 0; k < H.chordScaleSize; ++k) h = h * 17 + (uint64_t)H.chordScale[k];
+    if (h == harmHash_) return;
+    harmHash_ = h;
+    numHarmPcs_ = std::min(H.chord.n, 6);
+    for (int k = 0; k < numHarmPcs_; ++k) harmPcs_[k] = (H.tonic + H.chord.pc(k)) % 12;
+    numHarmScale_ = std::min(H.chordScaleSize, 8);
+    for (int k = 0; k < numHarmScale_; ++k) harmScale_[k] = (H.tonic + H.chordScale[k]) % 12;
+    ++harmVersion_;
+}
+
+void Engine::updateDrones(const HarmonyContext& H) {
+    for (int t = 0; t < kNumTracks; ++t) {
+        Track& tr = tracks_[(size_t)t];
+        float want[4];
+        int nWant = 0;
+        if (tr.droneOn) {
+            const int oct = std::clamp((int)plain_[(size_t)(tr.seqFirst + SeqP::Octave)], 1, 7);
+            nWant = std::min(H.chord.n, 4);
+            for (int k = 0; k < nWant; ++k) want[k] = (float)std::clamp(H.chordToneMidi(k, oct), 12, 115);
+        }
+        // release the notes that are no longer wanted, start the new ones (as live events at offset 0)
+        for (int i = 0; i < tr.numDrone; ++i) {
+            bool keep = false;
+            for (int k = 0; k < nWant; ++k) keep |= want[k] == tr.droneNotes[i];
+            if (!keep && numLive_ < 64) live_[numLive_++] = LiveEv{t, tr.droneNotes[i], 0.f, false};
+        }
+        for (int k = 0; k < nWant; ++k) {
+            bool had = false;
+            for (int i = 0; i < tr.numDrone; ++i) had |= want[k] == tr.droneNotes[i];
+            if (!had && numLive_ < 64) live_[numLive_++] = LiveEv{t, want[k], 0.7f, true};
+        }
+        tr.numDrone = nWant;
+        for (int k = 0; k < nWant; ++k) tr.droneNotes[k] = want[k];
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -409,10 +471,24 @@ void Engine::renderTrack(Track& tr, int t, int start, int len) {
     (void)t;
     const int type = std::clamp((int)plain_[(size_t)(tr.mixFirst + MixP::Engine)], 0, kNumEngineTypes - 1);
     if (type != tr.active) {
-        if (tr.active >= 0) tr.inst[tr.active]->allNotesOff(true);
+        if (tr.active >= 0) {
+            tr.inst[tr.active]->allNotesOff(true);
+            tr.inst[tr.active]->setLiveGesture(Instrument::LiveGesture{});
+        }
         tr.active = type;
+        tr.harmonySent = 0;
+        tr.gestureDirty = true;
+        tr.numDrone = 0;  // the new engine starts silent: the drone notes are re-sent next block
     }
     Instrument* in = tr.inst[type].get();
+    if (tr.harmonySent != harmVersion_) {
+        in->setHarmony(harmPcs_, numHarmPcs_, harmScale_, numHarmScale_);
+        tr.harmonySent = harmVersion_;
+    }
+    if (tr.gestureDirty) {
+        in->setLiveGesture(tr.gesture);
+        tr.gestureDirty = false;
+    }
     const int f = tr.os[type];
     in->setParams(&plain_[(size_t)tr.engFirst[type]]);
     int pos = start;
@@ -490,9 +566,13 @@ void Engine::process(float* outL, float* outR, int n) {
                 if ((pass == 0) == isBass) continue;
                 tr.seq.process(b0, b1, samplesPerBeat, bpm, P, *this, all, tr.events, tr.numEvents, 500);
             }
+    }
+    {
         HarmonyContext H;
         harmonyAt(b0, H);
-        uiChordIndex_ = H.chordIndex;
+        if (play) uiChordIndex_ = H.chordIndex;
+        updateHarmony(H);
+        updateDrones(H);
     }
     wasPlaying_ = play;
     playing_ = play;
@@ -510,6 +590,11 @@ void Engine::process(float* outL, float* outR, int n) {
     }
     numLive_ = 0;
     for (auto& tr : tracks_) recordNotes(tr, b0, beatsPerSample);
+    for (int i = 0; i < numExpr_; ++i) {
+        Track& tr = tracks_[(size_t)expr_[i].track];
+        if (tr.active >= 0) tr.inst[tr.active]->noteExpression(expr_[i].note, expr_[i].pressure, expr_[i].timbre, expr_[i].bend);
+    }
+    numExpr_ = 0;
 
     // ---- MIDI out (channel = track)
     for (int t = 0; t < kNumTracks; ++t) {
@@ -639,6 +724,9 @@ void Engine::uiFrame(int scopeTrack, float* out) const {
     }
     out[58] = playing_ ? 1.f : 0.f;
     out[59] = plain_.empty() ? 0.f : plain_[(size_t)(globFirst_ + GlobP::Tempo)];
+    int mask = 0;
+    for (int t = 0; t < kNumTracks; ++t) if (tracks_[(size_t)t].droneOn) mask |= 1 << t;
+    out[60] = (float)mask;
     if (scopeTrack < 0 || scopeTrack >= kNumTracks || !prepared_) return;
     const Track& tr = tracks_[(size_t)scopeTrack];
     if (tr.scope.empty()) return;

@@ -77,6 +77,15 @@ public:
     void liveNoteOff(int track, float note);
     void allNotesOff();
 
+    // ---- expression (audio thread, like the live notes)
+    /// Per-note expression (MPE / poly aftertouch) for a note played on `track`.
+    void liveExpression(int track, float note, float pressure, float timbre, float bend);
+    /// A hand on the track's instrument (touch "BOW" pad): forwarded to Instrument::setLiveGesture.
+    void liveGesture(int track, const Instrument::LiveGesture& g);
+    /// Holds the current chord's tones on a track (re-voiced at every chord change), e.g. to bow them by hand.
+    void setDrone(int track, bool on);
+    bool drone(int track) const;
+
     // ---- modulation (S-4 style)
     void setModSlot(int lfo, int slot, int param, float amount);
     const ModSlot& modSlot(int lfo, int slot) const { return slots_[lfo][slot]; }
@@ -107,7 +116,7 @@ public:
     /// One float frame for the interfaces (web worklet and plugin editor share this layout):
     ///  [0] chord index [1] chord count [2] beat [3] master meter [4..7] LFO values
     ///  [8 + t*8 .. ] per track: step, cycleLen, activity, meter, lastNote, pattern bits 0-23, 24-47, 48-63
-    ///  [56] tape speed ratio [57] tape loop active [58] playing [59] tempo
+    ///  [56] tape speed ratio [57] tape loop active [58] playing [59] tempo [60] drone tracks (bit mask)
     ///  [64 .. 64+kUiScope) scope of `scopeTrack` (rising-edge triggered, post-fader mono)
     ///  [kUiNotesAt ..] last kUiNotes notes of `scopeTrack`: start, end (beats relative to now; end = 1e6 while held),
     ///  MIDI note, velocity
@@ -149,7 +158,16 @@ private:
         static constexpr int kNoteRecs = 64;
         NoteRec notes[kNoteRecs];
         int noteHead = 0, noteCount = 0;
+        // expression
+        Instrument::LiveGesture gesture;
+        bool gestureDirty = false;
+        bool droneOn = false;
+        float droneNotes[4] = {0.f, 0.f, 0.f, 0.f};
+        int numDrone = 0;
+        uint32_t harmonySent = 0;  // harmony version last given to the active instrument
     };
+    void updateHarmony(const HarmonyContext& H);
+    void updateDrones(const HarmonyContext& H);
     void recordNotes(Track& tr, double b0, double beatsPerSample);
 
     void buildLayout();
@@ -196,6 +214,15 @@ private:
     uint32_t progCycle_ = 0xFFFFFFFFu;
     uint64_t progHash_ = 0;
     int uiChordIndex_ = 0;
+
+    // current harmony, as absolute pitch classes, for Instrument::setHarmony
+    int harmPcs_[6] = {0}, numHarmPcs_ = 0, harmScale_[8] = {0}, numHarmScale_ = 0;
+    uint64_t harmHash_ = 0;
+    uint32_t harmVersion_ = 1;
+    // per-note expression queue
+    struct ExprEv { int track; float note, pressure, timbre, bend; };
+    ExprEv expr_[128];
+    int numExpr_ = 0;
 
     // live keys
     struct LiveEv { int track; float note, vel; bool on; };

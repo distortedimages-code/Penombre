@@ -40,6 +40,28 @@ public:
 
     /// True when no voice is sounding (allows the host to skip processing).
     virtual bool isSilent() const = 0;
+
+    // ---- optional expressive hooks (all called on the audio thread; default: ignored) ----
+
+    /// Current harmony, for engines that resonate with the music (e.g. sympathetic strings).
+    /// chordPcs: absolute pitch classes (0 = C) of the chord tones, root first; scalePcs: the chord-scale.
+    /// Called when the chord changes, and when the engine becomes the active one of its track.
+    virtual void setHarmony(const int* chordPcs, int numChordPcs, const int* scalePcs, int numScalePcs) {
+        (void)chordPcs; (void)numChordPcs; (void)scalePcs; (void)numScalePcs;
+    }
+
+    /// Per-note expression (MPE controllers, polyphonic aftertouch). `note` is the note-on number.
+    /// pressure 0..1, timbre 0..1 (MPE "slide", CC74; 0.5 = neutral), bend in semitones (signed).
+    /// An engine applies expression to a voice only after the first call for that note.
+    virtual void noteExpression(float note, float pressure, float timbre, float bend) {
+        (void)note; (void)pressure; (void)timbre; (void)bend;
+    }
+
+    /// A hand on the instrument (touch pad / "BOW" page): while active it overrides the engine's own
+    /// excitation controls for every sounding voice. All values 0..1:
+    /// speed = gesture speed (bow speed), position = contact point (0 = bridge side), pressure = force.
+    struct LiveGesture { bool active = false; float speed = 0.f, position = 0.5f, pressure = 0.5f; };
+    virtual void setLiveGesture(const LiveGesture& g) { (void)g; }
 };
 
 /// Small helper for polyphonic engines: picks a free voice or steals the quietest/oldest.

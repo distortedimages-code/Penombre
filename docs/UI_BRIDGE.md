@@ -24,6 +24,9 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `clearMods` | — | retire toutes les assignations |
 | `watch` | `list: [i, …]` | paramètres dont l'interface veut la valeur modulée à chaque trame |
 | `view` | `track` | piste dont l'oscilloscope et l'historique de notes vont dans la trame |
+| `expr` | `t`, `n`, `p`, `tm`, `b` | expression par note : pression 0..1, timbre 0..1 (0,5 neutre), bend en demi-tons |
+| `bow` | `t`, `active`, `speed`, `pos`, `pressure` | main sur l'instrument (page BOW) : vitesse du geste, point de contact, force, tous 0..1 |
+| `drone` | `t`, `on` | bourdon : la piste tient les notes de l'accord en cours |
 | `bass` | `src`, `dst` | demande d'extraction de basse ; le moteur répond `bass` |
 
 ## Moteur → interface
@@ -40,6 +43,6 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 
 - `[0]` accord courant · `[1]` nombre d'accords · `[2]` temps (beats) · `[3]` crête master · `[4..7]` LFO 1-4 (−1..1)
 - `[8 + 8·t …]` pour chaque piste : pas, longueur du cycle, activité, crête, dernière note, bits du motif 0-23, 24-47, 48-63
-- `[56]` rapport de vitesse de la bande · `[57]` boucle active · `[58]` lecture · `[59]` tempo
+- `[56]` rapport de vitesse de la bande · `[57]` boucle active · `[58]` lecture · `[59]` tempo · `[60]` pistes en bourdon (masque de bits)
 - `[64 … 319]` oscilloscope (256 échantillons, déclenché sur front montant) de la piste `view`
 - `[320 …]` 48 dernières notes de la piste `view` : début, fin (beats relatifs à maintenant ; 1e6 si tenue), note MIDI, vélocité

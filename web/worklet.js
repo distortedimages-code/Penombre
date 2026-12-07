@@ -38,6 +38,9 @@ class PenombreProcessor extends AudioWorkletProcessor {
       case 'noteOn': ex.pnb_note_on(m.t, m.n, m.v); break;
       case 'noteOff': ex.pnb_note_off(m.t, m.n); break;
       case 'allOff': ex.pnb_all_off(); break;
+      case 'expr': ex.pnb_live_expr(m.t, m.n, m.p, m.tm ?? 0.5, m.b ?? 0); break;
+      case 'bow': ex.pnb_live_gesture(m.t, m.active ? 1 : 0, m.speed, m.pos, m.pressure); break;
+      case 'drone': ex.pnb_set_drone(m.t, m.on ? 1 : 0); break;
       case 'mod': ex.pnb_set_mod(m.lfo, m.i, m.amt); break;
       case 'clearMods': ex.pnb_clear_mods(); break;
       case 'watch': this.watch = m.list; break;

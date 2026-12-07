@@ -189,6 +189,21 @@ void WebEditor::onMessage(const juce::var& m) {
             for (auto it = held_.begin(); it != held_.end(); ++it)
                 if (it->first == t && juce::exactlyEqual(it->second, note)) { held_.erase(it); break; }
         }
+    } else if (type == "expr") {
+        const int t = toInt(m["t"]);
+        double n = 0.0, pr = 0.0, tm = 0.5, b = 0.0;
+        if (t < 0 || t >= pnb::kNumTracks || !toNumber(m["n"], n)) return;
+        toNumber(m["p"], pr); toNumber(m["tm"], tm); toNumber(m["b"], b);
+        proc_.queueExpression(t, (float)n, juce::jlimit(0.f, 1.f, (float)pr), juce::jlimit(0.f, 1.f, (float)tm), juce::jlimit(-48.f, 48.f, (float)b));
+    } else if (type == "bow") {
+        const int t = toInt(m["t"]);
+        double sp = 0.0, pos = 0.5, pr = 0.5;
+        if (t < 0 || t >= pnb::kNumTracks) return;
+        toNumber(m["speed"], sp); toNumber(m["pos"], pos); toNumber(m["pressure"], pr);
+        proc_.queueGesture(t, (bool)m["active"], juce::jlimit(0.f, 1.f, (float)sp), juce::jlimit(0.f, 1.f, (float)pos), juce::jlimit(0.f, 1.f, (float)pr));
+    } else if (type == "drone") {
+        const int t = toInt(m["t"]);
+        if (t >= 0 && t < pnb::kNumTracks) proc_.queueDrone(t, (bool)m["on"]);
     } else if (type == "allOff") {
         held_.clear();
         proc_.queueAllNotesOff();

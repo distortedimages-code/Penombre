@@ -88,6 +88,12 @@ public:
     /// Live keyboard notes of the interface, queued to the audio thread (track < 0 = all notes off).
     void queueLiveNote(int track, float note, float velocity, bool on);
     void queueAllNotesOff() { queueLiveNote(-1, 0.f, 0.f, false); }
+    /// Per-note expression from the interface (pressure 0..1, timbre 0..1, bend in semitones).
+    void queueExpression(int track, float note, float pressure, float timbre, float bend);
+    /// A hand on the track's instrument (the interface's BOW pad); all values 0..1.
+    void queueGesture(int track, bool active, float speed, float position, float pressure);
+    /// Holds the current chord's tones on a track.
+    void queueDrone(int track, bool on);
     /// Parameters whose modulated value the audio thread refreshes in modulatedNorm() every block.
     static constexpr int kMaxUiWatch = 256;
     void setUiWatch(const std::vector<int>& params);
@@ -123,7 +129,13 @@ private:
     uint64_t chordNamesHash_ = 0;
 
     // web interface feed
-    struct LiveNote { int track; float note, velocity; bool on; };
+    // kind 0: note (track < 0 = all notes off), 1: expression (a pressure, b timbre, c bend),
+    // 2: gesture (on = active, a speed, b position, c pressure), 3: drone (on)
+    struct LiveNote { int track; float note, velocity; bool on; int kind = 0; float a = 0.f, b = 0.f, c = 0.f; };
+    void queueLive(const LiveNote& e);
+    // MPE / per-channel expression state of the host MIDI input (channels 1..16)
+    int chNote_[17];
+    float chPressure_[17], chTimbre_[17], chBend_[17];
     static constexpr int kLiveFifo = 256;
     juce::AbstractFifo liveFifo_{kLiveFifo};
     std::array<LiveNote, kLiveFifo> liveNotes_{};

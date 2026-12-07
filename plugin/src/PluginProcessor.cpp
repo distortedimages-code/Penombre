@@ -26,6 +26,7 @@ PenombreProcessor::PenombreProcessor()
     modNorm_.reset(new std::atomic<float>[(size_t)L.size()]);
     for (int i = 0; i < L.size(); ++i) modNorm_[(size_t)i].store(0.f);
     modFlag_.assign((size_t)L.size(), 0);
+    for (int c = 0; c <= 16; ++c) { chNote_[c] = -1; chPressure_[c] = 0.f; chTimbre_[c] = 0.5f; chBend_[c] = 0.f; }
     for (int k = 0; k < pnb::kNumLfos; ++k) {
         lfoValues[k].store(0.f);
         for (int s = 0; s < pnb::kMaxModSlots; ++s) {
@@ -183,19 +184,56 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     // web interface keyboard (track given by the interface)
     liveFifo_.read(liveFifo_.getNumReady()).forEach([this](int i) {
         const LiveNote& e = liveNotes_[(size_t)i];
-        if (e.track < 0) engine_.allNotesOff();
-        else if (e.on) engine_.liveNoteOn(e.track, e.note, e.velocity);
-        else engine_.liveNoteOff(e.track, e.note);
+        switch (e.kind) {
+            case 1: engine_.liveExpression(e.track, e.note, e.a, e.b, e.c); break;
+            case 2: {
+                pnb::Instrument::LiveGesture g;
+                g.active = e.on; g.speed = e.a; g.position = e.b; g.pressure = e.c;
+                engine_.liveGesture(e.track, g);
+                break;
+            }
+            case 3: engine_.setDrone(e.track, e.on); break;
+            default:
+                if (e.track < 0) engine_.allNotesOff();
+                else if (e.on) engine_.liveNoteOn(e.track, e.note, e.velocity);
+                else engine_.liveNoteOff(e.track, e.note);
+                break;
+        }
     });
 
     // MIDI in (host + on-screen keyboard) -> live notes on the selected track
     keyboardState.processNextMidiBuffer(midi, 0, n, true);
     const int sel = selectedTrack.load();
+    // MPE (lower zone: channel 1 = master, 2..16 = one note each) and plain MIDI with poly aftertouch.
+    // Member channels bend +-48 semitones (MPE default), the master channel +-2 on every note of channel 1.
     for (const auto meta : midi) {
         const auto m = meta.getMessage();
-        if (m.isNoteOn()) engine_.liveNoteOn(sel, (float)m.getNoteNumber(), m.getFloatVelocity());
-        else if (m.isNoteOff()) engine_.liveNoteOff(sel, (float)m.getNoteNumber());
-        else if (m.isAllNotesOff() || m.isAllSoundOff()) engine_.allNotesOff();
+        const int ch = juce::jlimit(1, 16, m.getChannel());
+        auto express = [&](int c) {
+            if (chNote_[c] >= 0) engine_.liveExpression(sel, (float)chNote_[c], chPressure_[c], chTimbre_[c], chBend_[c]);
+        };
+        if (m.isNoteOn()) {
+            engine_.liveNoteOn(sel, (float)m.getNoteNumber(), m.getFloatVelocity());
+            chNote_[ch] = m.getNoteNumber();
+        } else if (m.isNoteOff()) {
+            engine_.liveNoteOff(sel, (float)m.getNoteNumber());
+            if (chNote_[ch] == m.getNoteNumber()) { chNote_[ch] = -1; chPressure_[ch] = 0.f; }
+        } else if (m.isChannelPressure()) {
+            chPressure_[ch] = (float)m.getChannelPressureValue() / 127.f;
+            express(ch);
+        } else if (m.isAftertouch()) {
+            engine_.liveExpression(sel, (float)m.getNoteNumber(), (float)m.getAfterTouchValue() / 127.f, chTimbre_[ch], chBend_[ch]);
+        } else if (m.isPitchWheel()) {
+            const float v = (float)(m.getPitchWheelValue() - 8192) / 8192.f;
+            chBend_[ch] = v * (ch == 1 ? 2.f : 48.f);
+            express(ch);
+        } else if (m.isController() && m.getControllerNumber() == 74) {
+            chTimbre_[ch] = (float)m.getControllerValue() / 127.f;
+            express(ch);
+        } else if (m.isAllNotesOff() || m.isAllSoundOff()) {
+            engine_.allNotesOff();
+            for (int c = 0; c <= 16; ++c) chNote_[c] = -1;
+        }
     }
     midi.clear();
 
@@ -274,9 +312,25 @@ bool PenombreProcessor::copyUiFrame(float* dest, uint32_t& serial) const {
     return true;
 }
 
-void PenombreProcessor::queueLiveNote(int track, float note, float velocity, bool on) {
+void PenombreProcessor::queueLive(const LiveNote& e) {
     const juce::SpinLock::ScopedLockType lock(liveWriteLock_);
-    liveFifo_.write(1).forEach([&](int i) { liveNotes_[(size_t)i] = LiveNote{track, note, velocity, on}; });
+    liveFifo_.write(1).forEach([&](int i) { liveNotes_[(size_t)i] = e; });
+}
+void PenombreProcessor::queueLiveNote(int track, float note, float velocity, bool on) {
+    LiveNote e; e.track = track; e.note = note; e.velocity = velocity; e.on = on; e.kind = 0;
+    queueLive(e);
+}
+void PenombreProcessor::queueExpression(int track, float note, float pressure, float timbre, float bend) {
+    LiveNote e; e.track = track; e.note = note; e.velocity = 0.f; e.on = true; e.kind = 1; e.a = pressure; e.b = timbre; e.c = bend;
+    queueLive(e);
+}
+void PenombreProcessor::queueGesture(int track, bool active, float speed, float position, float pressure) {
+    LiveNote e; e.track = track; e.note = 0.f; e.velocity = 0.f; e.on = active; e.kind = 2; e.a = speed; e.b = position; e.c = pressure;
+    queueLive(e);
+}
+void PenombreProcessor::queueDrone(int track, bool on) {
+    LiveNote e; e.track = track; e.note = 0.f; e.velocity = 0.f; e.on = on; e.kind = 3;
+    queueLive(e);
 }
 
 void PenombreProcessor::setUiWatch(const std::vector<int>& params) {

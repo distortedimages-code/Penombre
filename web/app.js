@@ -18,13 +18,17 @@
   const ALGO_RANGES = [[12, 28], [28, 34], [34, 43], [43, 48]];
   const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4 };
   const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14 };
-  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['mix', 'MIX'], ['effets', 'FX'], ['modulation', 'MOD']];
+  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['bow', 'BOW'], ['mix', 'MIX'], ['effets', 'FX'], ['modulation', 'MOD']];
+  // scale intervals, in the engine's ScaleId order (Majeur, Mineur, Dorien, ...)
+  const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11],
+    [0, 2, 4, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 11], [0, 2, 3, 5, 7, 9, 11], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10]];
   const FR = { scope: 64, notes: 320, nNotes: 48 };
   const isPlugin = !!(window.__JUCE__ && window.__JUCE__.backend);
 
   const S = {
     L: null, P: [], norm: [], ids: new Map(), track: 1, page: 'voix',
-    bank: { sequence: 1, voix: 0, mix: 0, effets: 0, modulation: 0 }, banks: [],
+    bank: { sequence: 1, voix: 0, bow: 0, mix: 0, effets: 0, modulation: 0 }, banks: [],
+    bow: { active: false, x: 0, y: 0.4, t: 0, speed: 0, pos: 0.4, pressure: 0.5, trail: [], sent: 0 }, bowOct: 0,
     lfo: 0, armed: false, mods: [new Map(), new Map(), new Map(), new Map()], modNorm: new Map(), watch: [],
     frame: null, chords: [], touch: null, octave: 4, held: new Map(), scene: 'Pénombre',
     wf: [], wfGain: 8, lfoHist: [[], [], [], []], speedHist: [], reel: [0, 0], drawPending: false, body: null,
@@ -158,6 +162,11 @@
   }
   function banksFor(page) {
     const t = S.track;
+    if (page === 'bow') {
+      const pre = 't' + (t + 1) + '.friction.', isF = choiceName(mi(t, MIX.Engine)) === 'Friction';
+      const items = ['force', 'speed', 'position', 'width', 'rosin', 'thermal', 'grain', 'attack'].map((k) => pid(pre + k)).filter((i) => i >= 0);
+      return isF && items.length ? [{ name: 'BOW', items }, ...banksFor('voix')] : banksFor('voix');
+    }
     if (page === 'voix') {
       const [f, n] = engineRange(t);
       return packBanks([mi(t, MIX.Engine), ...range(f, n)], (i) => (i === mi(t, MIX.Engine) ? 'Engine' : S.P[i].section));
@@ -514,6 +523,7 @@
       sequence: 'T' + (t + 1) + '  ▸  ' + up(s.detail) + (s.muted ? ' · MUTED' : ''),
       mix: 'MIXER  ▸  T' + (t + 1) + ' ' + up(s.eng),
       effets: 'EFFECTS',
+      bow: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + '  ▸  BOW',
       modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
     }[S.page];
     $('#oPath').textContent = path;
@@ -528,6 +538,10 @@
         const w = el('div', 'step'), lab = el('span'), pad = padButton('Step ' + (k + 1));
         w.append(lab, pad); box.append(w);
         pad.addEventListener('click', () => { const f = S.stepDefs && S.stepDefs[k]; if (f && f.act) f.act(); });
+        // momentary pads (notes on the BOW page)
+        pad.addEventListener('pointerdown', (e) => { const f = S.stepDefs && S.stepDefs[k]; if (f && f.down) { pad.setPointerCapture(e.pointerId); f.down(); pad.classList.add('on'); } });
+        const upFn = () => { const f = S.stepDefs && S.stepDefs[k]; if (f && f.up) { f.up(); pad.classList.remove('on'); } };
+        pad.addEventListener('pointerup', upFn); pad.addEventListener('pointercancel', upFn);
         S.steps.push({ w, lab, pad });
       }
     }
@@ -561,12 +575,25 @@
       const bass = range(0, 6).map((t) => (t === S.track ? blank : { label: 'BASS → ' + (t + 1), act: () => { post({ type: 'bass', src: S.track, dst: t }); flash('BASS FROM T' + (S.track + 1) + ' → T' + (t + 1)); } }));
       return [...mutes, ...bass, blank, blank, blank, { label: 'ALL OFF', act: () => post({ type: 'allOff' }) }];
     }
+    if (S.page === 'bow') {
+      const droning = S.frame ? ((S.frame[60] | 0) >> S.track) & 1 : 0;
+      const t = S.track, sc = SCALES[plain(gi(G.Scale))] || SCALES[0], tonic = plain(gi(G.Tonic));
+      const base = 12 * (plain(si(t, SEQ.Octave)) + S.bowOct + 1) + tonic;
+      const notes = range(0, 8).map((k) => base + 12 * Math.floor(k / sc.length) + sc[k % sc.length]);
+      const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+      const notePad = (n) => ({ label: NAMES[n % 12] + (Math.floor(n / 12) - 1), down: () => { post({ type: 'noteOn', t, n, v: 0.75 }); }, up: () => { post({ type: 'noteOff', t, n }); } });
+      return [{ label: 'DRONE', on: !!droning, act: () => { post({ type: 'drone', t, on: !droning }); setTimeout(updateSteps, 120); } },
+        { label: 'OCT −', act: () => { S.bowOct = Math.max(-3, S.bowOct - 1); updateSteps(); } },
+        { label: 'OCT +', act: () => { S.bowOct = Math.min(3, S.bowOct + 1); updateSteps(); } },
+        blank, blank, blank, blank, { label: 'ALL OFF', act: () => { post({ type: 'allOff' }); setTimeout(updateSteps, 120); } },
+        ...notes.map(notePad)];
+    }
     return null;  // pattern view
   }
   function updateSteps() {
     if (!S.steps) return;
     S.stepDefs = stepDefsFor();
-    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION' }[S.page] : 'STEPS';
+    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', bow: 'DRONE · OCTAVE · SCALE NOTES' }[S.page] : 'STEPS';
     if (S.stepDefs) {
       S.steps.forEach((s, k) => {
         const d = S.stepDefs[k];
@@ -632,6 +659,11 @@
       B.vLbl = el('div', 'lbl'); r.append(B.vLbl);
       B.verb = canvas(r, 0, 0, W - rw - 20, wide ? 40 : 26); B.verb.c.style.position = 'relative';
       if (!wide) { B.sInfo.hidden = true; B.sLbl.hidden = true; B.vLbl.hidden = true; }
+    } else if (S.page === 'bow') {
+      B.pad = canvas(body, 0, 0, W, H);
+      B.pad.c.style.touchAction = 'none'; B.pad.c.style.cursor = 'crosshair';
+      B.hint = abs(body, 'lbl', 0, H - 16, W); B.hint.style.textAlign = 'center';
+      attachBowPad(B.pad);
     } else if (S.page === 'modulation') {
       const lw = wide ? Math.round(W * 0.61) : W;
       B.lHead = abs(body, '', 0, 0, lw); B.lHead.style.display = 'flex'; B.lHead.style.justifyContent = 'space-between';
@@ -700,6 +732,7 @@
     else if (B.page === 'sequence') { drawOrbit(B.orbit); drawRoll(B.roll, B.rollLbl); }
     else if (B.page === 'effets') drawTape(B);
     else if (B.page === 'modulation') drawLfo(B.lfo);
+    else if (B.page === 'bow') drawBow(B);
     else drawMix(B.mix);
   }
   function drawWaterfall({ g, w, h }) {
@@ -854,6 +887,79 @@
     g.textAlign = 'start';
   }
 
+  // ---- BOW page: rub the screen. Horizontal speed = bow speed, height = contact point, pen pressure = force.
+  function bowSend(force) {
+    const b = S.bow, now = performance.now();
+    if (!force && now - b.sent < 16) return;
+    b.sent = now;
+    post({ type: 'bow', t: S.track, active: b.active, speed: b.speed, pos: b.pos, pressure: b.pressure });
+  }
+  function defaultForce() { const i = pid('t' + (S.track + 1) + '.friction.force'); return i >= 0 ? S.norm[i] : 0.5; }
+  function attachBowPad({ c }) {
+    const b = S.bow;
+    const at = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+    c.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); c.setPointerCapture(e.pointerId);
+      const [x, y] = at(e);
+      Object.assign(b, { active: true, x, y, t: performance.now(), speed: 0, pos: clamp(y, 0, 1), trail: [[x, y]] });
+      b.pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : defaultForce();
+      bowSend(true); bowLoop();
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (!b.active) return;
+      const [x, y] = at(e), now = performance.now(), dt = Math.max(1, now - b.t);
+      const v = Math.abs(x - b.x) * c.clientWidth / dt;               // CSS px per ms
+      const target = Math.pow(clamp(v / 1.4, 0, 1), 0.6);
+      b.speed += (target - b.speed) * 0.45;
+      b.x = x; b.y = y; b.t = now; b.pos = clamp(y, 0, 1);
+      if (e.pointerType === 'pen' && e.pressure > 0) b.pressure = e.pressure;
+      b.trail.push([x, y]); if (b.trail.length > 40) b.trail.shift();
+      bowSend(false);
+    });
+    const end = () => { if (!b.active) return; b.active = false; b.speed = 0; bowSend(true); };
+    c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end); c.addEventListener('lostpointercapture', end);
+  }
+  // while the finger rests, the bow slows down (a held, motionless bow does not sound)
+  function bowLoop() {
+    const b = S.bow; if (!b.active) return;
+    if (performance.now() - b.t > 40) { b.speed *= 0.82; if (b.speed < 0.004) b.speed = 0; bowSend(false); }
+    requestAnimationFrame(bowLoop);
+  }
+  function drawBow(B) {
+    const { g, w, h } = B.pad, f = S.frame, b = S.bow;
+    g.clearRect(0, 0, w, h);
+    // the string: the track's live waveform, drawn as a horizontal string
+    const mid = h * 0.5, A = Math.min(26, h * 0.14);
+    g.strokeStyle = GRID; g.lineWidth = 1; g.beginPath(); g.moveTo(0, mid + 0.5); g.lineTo(w, mid + 0.5); g.stroke();
+    if (f) {
+      let pk = 0; for (let k = 0; k < 256; k++) pk = Math.max(pk, Math.abs(f[FR.scope + k]));
+      const gain = pk > 1e-4 ? 0.9 / pk : 0;
+      g.strokeStyle = INK; g.lineWidth = 1.4; g.beginPath();
+      for (let k = 0; k < 256; k += 2) { const x = k / 255 * w, y = mid - clamp(f[FR.scope + k] * gain, -1, 1) * A; k ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+    }
+    // bridge and fingerboard ends of the contact range
+    g.fillStyle = DIM; g.font = '10px "JetBrains Mono"';
+    g.fillText('BRIDGE', 8, 14); g.fillText('FINGERBOARD', 8, h - 24);
+    // the bow: a band at the contact height, its brightness from the speed, its thickness from the force
+    const y = (b.active ? b.pos : 0.4) * (h - 30) + 4, th = 3 + 10 * (b.active ? b.pressure : 0.4);
+    g.fillStyle = b.active ? `rgba(255,122,46,${(0.35 + 0.65 * b.speed).toFixed(2)})` : 'rgba(111,151,161,.25)';
+    g.fillRect(0, y - th / 2, w, th);
+    if (b.active) {
+      g.strokeStyle = 'rgba(255,208,168,.55)'; g.lineWidth = 2; g.beginPath();
+      b.trail.forEach(([x, yy], k) => { const px = x * w, py = yy * h; k ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
+    }
+    // speed and force readouts
+    g.fillStyle = INK; g.font = '700 11px "JetBrains Mono"';
+    g.fillText('SPEED ' + Math.round(b.speed * 100) + '%   FORCE ' + Math.round((b.active ? b.pressure : defaultForce()) * 100) + '%', w - 250, 14);
+    const isF = choiceName(mi(S.track, MIX.Engine)) === 'Friction';
+    const droning = f ? ((f[60] | 0) >> S.track) & 1 : 0;
+    const hint = !isF ? 'SET THIS TRACK’S ENGINE TO FRICTION (VOICE PAGE, ENCODER 1) TO BOW IT'
+      : droning ? 'BOWING THE CURRENT CHORD · RUB LEFT ↔ RIGHT, HIGHER = NEAR THE BRIDGE'
+      : 'PRESS DRONE OR PLAY A NOTE PAD, THEN RUB THE SCREEN LEFT ↔ RIGHT';
+    setText(B.hint, hint);
+  }
+
   // ---- chords strip with degrees
   const ROMAN = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
   const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -941,9 +1047,17 @@
       const pol = document.permissionsPolicy || document.featurePolicy;
       if (pol && pol.allowsFeature && !pol.allowsFeature('midi')) return;  // e.g. inside a sandboxed frame
       const acc = await navigator.requestMIDIAccess();
+      // MPE (channel 1 = master, 2..16 = one note each; member bend +-48 st) and poly aftertouch
+      const ch = Array.from({ length: 16 }, () => ({ n: -1, p: 0, tm: 0.5, b: 0 }));
+      const expr = (c) => { if (c.n >= 0) post({ type: 'expr', t: S.track, n: c.n, p: c.p, tm: c.tm, b: c.b }); };
       const hook = (inp) => { inp.onmidimessage = (ev) => {
-        const [st, n, v] = ev.data, ty = st & 0xf0;
-        if (ty === 0x90 && v > 0) noteOn(n, v / 127); else if (ty === 0x80 || (ty === 0x90 && v === 0)) noteOff(n);
+        const [st, n, v] = ev.data, ty = st & 0xf0, c = ch[st & 0x0f];
+        if (ty === 0x90 && v > 0) { noteOn(n, v / 127); c.n = n; }
+        else if (ty === 0x80 || (ty === 0x90 && v === 0)) { noteOff(n); if (c.n === n) { c.n = -1; c.p = 0; } }
+        else if (ty === 0xd0) { c.p = n / 127; expr(c); }
+        else if (ty === 0xa0) post({ type: 'expr', t: S.track, n, p: v / 127, tm: c.tm, b: c.b });
+        else if (ty === 0xe0) { c.b = (((v << 7) | n) - 8192) / 8192 * ((st & 0x0f) === 0 ? 2 : 48); expr(c); }
+        else if (ty === 0xb0 && n === 74) { c.tm = v / 127; expr(c); }
       }; };
       acc.inputs.forEach(hook); acc.onstatechange = () => acc.inputs.forEach(hook);
     } catch (e) { /* MIDI indisponible */ }

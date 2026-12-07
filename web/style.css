@@ -93,9 +93,9 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 
 .col-center { width: 922px; flex-shrink: 0; display: flex; flex-direction: column; gap: 14px; }
 .col-right { width: 166px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
-#pages { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
-.pagebtn { display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 0 0 4px; border: none; background: none; text-align: left; letter-spacing: 2px; color: var(--silk); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
-.pagebtn .pad { width: 42px; height: 42px; }
+#pages { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.pagebtn { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 0 0 4px; border: none; background: none; text-align: left; letter-spacing: 2px; color: var(--silk); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
+.pagebtn .pad { width: 40px; height: 40px; }
 .pagebtn .pad::before { border-radius: 12px; }
 .lfos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-top: 6px; padding-left: 4px; }
 .lfocell { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--silk-dim); text-shadow: 0 1px 0 rgba(0,0,0,.7); }

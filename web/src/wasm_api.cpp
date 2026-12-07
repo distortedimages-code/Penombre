@@ -39,6 +39,16 @@ PNB_EXPORT void pnb_note_on(int track, float note, float vel) { g_engine->liveNo
 PNB_EXPORT void pnb_note_off(int track, float note) { g_engine->liveNoteOff(track, note); }
 PNB_EXPORT void pnb_all_off() { g_engine->allNotesOff(); }
 
+PNB_EXPORT void pnb_live_expr(int track, float note, float pressure, float timbre, float bend) {
+    g_engine->liveExpression(track, note, pressure, timbre, bend);
+}
+PNB_EXPORT void pnb_live_gesture(int track, int active, float speed, float position, float pressure) {
+    pnb::Instrument::LiveGesture g;
+    g.active = active != 0; g.speed = speed; g.position = position; g.pressure = pressure;
+    g_engine->liveGesture(track, g);
+}
+PNB_EXPORT void pnb_set_drone(int track, int on) { g_engine->setDrone(track, on != 0); }
+
 PNB_EXPORT void pnb_set_mod(int lfo, int param, float amount) { g_engine->assignMod(lfo, param, amount); }
 PNB_EXPORT float pnb_get_mod(int lfo, int param) { return g_engine->modAmount(lfo, param); }
 PNB_EXPORT void pnb_clear_mods() {
