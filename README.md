@@ -50,6 +50,8 @@ Chaque piste choisit un **algorithme** :
 
 ### Moteurs de voix
 
+Chaque moteur a **deux couches** (page *VOICE*) : la première montre ses 8 commandes principales, dont des **macros** qui déplacent plusieurs réglages à la fois (par exemple *Pression* du Friction : force et vitesse d'archet) ; *DETAIL ›* ouvre toutes les sections. Les macros sont neutres à 0 et s'ajoutent aux réglages de détail, comme un LFO tenu. Le nom du moteur, en haut de l'écran, ouvre le menu des moteurs. Les pads du bas servent à essayer le son : *Hold* (l'accord en cours sonne), octave, notes de la gamme. Sur *Friction*, l'écran montre la corde : la frotter du doigt joue l'archet.
+
 | Moteur | Inspiration | Principe |
 |---|---|---|
 | **Feutre** | piano feutre (Frahm) | marteau feutré non linéaire, cordes en guides d’onde couplées, table d’harmonie, bruits mécaniques |
@@ -76,7 +78,8 @@ Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libre
 ### Expression
 
 - **MPE** (plugin et Web MIDI) : pression, glissé (CC74) et pitch bend par note, aftertouch polyphonique, transmis aux voix (`Instrument::noteExpression`).
-- **Page BOW** : frottez l’écran pour archer la piste choisie — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force ; main immobile = archet arrêté, reprise du geste = changement d’archet. Pads : *Drone* (la piste tient l’accord en cours, revoisé à chaque changement), octave, excitateur de *Friction* (Bow, Pluck, Strike, Breath), 8 notes de la gamme.
+- **Archet tactile** (moteur *Friction*, page *VOICE*) : frottez la corde affichée — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force ; main immobile = archet arrêté, reprise du geste = changement d’archet. *Hold* tient l’accord en cours (revoisé à chaque changement).
+- **Clear** (sous les pistes) : *Track* vide la séquence de la piste choisie (motif euclidien sans impulsion : tournez *Pulses* pour remettre des notes), *All* toutes les pistes ; le son et l’harmonie restent. Rappuyer dans les 5 s annule.
 - **Entrée audio** (plugin) : le bus d’entrée optionnel (side-chain, mono ou stéréo) excite les cordes de *Friction* avec l’excitateur *Entrée* (`Instrument::setExternalInput`).
 - **Harmonie** : chaque voix reçoit l’accord et la gamme en cours (`Instrument::setHarmony`), par exemple pour accorder des cordes sympathiques.
 

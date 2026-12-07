@@ -84,12 +84,12 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 /* ---------- layout */
 .main { display: flex; gap: 26px; flex-shrink: 0; }
 .col-tracks { width: 148px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; }
-.bracket { position: relative; height: 520px; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0; }
+.bracket { position: relative; height: 432px; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0; }
 .bracket::before { content: ""; position: absolute; left: 4px; top: 38px; bottom: 38px; border-left: 1px solid rgba(255,255,255,.17); }
 .trow { display: flex; align-items: center; gap: 12px; }
 .trow .tick { width: 12px; border-top: 1px solid rgba(255,255,255,.17); margin-left: 4px; }
 .trow .num { width: 10px; color: var(--silk-dim); text-align: right; text-shadow: 0 1px 0 rgba(0,0,0,.7); }
-.trow .pad { width: 62px; height: 62px; }
+.trow .pad { width: 58px; height: 58px; }
 
 .col-center { width: 922px; flex-shrink: 0; display: flex; flex-direction: column; gap: 14px; }
 .col-right { width: 166px; flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -110,6 +110,12 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 .lfo.armed::after { animation: arm 0.9s ease-in-out infinite; }
 @keyframes arm { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .transport { display: flex; align-items: center; gap: 14px; margin-top: 6px; padding-left: 4px; }
+/* CLEAR (left column, under the tracks): the selected track / all tracks; the label turns to UNDO for 5 s */
+.clears { display: flex; gap: 14px; padding-left: 4px; margin-top: 2px; }
+.ccell { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--silk-dim); text-shadow: 0 1px 0 rgba(0,0,0,.7); font-size: 9.5px; letter-spacing: 1.5px; }
+.oled-path #oPath.hot { cursor: pointer; }
+.oled-path #oPath.hot:hover { color: var(--oled-ink); }
+.bank.layer { color: var(--oled-dim); }
 .vu { display: flex; gap: 3px; margin-left: 2px; will-change: transform; contain: layout paint; padding: 6px; margin: -6px -6px -6px -4px; }
 .vu i { width: 4px; height: 14px; border-radius: 1px; background: #241a15; box-shadow: inset 0 0 1px #000; }
 .vu i.on { background: #4de3bf; box-shadow: 0 0 4px #4de3bf, 0 0 9px rgba(77,227,191,.6); }
@@ -150,7 +156,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
   background-image: radial-gradient(circle, #3d6670 1px, transparent 1.4px); background-size: 7px 10px; background-repeat: repeat-x; }
 .timeline .arrow { position: absolute; bottom: -1px; width: 0; height: 0; margin-left: -5px;
   border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 7px solid var(--led);
-  filter: drop-shadow(0 0 4px var(--led)); left: 0; will-change: transform; transition: transform .12s linear; }
+  filter: drop-shadow(0 0 4px var(--led)); left: 0; will-change: transform; }
 .oled-path { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 18px; color: var(--oled-dim); white-space: nowrap; letter-spacing: 1.5px; }
 .banks { display: flex; gap: 16px; overflow: hidden; }
 .bank { border: none; background: none; color: var(--oled-faint); padding: 2px 0; font-size: 9.5px; letter-spacing: 1.5px; white-space: nowrap; text-shadow: none; border-bottom: 1px solid transparent; }
@@ -243,17 +249,20 @@ html.mode-tall #stage, html.mode-phone #stage { position: static; display: block
 html.mode-tall .panel, html.mode-phone .panel {
   height: auto; border-radius: 0; transform: none !important; margin: 0 auto;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 18px; row-gap: 22px;
-  grid-template-areas: "brand transport" "oled oled" "enc enc" "tracks tracks" "pages lfos" "steps steps";
+  grid-template-areas: "brand transport" "oled oled" "enc enc" "tracks tracks" "clear clear" "pages lfos" "steps steps";
 }
 html.mode-tall .panel { width: 820px; padding: 26px 24px 30px; }
 html.mode-phone .panel { width: 100%; min-width: 340px; row-gap: 16px; column-gap: 10px;
-  grid-template-areas: "brand transport" "oled oled" "enc enc" "tracks tracks" "pages pages" "lfos lfos" "steps steps";
+  grid-template-areas: "brand transport" "oled oled" "enc enc" "tracks tracks" "clear clear" "pages pages" "lfos lfos" "steps steps";
   padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 :is(.mode-tall, .mode-phone) :is(.main, .col-tracks, .col-center, .col-right) { display: contents; }
 :is(.mode-tall, .mode-phone) .silk { display: none; }
 :is(.mode-tall, .mode-phone) .screw { display: none; }
 :is(.mode-tall, .mode-phone) .brand { grid-area: brand; align-self: center; }
 :is(.mode-tall, .mode-phone) .transport { grid-area: transport; margin: 0; padding: 0; justify-self: end; }
+:is(.mode-tall, .mode-phone) .clears { grid-area: clear; margin: -8px 0 0; padding: 0; justify-self: start; flex-direction: row; gap: 18px; }
+:is(.mode-tall, .mode-phone) .ccell { flex-direction: row; gap: 9px; }
+:is(.mode-tall, .mode-phone) .ccell span::before { content: "CLEAR "; }
 :is(.mode-tall, .mode-phone) .bezel { grid-area: oled; }
 :is(.mode-tall, .mode-phone) #encoders { grid-area: enc; }
 :is(.mode-tall, .mode-phone) #tracks { grid-area: tracks; height: auto; flex-direction: row; justify-content: space-between; padding: 0; }

@@ -102,7 +102,7 @@ void addSequencerParams(ParamBuilder& b, int t) {
     static const float dMelody[kNumTracks] = {0.f, 0.3f, 0.f, 0.f, 0.f, 0.35f};
 
     b.setSection("Séquence");
-    b.choice("algo", "Algorithme", {"Euclide (T1)", "Glass", "Frahm", "Basse"}, dAlgo[t]);
+    b.choice("algo", "Motif", {"Euclide (T1)", "Processus (Glass)", "Ostinato (Frahm)", "Basse"}, dAlgo[t]);
     b.toggle("mute", "Muet", t == 5);
     b.choice("follow", "Harmonie", {"Gamme", "Progression"}, 1);
     b.choice("div", "Division", divs, dDiv[t]);

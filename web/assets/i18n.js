@@ -108,4 +108,7 @@ window.PNB_EN = {
   'Poids': 'Weight',
   'Timbre': 'Timbre',
   'Macros': 'Macros',
+  'Motif': 'Pattern',
+  'Processus (Glass)': 'Process (Glass)',
+  'Ostinato (Frahm)': 'Ostinato (Frahm)',
 };

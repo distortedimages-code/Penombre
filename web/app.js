@@ -18,7 +18,7 @@
   const ALGO_RANGES = [[12, 28], [28, 34], [34, 43], [43, 48]];
   const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4 };
   const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14 };
-  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['bow', 'BOW'], ['mix', 'MIX'], ['effets', 'FX'], ['modulation', 'MOD']];
+  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['mix', 'MIX'], ['effets', 'FX'], ['modulation', 'MOD']];
   // scale intervals, in the engine's ScaleId order (Majeur, Mineur, Dorien, ...)
   const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11],
     [0, 2, 4, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 11], [0, 2, 3, 5, 7, 9, 11], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10]];
@@ -27,7 +27,8 @@
 
   const S = {
     L: null, P: [], norm: [], ids: new Map(), track: 1, page: 'voix',
-    bank: { sequence: 1, voix: 0, bow: 0, mix: 0, effets: 0, modulation: 0 }, banks: [],
+    bank: { sequence: 1, voix: 0, mix: 0, effets: 0, modulation: 0 }, banks: [], detail: false,
+    vuDb: -90, ledOn: [], clearUndo: null,
     bow: { active: false, x: 0, y: 0.4, t: 0, speed: 0, pos: 0.4, pressure: 0.5, trail: [], sent: 0 }, bowOct: 0,
     lfo: 0, armed: false, mods: [new Map(), new Map(), new Map(), new Map()], modNorm: new Map(), watch: [],
     frame: null, chords: [], touch: null, octave: 4, held: new Map(), scene: 'Pénombre',
@@ -64,6 +65,7 @@
     const d = S.P[i];
     if (d.type === 2) return tr(d.choices[Math.round(v)] || String(v));
     if (d.type === 3) return v > 0.5 ? 'ON' : 'OFF';
+    if (d.section === 'Macros') { const r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r) + ' %'; }
     let u = d.unit || '', x = v;
     if (d.type === 0 && !u && d.min >= 0 && d.max === 1) { x = v * 100; u = '%'; }
     if (u === 'Hz' && Math.abs(x) >= 1000) { x /= 1000; u = 'kHz'; }
@@ -102,6 +104,7 @@
   }
   function sendWatch() {
     const set = new Set(); S.mods.forEach((m) => m.forEach((_, i) => set.add(i)));
+    if (S.L && S.L.macros) { const [f, n] = engineRange(S.track); S.L.macros.forEach(([m, tg]) => { if (m >= f && m < f + n) set.add(tg); }); }
     S.watch = [...set]; post({ type: 'watch', list: S.watch });
   }
 
@@ -162,23 +165,20 @@
   }
   function banksFor(page) {
     const t = S.track;
-    if (page === 'bow') {
-      const pre = 't' + (t + 1) + '.friction.', isF = choiceName(mi(t, MIX.Engine)) === 'Friction';
-      const ids = (ks) => ks.map((k) => pid(pre + k)).filter((i) => i >= 0);
-      const items = ids(['force', 'speed', 'position', 'width', 'attack', 'rosin', 'thermal', 'grain']);
-      const touchItems = ids(['exciter', 'hardness', 'harmonic', 'sympathy', 'halo', 'body', 'vibrato', 'glide']);
-      return isF && items.length ? [{ name: 'BOW', items }, { name: 'TOUCH · HALO', items: touchItems }, ...banksFor('voix')] : banksFor('voix');
-    }
     if (page === 'voix') {
-      const [f, n] = engineRange(t);
-      return packBanks([mi(t, MIX.Engine), ...range(f, n)], (i) => (i === mi(t, MIX.Engine) ? 'Engine' : S.P[i].section));
+      // two layers: the engine's 8 primary controls (macros), then every detail section
+      const [f, n] = engineRange(t), all = range(f, n);
+      const prim = all.filter((i) => S.P[i].primary != null).sort((a, b) => S.P[a].primary - S.P[b].primary);
+      const detail = packBanks([mi(t, MIX.Engine), ...all.filter((i) => S.P[i].section !== 'Macros')], (i) => (i === mi(t, MIX.Engine) ? 'Engine' : S.P[i].section));
+      if (!prim.length) return detail;
+      return S.detail ? detail : [{ name: 'MACROS', items: prim }];
     }
     if (page === 'sequence') {
       const a = plain(si(t, SEQ.Algo)), [s0, s1] = ALGO_RANGES[a] || ALGO_RANGES[0];
       const algoName = up(choiceEn(si(t, SEQ.Algo)));
       const banks = [
-        { name: 'HARMONY', items: [G.Tonic, G.Scale, G.Bpb, G.Style, G.Changes, G.Bars, G.Variation, G.Mutation].map(gi) },
-        { name: 'PLAY', items: [SEQ.Algo, SEQ.Division, SEQ.Octave, SEQ.Velocity, SEQ.Gate, SEQ.Swing, SEQ.Human, SEQ.Prob].map((k) => si(t, k)) },
+        { name: 'HARMONY · ALL TRACKS', items: [G.Tonic, G.Scale, G.Bpb, G.Style, G.Changes, G.Bars, G.Variation, G.Mutation].map(gi) },
+        { name: 'PATTERN · T' + (t + 1), items: [SEQ.Algo, SEQ.Division, SEQ.Octave, SEQ.Velocity, SEQ.Gate, SEQ.Swing, SEQ.Human, SEQ.Prob].map((k) => si(t, k)) },
       ];
       const items = range(s0, s1 - s0).map((k) => si(t, k));
       for (let k = 0; k < items.length; k += 8) banks.push({ name: algoName + (items.length > 8 ? ' ' + (k / 8 + 1) : ''), items: items.slice(k, k + 8) });
@@ -372,14 +372,28 @@
     }
     if (S.touchOn !== on) { S.touchOn = on; updateStrip(); }
   }
-  function flash(msg) { S.touch = null; const info = $('#oInfo'); info.__k = null; info.innerHTML = ''; info.append(el('em', null, msg)); S.flashUntil = performance.now() + 1800; }
+  function flash(msg) { S.touch = null; const info = $('#oInfo'); info.__k = null; info.innerHTML = ''; info.append(el('em', null, msg)); S.flashUntil = performance.now() + Math.max(1800, msg.length * 45); }
 
   // ======================================================================= header area (inside the screen)
+  // engine names on screen (the core names are French; "Archet" must not read as the bow of Friction)
+  const ENGINE_EN = { 'Feutre': 'Felt piano', 'Archet': 'Bowed strings', 'Matière': 'Objects', 'Chœur': 'Choir', 'Friction': 'Friction strings' };
+  const engName = (c) => ENGINE_EN[c] || tr(c);
+  // one line per engine in the engine menu (keys: the engine's display name in the core)
+  const ENGINE_DESC = {
+    'Feutre': 'Felt piano: felt hammers, coupled strings, soundboard, mechanism',
+    'Archet': 'Bowed strings (first model)',
+    'Matière': 'Objects: mallet, breath or bow on bars, tubes, membranes, plates, glass',
+    'Poly 60': 'Polyphonic analog synth (Juno-60 style)',
+    'Minotaure': 'Analog bass pedals (Taurus / Sirin style)',
+    'Ondes': 'Ondes Martenot: ribbon, intensity key, speakers',
+    'Chœur': 'Choir: formant voices, vowels, breath',
+    'Friction': 'Physical string: bow, pluck, strike, breath; sympathetic strings',
+  };
   const SCALE_SHORT = { 'Majeur': 'MAJOR', 'Mineur': 'MINOR', 'Dorien': 'DORIAN', 'Phrygien': 'PHRYGIAN', 'Lydien': 'LYDIAN', 'Mixolydien': 'MIXOLYDIAN', 'Mineur harm.': 'HARM MINOR', 'Mineur mél.': 'MEL MINOR', 'Penta maj.': 'PENTA MAJ', 'Penta min.': 'PENTA MIN' };
   function updateTop() {
     $('#oScene').textContent = up(tr(S.scene));
     $('#oTempo').textContent = plain(gi(G.Tempo)).toFixed(1) + ' BPM';
-    $('#oKey').textContent = up(choiceName(gi(G.Tonic))) + ' ' + (SCALE_SHORT[choiceName(gi(G.Scale))] || up(choiceEn(gi(G.Scale)))) + '   ' + choiceName(gi(G.Bpb));
+    $('#oKey').textContent = up(choiceName(gi(G.Tonic))) + ' ' + (SCALE_SHORT[choiceName(gi(G.Scale))] || up(choiceEn(gi(G.Scale)))) + ' · ' + up(choiceEn(gi(G.Style))) + '   ' + choiceName(gi(G.Bpb));
     $('#oQual').textContent = up(choiceEn(gi(G.Quality))) + ' QUALITY';
     $('#bPlay').classList.toggle('on', plain(gi(G.Play)) > 0.5);
   }
@@ -394,6 +408,19 @@
     $('#oKey').addEventListener('click', () => goPage('sequence', 0));
     $('#oQual').addEventListener('click', () => { const i = gi(G.Quality); setPlain(i, (plain(i) + 1) % (S.P[i].max + 1)); touch(i); });
     const menu = $('#sceneMenu');
+    $('#oPath').addEventListener('click', (e) => {
+      if (S.page !== 'voix') return;
+      e.stopPropagation();
+      if (!menu.hidden) { menu.hidden = true; return; }
+      menu.innerHTML = '';
+      const ei = mi(S.track, MIX.Engine);
+      S.P[ei].choices.forEach((c, k) => {
+        const b = el('button', k === plain(ei) ? 'on' : null); b.append(document.createTextNode(up(engName(c))), el('small', null, ENGINE_DESC[c] || ''));
+        b.addEventListener('click', () => { menu.hidden = true; S.detail = false; setPlain(ei, k); touch(ei); });
+        menu.append(b);
+      });
+      menu.hidden = false;
+    });
     $('#oScene').addEventListener('click', (e) => {
       e.stopPropagation();
       if (!menu.hidden) { menu.hidden = true; return; }
@@ -409,6 +436,44 @@
     $('#bPlay').addEventListener('click', () => { const i = gi(G.Play); setPlain(i, plain(i) > 0.5 ? 0 : 1); });
     $('#bStop').addEventListener('click', () => { setPlain(gi(G.Play), 0); post({ type: 'allOff' }); });
     const vu = $('#vu'); S.vu = range(0, 10).map(() => { const i = el('i'); vu.append(i); return i; });
+    $('#bClrT').addEventListener('click', () => clearTracks(false));
+    $('#bClrA').addEventListener('click', () => clearTracks(true));
+  }
+
+  // ---- CLEAR: the sequence of a track (or of all tracks) goes back to an empty euclidean pattern.
+  // Its sound (voice, mix) and the harmony stay. Pressing the same button again within 5 s undoes it.
+  function clearTracks(all) {
+    const u = S.clearUndo;
+    if (u && u.all === all && performance.now() < u.until) { undoClear(u); return; }
+    const tracks = all ? range(0, 6) : [S.track], list = [], removed = [];
+    for (const t of tracks) {
+      const first = si(t, 0), n = mi(t, 0) - first;
+      const want = new Map(range(first, n).map((i) => [i, toNorm(i, S.P[i].def)]));
+      want.set(si(t, SEQ.Algo), toNorm(si(t, SEQ.Algo), 0));
+      want.set(si(t, SEQ.Mute), toNorm(si(t, SEQ.Mute), 0));
+      want.set(si(t, SEQ.Steps), toNorm(si(t, SEQ.Steps), 16));
+      want.set(si(t, SEQ.Pulses), toNorm(si(t, SEQ.Pulses), 0));
+      ['phrase', 'melody', 'accent', 'repeats', 'rotate'].forEach((k) => { const i = pid('t' + (t + 1) + '.' + k); if (i >= 0) want.set(i, toNorm(i, 0)); });
+      want.forEach((n1, i) => { list.push([i, S.norm[i]]); S.norm[i] = n1; });
+      S.mods.forEach((m, k) => m.forEach((a, i) => { if (want.has(i)) { removed.push([k, i, a]); m.delete(i); post({ type: 'mod', lfo: k, i, amt: 0 }); } }));
+      post({ type: 'drone', t, on: false });
+    }
+    post({ type: 'params', list: list.map(([i]) => [i, S.norm[i]]) });
+    S.clearUndo = { all, list, removed, until: performance.now() + 5000 };
+    setText($(all ? '#lClrA' : '#lClrT'), 'UNDO'); setText($(all ? '#lClrT' : '#lClrA'), all ? 'TRACK' : 'ALL');
+    clearTimeout(S.clearTimer); S.clearTimer = setTimeout(() => { S.clearUndo = null; setText($('#lClrT'), 'TRACK'); setText($('#lClrA'), 'ALL'); }, 5000);
+    sendWatch(); saveSoon();
+    S.page = 'sequence'; S.bank.sequence = 2;   // the euclidean bank: PULSES brings notes back
+    buildPage(); updateTop(); updateTracks();
+    flash((all ? 'ALL TRACKS' : 'T' + (S.track + 1)) + ' CLEARED · TURN PULSES TO ADD NOTES · PRESS AGAIN TO UNDO');
+  }
+  function undoClear(u) {
+    post({ type: 'params', list: u.list });
+    u.list.forEach(([i, n]) => { S.norm[i] = n; });
+    u.removed.forEach(([k, i, a]) => { S.mods[k].set(i, a); post({ type: 'mod', lfo: k, i, amt: a }); });
+    S.clearUndo = null; clearTimeout(S.clearTimer); setText($('#lClrT'), 'TRACK'); setText($('#lClrA'), 'ALL');
+    sendWatch(); saveSoon(); buildPage(); updateTop(); updateTracks();
+    flash('UNDONE');
   }
 
   function applyScene(k) {
@@ -434,7 +499,7 @@
     }
   }
   function trackSummary(t) {
-    const eng = choiceEn(mi(t, MIX.Engine)), a = plain(si(t, SEQ.Algo)), algo = choiceEn(si(t, SEQ.Algo));
+    const eng = engName(choiceName(mi(t, MIX.Engine))), a = plain(si(t, SEQ.Algo)), algo = choiceEn(si(t, SEQ.Algo));
     let detail = algo;
     if (a === 0) detail += ' ' + plain(si(t, SEQ.Steps)) + '/' + plain(si(t, SEQ.Pulses));
     if (a === 3) detail += ' ← T' + (plain(si(t, SEQ.BSource)) + 1);
@@ -487,6 +552,10 @@
     updatePages(); updateEncoders(); renderBodyForPage(); updateTouch();
   }
   function goPage(id, bank) {
+    if (id === 'voix' && S.page === 'voix' && bank == null && engineHasLayer()) {
+      if (!S.detail) { setLayer(true); return; }
+      if (S.bank.voix + 1 >= S.banks.length) { setLayer(false); return; }
+    }
     if (id === S.page && bank == null) {
       S.bank[id] = (S.bank[id] + 1) % Math.max(1, S.banks.length);
       if (id === 'modulation') S.lfo = S.bank[id];
@@ -505,12 +574,20 @@
 
   // ======================================================================= page assembly
   function buildPage() {
+    sendWatch();
     S.banks = banksFor(S.page);
     S.bank[S.page] = clamp(S.bank[S.page] || 0, 0, Math.max(0, S.banks.length - 1));
     updateBanks(); updatePages(); updateEncoders(); buildSteps(); buildBody(); updateTouch();
   }
   function updateBanks() {
     const box = $('#banks'); box.innerHTML = '';
+    const layered = S.page === 'voix' && engineHasLayer();
+    const layerBtn = (label, detail) => {
+      const btn = el('button', 'bank layer', label);
+      btn.addEventListener('click', () => setLayer(detail));
+      return btn;
+    };
+    if (layered && S.detail) box.append(layerBtn('‹ MACROS', false));
     S.banks.forEach((b, k) => {
       const btn = el('button', 'bank' + (k === S.bank[S.page] ? ' on' : ''), b.name);
       btn.addEventListener('click', () => {
@@ -519,17 +596,20 @@
       });
       box.append(btn);
     });
+    if (layered && !S.detail) box.append(layerBtn('DETAIL ›', true));
     const t = S.track, s = trackSummary(t);
     const path = {
-      voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng),
+      voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + ' ▾',
       sequence: 'T' + (t + 1) + '  ▸  ' + up(s.detail) + (s.muted ? ' · MUTED' : ''),
       mix: 'MIXER  ▸  T' + (t + 1) + ' ' + up(s.eng),
       effets: 'EFFECTS',
-      bow: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + '  ▸  BOW',
       modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
     }[S.page];
     $('#oPath').textContent = path;
+    $('#oPath').classList.toggle('hot', S.page === 'voix');
   }
+  function engineHasLayer() { const [f, n] = engineRange(S.track); return range(f, n).some((i) => S.P[i].primary != null); }
+  function setLayer(detail) { S.detail = detail; S.bank.voix = 0; buildPage(); }
 
   // ---- steps row (16 pads): pattern on Séquence/Voix, functions elsewhere
   function buildSteps() {
@@ -577,21 +657,17 @@
       const bass = range(0, 6).map((t) => (t === S.track ? blank : { label: 'BASS → ' + (t + 1), act: () => { post({ type: 'bass', src: S.track, dst: t }); flash('BASS FROM T' + (S.track + 1) + ' → T' + (t + 1)); } }));
       return [...mutes, ...bass, blank, blank, blank, { label: 'ALL OFF', act: () => post({ type: 'allOff' }) }];
     }
-    if (S.page === 'bow') {
+    if (S.page === 'voix') {
       const droning = S.frame ? ((S.frame[60] | 0) >> S.track) & 1 : 0;
       const t = S.track, sc = SCALES[plain(gi(G.Scale))] || SCALES[0], tonic = plain(gi(G.Tonic));
       const base = 12 * (plain(si(t, SEQ.Octave)) + S.bowOct + 1) + tonic;
       const notes = range(0, 8).map((k) => base + 12 * Math.floor(k / sc.length) + sc[k % sc.length]);
       const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
       const notePad = (n) => ({ label: NAMES[n % 12] + (Math.floor(n / 12) - 1), down: () => { post({ type: 'noteOn', t, n, v: 0.75 }); }, up: () => { post({ type: 'noteOff', t, n }); } });
-      // Friction exciters (Archet / Pincé / Frappé / Souffle; the audio input is for the plugin side-chain)
-      const ex = choiceName(mi(t, MIX.Engine)) === 'Friction' ? pid('t' + (t + 1) + '.friction.exciter') : -1;
-      const exPads = ex < 0 ? [blank, blank, blank, blank] : ['BOW', 'PLUCK', 'STRIKE', 'BREATH'].map((label, k) => ({
-        label, on: Math.round(plain(ex)) === k, act: () => { setPlain(ex, k); touch(ex); updateSteps(); } }));
-      return [{ label: 'DRONE', on: !!droning, act: () => { post({ type: 'drone', t, on: !droning }); setTimeout(updateSteps, 120); } },
+      return [{ label: 'HOLD', on: !!droning, act: () => { post({ type: 'drone', t, on: !droning }); setTimeout(updateSteps, 120); } },
         { label: 'OCT −', act: () => { S.bowOct = Math.max(-3, S.bowOct - 1); updateSteps(); } },
         { label: 'OCT +', act: () => { S.bowOct = Math.min(3, S.bowOct + 1); updateSteps(); } },
-        ...exPads, { label: 'ALL OFF', act: () => { post({ type: 'allOff' }); setTimeout(updateSteps, 120); } },
+        blank, blank, blank, blank, { label: 'ALL OFF', act: () => { post({ type: 'allOff' }); setTimeout(updateSteps, 120); } },
         ...notes.map(notePad)];
     }
     return null;  // pattern view
@@ -599,7 +675,7 @@
   function updateSteps() {
     if (!S.steps) return;
     S.stepDefs = stepDefsFor();
-    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', bow: 'DRONE · OCTAVE · EXCITER · SCALE NOTES' }[S.page] : 'STEPS';
+    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', voix: 'TRY THE SOUND · HOLD = THE CHORD RINGS · OCTAVE · SCALE NOTES' }[S.page] : 'STEPS';
     if (S.stepDefs) {
       S.steps.forEach((s, k) => {
         const d = S.stepDefs[k];
@@ -638,7 +714,12 @@
     const H = body.clientHeight || 196, W = body.clientWidth || 880, wide = W >= 640;
     const B = (S.body = { page: S.page, H, W });
     const column = (x, w) => { const r = abs(body, '', x, 0, w); r.style.display = 'flex'; r.style.flexDirection = 'column'; r.style.gap = '6px'; if (!wide && x >= W) r.hidden = true; return r; };
-    if (S.page === 'voix') {
+    if (S.page === 'voix' && choiceName(mi(S.track, MIX.Engine)) === 'Friction') {
+      B.pad = canvas(body, 0, 0, W, H);
+      B.pad.c.style.touchAction = 'none'; B.pad.c.style.cursor = 'crosshair';
+      B.hint = abs(body, 'lbl', 0, H - 16, W); B.hint.style.textAlign = 'center';
+      attachBowPad(B.pad);
+    } else if (S.page === 'voix') {
       const ww = wide ? Math.round(W * 0.59) : W;
       B.wf = canvas(body, 0, 0, ww, H);
       const r = column(wide ? ww + 28 : W, wide ? W - ww - 28 : 0);
@@ -649,7 +730,7 @@
       const os = Math.min(H, wide ? 200 : Math.min(160, W * 0.42));
       B.orbit = canvas(body, 0, 0, os, os);
       const l = abs(body, 'olist', os + 22, 0, 150); if (!wide) l.hidden = true;
-      l.append(el('div', 'lbl', 'ALGORITHM'));
+      l.append(el('div', 'lbl', 'PATTERN (THIS TRACK)'));
       B.algos = (S.P[si(S.track, SEQ.Algo)].choices || []).map((c, k) => {
         const b = el('button', 'oitem', up(tr(c))); b.addEventListener('click', () => { setPlain(si(S.track, SEQ.Algo), k); touch(si(S.track, SEQ.Algo)); }); l.append(b); return b; });
       const rx = wide ? os + 22 + 150 + 24 : os + 16;
@@ -665,11 +746,6 @@
       B.vLbl = el('div', 'lbl'); r.append(B.vLbl);
       B.verb = canvas(r, 0, 0, W - rw - 20, wide ? 40 : 26); B.verb.c.style.position = 'relative';
       if (!wide) { B.sInfo.hidden = true; B.sLbl.hidden = true; B.vLbl.hidden = true; }
-    } else if (S.page === 'bow') {
-      B.pad = canvas(body, 0, 0, W, H);
-      B.pad.c.style.touchAction = 'none'; B.pad.c.style.cursor = 'crosshair';
-      B.hint = abs(body, 'lbl', 0, H - 16, W); B.hint.style.textAlign = 'center';
-      attachBowPad(B.pad);
     } else if (S.page === 'modulation') {
       const lw = wide ? Math.round(W * 0.61) : W;
       B.lHead = abs(body, '', 0, 0, lw); B.lHead.style.display = 'flex'; B.lHead.style.justifyContent = 'space-between';
@@ -684,13 +760,15 @@
   // parts of the screen that only change with parameters
   function updateBodyStatic() {
     const B = S.body; if (!B) return;
-    if (B.page === 'voix') {
+    if (B.page === 'voix' && B.tBig) {
       const ti = S.touch ? S.touch.i : curBank().items[0];
       if (ti != null && ti >= 0) {
         B.tBig.innerHTML = ''; B.tBig.append(document.createTextNode(pname(ti) + ' '), el('em', null, fmtVal(ti, plain(ti))));
         B.tBarI.style.width = (S.norm[ti] * 100).toFixed(1) + '%';
         const mods = []; S.mods.forEach((m, k) => { if (m.has(ti)) mods.push('LFO ' + (k + 1) + ' ' + (m.get(ti) > 0 ? '+' : '−') + Math.round(Math.abs(m.get(ti)) * 100) + ' %'); });
-        B.tMod.textContent = mods.length ? '■ ' + mods.join(' · ') : (S.P[ti].mod ? 'NOT MODULATED' : 'NOT MODULATABLE');
+        const routes = S.L.macros ? S.L.macros.filter(([m]) => m === ti) : [];
+        B.tMod.textContent = routes.length ? 'MOVES  ' + routes.map(([, tg, d]) => pname(tg) + ' ' + (d > 0 ? '+' : '−') + Math.round(Math.abs(d) * 100)).join(' · ')
+          : mods.length ? '■ ' + mods.join(' · ') : (S.P[ti].mod ? 'NOT MODULATED' : 'NOT MODULATABLE');
       }
       const [f, n] = engineRange(S.track);
       const ci = range(f, n).find((i) => S.P[i].type === 2);
@@ -734,19 +812,18 @@
   const INK = '#d2f3fb', DIM = '#4f8290', GRID = '#17343c', LED = '#ff7a2e';
   function renderBodyForPage() {
     const B = S.body; if (!B) return;
-    if (B.page === 'voix') drawWaterfall(B.wf);
+    if (B.page === 'voix') { if (B.pad) drawBow(B); else drawWaterfall(B.wf); }
     else if (B.page === 'sequence') { drawOrbit(B.orbit); drawRoll(B.roll, B.rollLbl); }
     else if (B.page === 'effets') drawTape(B);
     else if (B.page === 'modulation') drawLfo(B.lfo);
-    else if (B.page === 'bow') drawBow(B);
     else drawMix(B.mix);
   }
   function drawWaterfall({ g, w, h }) {
     g.clearRect(0, 0, w, h);
     const rows = S.wf, N = rows.length;
     const peak = rows.length ? rows[rows.length - 1].reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0;
-    const target = peak > 1e-4 ? clamp(0.9 / peak, 1, 400) : S.wfGain;
-    S.wfGain += (target - S.wfGain) * 0.08;
+    const target = peak > 2e-4 ? clamp(0.9 / peak, 1, 60) : S.wfGain;
+    S.wfGain += (target - S.wfGain) * (target < S.wfGain ? 0.3 : 0.05);
     const A = 15 * S.wfGain, XW = Math.max(120, w - 90);
     const pt = (r, x, v) => [14 + x * XW + r * 5, h - 30 - r * 9.6 - clamp(v * A, -22, 22)];
     g.lineWidth = 0.6; g.strokeStyle = 'rgba(47,104,120,.55)';
@@ -939,7 +1016,10 @@
     g.strokeStyle = GRID; g.lineWidth = 1; g.beginPath(); g.moveTo(0, mid + 0.5); g.lineTo(w, mid + 0.5); g.stroke();
     if (f) {
       let pk = 0; for (let k = 0; k < 256; k++) pk = Math.max(pk, Math.abs(f[FR.scope + k]));
-      const gain = pk > 1e-4 ? 0.9 / pk : 0;
+      // smoothed display gain, capped: a fading note does not turn into magnified noise
+      const target = pk > 2e-4 ? Math.min(0.9 / pk, 60) : 0;
+      S.bowGain = (S.bowGain || 0) + (target - (S.bowGain || 0)) * (target < (S.bowGain || 0) ? 0.35 : 0.06);
+      const gain = S.bowGain;
       g.strokeStyle = INK; g.lineWidth = 1.4; g.beginPath();
       for (let k = 0; k < 256; k += 2) { const x = k / 255 * w, y = mid - clamp(f[FR.scope + k] * gain, -1, 1) * A; k ? g.lineTo(x, y) : g.moveTo(x, y); }
       g.stroke();
@@ -958,11 +1038,11 @@
     // speed and force readouts
     g.fillStyle = INK; g.font = '700 11px "JetBrains Mono"';
     g.fillText('SPEED ' + Math.round(b.speed * 100) + '%   FORCE ' + Math.round((b.active ? b.pressure : defaultForce()) * 100) + '%', w - 250, 14);
-    const isF = choiceName(mi(S.track, MIX.Engine)) === 'Friction';
     const droning = f ? ((f[60] | 0) >> S.track) & 1 : 0;
-    const hint = !isF ? 'SET THIS TRACK’S ENGINE TO FRICTION (VOICE PAGE, ENCODER 1) TO BOW IT'
-      : droning ? 'BOWING THE CURRENT CHORD · RUB LEFT ↔ RIGHT, HIGHER = NEAR THE BRIDGE'
-      : 'PRESS DRONE OR PLAY A NOTE PAD, THEN RUB THE SCREEN LEFT ↔ RIGHT';
+    const exi = pid('t' + (S.track + 1) + '.friction.exciter'), bowed = exi < 0 || Math.round(plain(exi)) === 0;
+    const hint = !bowed ? 'PLAY THE NOTE PADS BELOW · THE STRING SHOWS THE SOUND'
+      : droning ? 'YOUR HAND IS THE BOW · RUB LEFT ↔ RIGHT, HIGHER = NEAR THE BRIDGE'
+      : 'HOLD CHORD OR A NOTE PAD, THEN RUB THE STRING WITH YOUR FINGER';
     setText(B.hint, hint);
   }
 
@@ -1011,7 +1091,10 @@
   // ======================================================================= frames from the engine
   function onFrame(m) {
     const f = m.frame; S.frame = f;
-    if (m.mods && S.watch.length) S.watch.forEach((i, k) => S.modNorm.set(i, m.mods[k]));
+    if (m.mods && S.watch.length) {
+      if (S.modNorm.size > S.watch.length) S.modNorm.clear();
+      S.watch.forEach((i, k) => { const v = m.mods[k]; if (Math.abs(v - S.norm[i]) > 1e-4) S.modNorm.set(i, v); else S.modNorm.delete(i); });
+    }
     if (m.chords != null) { try { S.chords = typeof m.chords === 'string' ? JSON.parse(m.chords) : JSON.parse(dec.decode(m.chords)); } catch (e) { /* ignore */ } }
     for (let k = 0; k < 4; k++) { const hh = S.lfoHist[k]; hh.push(f[4 + k]); if (hh.length > 240) hh.shift(); }
     S.speedHist.push(f[56]); if (S.speedHist.length > 220) S.speedHist.shift();
@@ -1028,8 +1111,14 @@
     renderBodyForPage();
     updateLiveDots();
     if (!(S.flashUntil && performance.now() < S.flashUntil)) updateInfo();
-    S.trows.forEach((r, t) => { const on = f[8 + t * 8 + 2] > 0.12 && plain(si(t, SEQ.Mute)) < 0.5; if (r.led.__on !== on) { r.led.__on = on; r.led.classList.toggle('on', on); } });
-    const db = f[3] > 1e-5 ? 20 * Math.log10(f[3]) : -90, lit = Math.round(clamp((db + 42) / 42, 0, 1) * 10);
+    S.trows.forEach((r, t) => {
+      const a = f[8 + t * 8 + 2], muted = plain(si(t, SEQ.Mute)) > 0.5;
+      const on = !muted && (r.led.__on ? a > 0.05 : a > 0.15);
+      if (r.led.__on !== on) { r.led.__on = on; r.led.classList.toggle('on', on); }
+    });
+    const dbNow = f[3] > 1e-5 ? 20 * Math.log10(f[3]) : -90, dt = Math.min(0.1, (now - (S.vuT || now)) / 1000); S.vuT = now;
+    S.vuDb = Math.max(dbNow, S.vuDb - 24 * dt);   // instant rise, 24 dB/s fall
+    const db = S.vuDb, lit = Math.round(clamp((db + 42) / 42, 0, 1) * 10);
     if (S.vuLit !== lit) { S.vuLit = lit; S.vu.forEach((i, k) => setCls(i, k < lit ? 'on' + (k >= 9 ? ' clip' : k >= 7 ? ' hot' : '') : '')); }
     const pl = f[58] > 0.5; if (S.playLit !== pl) { S.playLit = pl; $('#bPlay').classList.toggle('on', pl); }
   }

@@ -89,7 +89,7 @@ void Engine::buildLayout() {
         b.choice("scale", "Gamme", scales, 1);
         b.choice("bpb", "Mesure", {"2/4", "3/4", "4/4", "5/4", "6/4", "7/4"}, 2);
         b.setSection("Progression");
-        b.choice("style", "Style", {"Glass", "Pärt", "Frahm", "Reznor / Ross", "Libre"}, 2);
+        b.choice("style", "Progression", {"Glass", "Pärt", "Frahm", "Reznor / Ross", "Libre"}, 2);
         b.i("changes", "Évolutions", 1, kMaxChanges, 4);
         b.choice("bars", "Mesures/acc.", {"1/2", "1", "2", "4", "8"}, 2);
         b.i("variation", "Variation", 0, 7, 0);
@@ -813,15 +813,47 @@ void Engine::uiFrame(int scopeTrack, float* out) const {
     if (scopeTrack < 0 || scopeTrack >= kNumTracks || !prepared_) return;
     const Track& tr = tracks_[(size_t)scopeTrack];
     if (tr.scope.empty()) return;
-    // rising-edge trigger searched backwards so the newest complete window is shown
-    const int N = Track::kScope, W = kUiScope;
-    int startOff = N - W;  // offset from the oldest sample
-    for (int off = N - W - 1; off > N - W - 1 - 1024 && off > 0; --off) {
-        const float a = tr.scope[(size_t)((tr.scopePos + off - 1) & (N - 1))];
-        const float b = tr.scope[(size_t)((tr.scopePos + off) & (N - 1))];
-        if (a <= 0.f && b > 0.f) { startOff = off; break; }
+    // Stable trigger: a rich waveform crosses zero several times per period, so the window is aligned on the
+    // FUNDAMENTAL: the signal is low-passed (2 one-pole stages near the last note's frequency; constant phase lag
+    // for a steady pitch) and the newest upward zero crossing that follows a dip below -h (hysteresis) is taken.
+    const int N = Track::kScope, W = kUiScope, kSearch = 1024, kWarm = 256;
+    const int s0 = N - W - kSearch - kWarm;  // first offset of the filtered region
+    const float f0 = 440.f * std::exp2((std::clamp(tr.seq.uiLastNote(), 0.f, 127.f) - 69.f) / 12.f);
+    const float fc = std::clamp(1.5f * f0, 40.f, 2000.f);
+    const float a = std::exp(-6.2831853f * fc / (float)sr_);
+    float lp[kSearch + kWarm];
+    float y1 = 0.f, y2 = 0.f, pk = 0.f;
+    for (int j = 0; j < kSearch + kWarm; ++j) {
+        const float x = tr.scope[(size_t)((tr.scopePos + s0 + j) & (N - 1))];
+        y1 = x + a * (y1 - x);
+        y2 = y1 + a * (y2 - y1);
+        lp[j] = y2;
+        if (j >= kWarm) pk = std::max(pk, std::fabs(y2));
     }
-    for (int i = 0; i < W; ++i) out[64 + i] = tr.scope[(size_t)((tr.scopePos + startOff + i) & (N - 1))];
+    const float h = 0.2f * pk;
+    // Among those crossings, the window that best continues the previous frame wins (chords, bowed noise and
+    // vibrato are not strictly periodic: the newest crossing alone still jumps between shapes).
+    int startOff = N - W;  // offset from the oldest sample (no trigger found: the newest window)
+    const bool havePrev = scopePrevTrack_ == scopeTrack;
+    float bestScore = -2.f;
+    bool armed = false;
+    for (int j = kWarm; j < kSearch + kWarm; ++j) {
+        if (lp[j] < -h) armed = true;
+        if (!(armed && lp[j - 1] <= 0.f && lp[j] > 0.f)) continue;
+        armed = false;
+        const int off = s0 + j;
+        if (!havePrev) { startOff = off; continue; }  // no history: the newest crossing
+        float xy = 0.f, xx = 1e-20f;
+        for (int i = 0; i < W; i += 2) {
+            const float x = tr.scope[(size_t)((tr.scopePos + off + i) & (N - 1))];
+            xy += x * scopePrev_[(size_t)i];
+            xx += x * x;
+        }
+        const float score = xy / std::sqrt(xx) + 1e-4f * (float)j;  // ties: the newest
+        if (score > bestScore) { bestScore = score; startOff = off; }
+    }
+    for (int i = 0; i < W; ++i) out[64 + i] = scopePrev_[(size_t)i] = tr.scope[(size_t)((tr.scopePos + startOff + i) & (N - 1))];
+    scopePrevTrack_ = scopeTrack;
     float* nb = out + kUiNotesAt;
     for (int j = 0; j < std::min(tr.noteCount, kUiNotes); ++j) {
         const Track::NoteRec& r = tr.notes[(tr.noteHead - 1 - j + Track::kNoteRecs) % Track::kNoteRecs];

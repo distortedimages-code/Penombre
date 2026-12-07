@@ -33,7 +33,7 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 
 | type | champs | sens |
 |---|---|---|
-| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : paramètres, offsets des pistes, LFO, scènes |
+| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : paramètres (avec `primary` = emplacement 0..7 dans la première couche du moteur), `macros` (`[macro, cible, profondeur]`), offsets des pistes, LFO, scènes |
 | `state` | `values: [v0, v1, …]`, `mods: [[lfo, i, amt], …]` | **plugin** : état complet, après `hello` et après chaque `setStateInformation` |
 | `params` | `list: [[i, v], …]` | **plugin** : paramètres modifiés par l'hôte (automation, preset) depuis la dernière trame |
 | `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |

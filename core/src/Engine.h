@@ -191,6 +191,9 @@ private:
     std::array<std::array<std::vector<int>, kNumEngineTypes>, kNumTracks> macroRoutesOf_;
     int macroEngine_[kNumTracks];
     bool macroDirty_ = true, macroModulated_ = false;
+    // scope of the previous UI frame (uiFrame aligns the next window on it)
+    mutable std::array<float, kUiScope> scopePrev_{};
+    mutable int scopePrevTrack_ = -1;
     std::vector<int> modulated_;          // params currently modulated
     std::vector<uint8_t> wasModulated_;
     bool modDirty_ = true;
