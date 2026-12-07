@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pénombre</title>
+<meta name="claude:search" content="Site de présentation et de téléchargement de Pénombre, un synthétiseur et séquenceur génératif à six pistes pour macOS (application, Audio Unit, VST3). On y écoute des démos, on découvre les voix physiques, les accordages microtonaux et le séquenceur MIDI, puis on télécharge l'installateur. Page sombre en aluminium brossé, écran noir à encre turquoise et touches orange, comme l'instrument.">
+<meta name="description" content="Synthétiseur et séquenceur génératif à six pistes : voix en modélisation physique, progressions d'accords, accordages microtonaux, séquenceur MIDI. macOS, AU, VST3, et dans le navigateur.">
+<meta property="og:title" content="Pénombre">
+<meta property="og:description" content="Synthétiseur et séquenceur génératif à six pistes, voix physiques, accordages du monde entier.">
+<meta property="og:image" content="img/instrument.jpg">
+<style>
+/* VOICE occasion: a product page for an instrument, calm and precise like its faceplate
+   IDEA the instrument itself: brushed graphite panel, black OLED screen in turquoise ink, orange LED pads
+   PICTURE the instrument, full width under the title, as on the bench
+   COLOUR graphite ground and aluminium, OLED black panels, turquoise ink, one orange accent (download, play)
+   TYPE Space Grotesk 700 (the silkscreen lettering) + system sans; JetBrains Mono only inside screens
+   LAYOUT laptop: title and download across the top, instrument beneath; phone: title, picture, buttons */
+@font-face{font-family:"Space Grotesk";font-weight:700;font-display:swap;src:url(app/assets/fonts/space-grotesk-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:500;font-display:swap;src:url(app/assets/fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2")}
+:root{color-scheme:dark;--bg:#151618;--bg2:#1c1d20;--line:#2c2e32;--ink:#eef0f2;--dim:#a3a9b0;--silk:#cdd0d4;--oled:#06090a;--teal:#d2f3fb;--tdim:#6f97a1;--grid:#17343c;--led:#ff7a2e;--led2:#ffb07a}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;overflow-x:clip}
+a{color:var(--teal)}
+img{max-width:100%;display:block}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.disp{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700}
+nav{position:sticky;top:0;z-index:5;background:rgba(21,22,24,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:0 max(5vw,16px)}
+nav .wrap{display:flex;align-items:center;gap:22px;height:56px;flex-wrap:wrap}
+nav .brand{font-family:"Space Grotesk",sans-serif;font-weight:700;letter-spacing:.5em;font-size:13px;color:var(--silk);text-decoration:none;margin-right:auto}
+nav a.l{color:var(--dim);text-decoration:none;font-size:15px}
+nav a.l:hover{color:var(--ink)}
+.hero{background:#1b1c1f url(app/assets/alu.jpg) center/cover;border-bottom:1px solid #000;padding-bottom:0}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:end;margin-bottom:clamp(24px,3vw,40px)}
+h1{font-size:clamp(40px,6vw,64px);line-height:1.02;letter-spacing:-.02em;margin:0 0 14px;color:#f6f7f8}
+.lede{font-size:clamp(17px,1.6vw,19px);color:#d9dde1;margin:0;max-width:34em;text-wrap:pretty}
+.dl{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-flex;flex-direction:column;justify-content:center;min-height:56px;padding:9px 22px;border-radius:12px;text-decoration:none;font-weight:600;font-size:17px;border:1px solid transparent;flex:1 1 auto}
+.btn small{font-weight:400;font-size:13px;opacity:.85}
+.btn.go{background:linear-gradient(#ff8b45,#f2671b);color:#1a0d05;box-shadow:0 0 0 1px #000,0 6px 20px rgba(255,122,46,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.btn.go:hover{background:linear-gradient(#ff9a5c,#ff7a2e)}
+.btn.alt{background:rgba(0,0,0,.35);color:var(--ink);border-color:#4a4d52}
+.btn.alt:hover{border-color:var(--silk)}
+.btn:focus-visible,.play:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.meta{font-size:14px;color:#c2c7cc;margin:0}
+.shot{border-radius:14px 14px 0 0;box-shadow:0 -1px 0 rgba(255,255,255,.08),0 30px 60px rgba(0,0,0,.55);width:100%;height:auto;aspect-ratio:1360/860}
+h2{font-size:clamp(30px,3.6vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px}
+.sub{color:var(--dim);margin:0 0 28px;max-width:44em}
+.screen{background:var(--oled);border:1px solid #000;border-radius:12px;box-shadow:inset 0 0 0 1px #20262a,0 10px 30px rgba(0,0,0,.4);color:var(--teal)}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:500}
+.tracks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px;padding:12px 18px}
+.trk{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 4px;border-bottom:1px solid var(--grid)}
+.play{width:44px;height:44px;border-radius:10px;border:1px solid #000;background:linear-gradient(#4a4c50,#2c2e31);box-shadow:inset 0 1px 0 rgba(255,255,255,.15),0 2px 4px rgba(0,0,0,.6);cursor:pointer;display:grid;place-items:center;color:#e8eaec}
+.play.on{background:radial-gradient(circle at 50% 45%,#ffd2b0,#ff7a2e 55%,#c24a0e);color:#1a0d05;box-shadow:0 0 16px rgba(255,122,46,.6)}
+.play svg{width:14px;height:14px;fill:currentColor}
+.trk b{display:block;font-size:15px;color:var(--teal);font-weight:600}
+.trk span{display:block;font-size:13.5px;color:var(--tdim);line-height:1.4}
+.trk .t{font-size:13px;color:var(--tdim);white-space:nowrap}
+.bar{grid-column:2/4;height:3px;background:var(--grid);border-radius:2px;overflow:hidden;margin-top:-6px}
+.bar i{display:block;height:100%;width:0;background:var(--led)}
+.layers{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.diag{padding:18px}
+.chords{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px dashed var(--grid);margin-bottom:6px}
+.chords span{flex:1 1 0;min-width:74px;padding:8px 10px;border:1px solid var(--grid);border-radius:6px;font-size:15px}
+.chords span.now{border-color:var(--led);color:#fff}
+.row{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(0,1.3fr);gap:10px;padding:8px 0;font-size:14px;border-bottom:1px solid #0f1f24}
+.row em{font-style:normal;color:var(--tdim)}
+.cap{font-size:13px;color:var(--tdim);margin:10px 0 0}
+.prose p{margin:0 0 14px;color:#d5d9dd}
+.prose strong{color:var(--ink)}
+.voices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:8px}
+.v{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:16px}
+.v h3{margin:0 0 6px;font-size:18px}
+.v p{margin:0;color:var(--dim);font-size:14.5px;line-height:1.45}
+.v.soon{border-style:dashed;background:transparent}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+.three h3{font-size:22px;margin:0 0 8px;letter-spacing:-.01em}
+.three p,.three li{color:#d5d9dd;font-size:15.5px}
+.three ul{padding-left:18px;margin:8px 0 0}
+.alt-bg{background:var(--bg2);border-block:1px solid var(--line)}
+.get{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.get ol{padding-left:22px;margin:0 0 18px}
+.get li{margin-bottom:10px;color:#d5d9dd}
+.note{border-left:3px solid var(--led);padding:10px 14px;background:rgba(255,122,46,.07);border-radius:0 8px 8px 0;font-size:15px;color:#e6e0da;margin:0 0 18px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;width:34%}
+.notes{padding:16px 18px;margin-top:22px}
+.notes h3{margin:0 0 8px;font-size:15px;color:var(--teal)}
+.notes ul{margin:0;padding-left:18px;color:#bfe6ef;font-size:14.5px}
+.notes li{margin-bottom:6px}
+footer{border-top:1px solid var(--line);color:var(--dim);font-size:14.5px}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:32px}
+footer p{margin:0 0 10px}
+.end{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:18px}
+@media(max-width:900px){.top,.layers,.get{grid-template-columns:minmax(0,1fr)}.three{grid-template-columns:minmax(0,1fr)}footer .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){nav a.l.opt{display:none}.tracks{grid-template-columns:minmax(0,1fr);padding:6px 12px}.voices{grid-template-columns:minmax(0,1fr)}.shot{border-radius:10px 10px 0 0}.row{grid-template-columns:30px minmax(0,1fr)}.row em{grid-column:2}th{width:40%}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#top">PÉNOMBRE</a>
+  <a class="l opt" href="#ecouter">Écouter</a>
+  <a class="l opt" href="#instrument">Instrument</a>
+  <a class="l opt" href="#accordages">Accordages et MIDI</a>
+  <a class="l" href="#download">Télécharger</a>
+  <a class="l" href="https://github.com/distortedimages-code/Penombre">GitHub</a>
+</div></nav>
+
+<header class="band hero" id="top"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1 class="disp">Pénombre</h1>
+      <p class="lede">Un synthétiseur et séquenceur génératif à six pistes. Des voix en modélisation physique, des progressions d’accords inspirées de Glass, Pärt et Frahm, et des accordages venus du monde entier.</p>
+    </div>
+    <div class="dl">
+      <div class="btns">
+        <a class="btn go" id="dlBtn" href="https://github.com/distortedimages-code/Penombre/releases/latest/download/Penombre-macOS.dmg">Télécharger pour macOS<small id="dlInfo">Gratuit · version alpha</small></a>
+        <a class="btn alt" href="app/">Jouer dans le navigateur<small>Rien à installer</small></a>
+      </div>
+      <p class="meta">macOS 11 ou plus · Apple Silicon et Intel · application, Audio Unit et VST3</p>
+    </div>
+  </div>
+  <img class="shot" src="img/instrument.jpg" width="1360" height="860" alt="L’instrument Pénombre : six touches de pistes à gauche, un écran noir qui montre les accords en cours et le motif de la piste 2, huit encodeurs, et seize pas lumineux en bas.">
+</div></header>
+
+<section class="band" id="ecouter"><div class="wrap">
+  <h2 class="disp">Écouter</h2>
+  <p class="sub">Six enregistrements sortis tels quels du moteur, sans traitement ni retouche.</p>
+  <div class="screen tracks" id="demos"></div>
+</div></section>
+
+<section class="band alt-bg" id="instrument"><div class="wrap">
+  <div class="layers">
+    <div class="prose">
+      <h2 class="disp">Les accords pour tout le monde, le motif pour chaque piste</h2>
+      <p>La <strong>progression</strong> choisit les accords, leur durée et leurs couleurs, pour les six pistes à la fois. Cinq styles : Glass, Pärt, Frahm, Reznor et Ross, ou libre. La <strong>mutation</strong> transforme peu à peu le cycle.</p>
+      <p>Le <strong>motif</strong> décide comment chaque piste joue ces accords : rythmes euclidiens, processus répétitifs qui grandissent et rétrécissent, ostinatos, ou une basse qui suit une autre piste.</p>
+      <p>Chaque voix montre d’abord <strong>huit commandes principales</strong>, dont des macros qui en bougent plusieurs à la fois. Le bouton Détail ouvre tout le reste. Quatre LFO se branchent sur n’importe quel bouton.</p>
+    </div>
+    <div class="screen diag mono" aria-label="Exemple : une progression commune et un motif par piste">
+      <div class="chords"><span>Am(add9)</span><span class="now">Fmaj7</span><span>C</span><span>Gsus2</span></div>
+      <div class="row"><b>T1</b><span>Piano feutre</span><em>Euclide 5 sur 16</em></div>
+      <div class="row"><b>T2</b><span>Archet</span><em>Euclide 3 sur 8</em></div>
+      <div class="row"><b>T3</b><span>Poly 60</span><em>Processus (Glass)</em></div>
+      <div class="row"><b>T4</b><span>Minotaure</span><em>Basse, suit T3</em></div>
+      <div class="row"><b>T5</b><span>Chœur</span><em>Ostinato (Frahm)</em></div>
+      <div class="row"><b>T6</b><span>Ondes</span><em>Processus (Glass)</em></div>
+      <p class="cap">Exemple de réglage. La progression est commune, chaque piste a son motif.</p>
+    </div>
+  </div>
+  <h3 class="disp" style="font-size:26px;margin:48px 0 6px">Huit voix, modelées plutôt qu’échantillonnées</h3>
+  <p class="sub">Chaque son est calculé en direct : marteaux, cordes, tables d’harmonie, tubes, filtres analogiques.</p>
+  <div class="voices" id="voices"></div>
+</div></section>
+
+<section class="band" id="accordages"><div class="wrap three">
+  <div>
+    <h3 class="disp">34 accordages</h3>
+    <p>Tempéraments anciens (Werckmeister, mésotonique, Vallotti), intonation juste, maqamat arabes, makam turcs, dastgah persans, ragas, gamelan slendro et pelog, divisions en 19, 22, 31 ou 53 notes, Bohlen–Pierce.</p>
+    <p>Les progressions et les motifs suivent l’accordage. Les gammes Scala (.scl, .kbm) s’importent par glisser-déposer, et le plugin parle MTS-ESP.</p>
+  </div>
+  <div>
+    <h3 class="disp">Séquenceur MIDI</h3>
+    <p>Chaque piste joue sa voix, pilote un synthé externe, ou les deux.</p>
+    <ul><li>un canal, une transposition et une tessiture par piste ;</li><li>micro-intervalles en MPE ou en MIDI Tuning Standard ;</li><li>horloge MIDI qui suit le logiciel hôte.</li></ul>
+  </div>
+  <div>
+    <h3 class="disp">Espace et Corps</h3>
+    <p>Une réverbération à convolution sur douze lieux réels mesurés : sauna, escalier, grotte, chapelle, cathédrale d’York, hall de réacteur…</p>
+    <p>Corps place une piste dans la caisse d’un instrument mesuré : quatre guitares anciennes, un ukulélé, un rabâb. Des cordes sympathiques vibrent avec l’accord en cours.</p>
+  </div>
+</div></section>
+
+<section class="band alt-bg" id="download"><div class="wrap get">
+  <div>
+    <h2 class="disp">Télécharger</h2>
+    <p class="sub" id="relLine">Version alpha, gratuite. Le disque contient un installateur unique.</p>
+    <ol>
+      <li>Quittez votre logiciel de musique, puis ouvrez <strong>Penombre-macOS.dmg</strong>.</li>
+      <li>Lancez <strong>Install Penombre.pkg</strong>. Il place l’application dans Applications, l’Audio Unit et le VST3 dans les dossiers de plug-ins. Le bouton Personnaliser permet d’en choisir une partie.</li>
+      <li>Relancez votre logiciel : Pénombre apparaît parmi les instruments.</li>
+    </ol>
+    <p class="note">Les versions alpha ne sont pas encore signées par Apple. Si macOS refuse d’ouvrir l’installateur : clic droit sur le fichier, puis Ouvrir. Sur macOS 15 : Réglages Système › Confidentialité et sécurité › Ouvrir quand même.</p>
+    <p class="prose" style="margin:0"><strong>Mises à jour.</strong> Cliquez sur le nom PÉNOMBRE, en haut à gauche de l’instrument. Quand une version plus récente existe, le menu la propose : il télécharge l’installateur, vérifie son empreinte SHA-256 et l’ouvre. La vérification se fait au plus une fois par jour, et se désactive dans ce même menu.</p>
+    <div class="end">
+      <a class="btn go" id="dlBtn2" href="https://github.com/distortedimages-code/Penombre/releases/latest/download/Penombre-macOS.dmg">Télécharger pour macOS<small id="dlInfo2">Gratuit · version alpha</small></a>
+      <a class="btn alt" href="app/">Jouer dans le navigateur<small>Chrome, Edge, Firefox, Safari</small></a>
+    </div>
+  </div>
+  <div>
+    <table>
+      <tr><th>Système</th><td>macOS 11 Big Sur ou plus récent</td></tr>
+      <tr><th>Processeur</th><td>Apple Silicon ou Intel (binaire universel)</td></tr>
+      <tr><th>Formats</th><td>Application autonome, Audio Unit, VST3</td></tr>
+      <tr><th>Hôtes</th><td>Tout logiciel qui charge un Audio Unit ou un VST3 : Logic, GarageBand, Live, Bitwig, Reaper…</td></tr>
+      <tr><th>Linux et Windows</th><td>À compiler depuis les sources (VST3, LV2, application)</td></tr>
+      <tr><th>Désinstaller</th><td>Supprimer Penombre.app, Penombre.component et Penombre.vst3</td></tr>
+    </table>
+    <div class="screen notes" id="notes" hidden><h3 class="mono" id="notesTitle">Nouveautés</h3><ul id="notesList"></ul></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <div>
+    <p><strong style="color:var(--ink)">Pénombre</strong> est un projet ouvert : le code est sur <a href="https://github.com/distortedimages-code/Penombre">GitHub</a>, où l’on peut aussi <a href="https://github.com/distortedimages-code/Penombre/issues">signaler un problème</a>.</p>
+    <p>Réponses impulsionnelles : OpenAIR (Université d’York), base AIR (RWTH Aachen), Université de musique de Detmold, Université Aalto, HAW Hambourg et d’autres, sous licences CC BY 4.0 et MIT. <a href="app/ir/LICENCES.md">Détail et attributions</a>.</p>
+  </div>
+  <div>
+    <p>Réverbération Clouds d’après Émilie Gillet (MIT). Client MTS-ESP d’ODDSound (0BSD). Construit avec JUCE.</p>
+    <p>Version <span id="ver">0.2.0</span> · alpha</p>
+  </div>
+</div></footer>
+
+<script>
+{
+  const REPO = 'distortedimages-code/Penombre';
+  const DEMOS = [
+    ['scene-salon.mp3', 'La scène par défaut', 'Six pistes, réverbération Espace dans le salon de musique de Detmold'],
+    ['feutre-houle.mp3', 'Feutre et houle', 'Piano feutre, cordes sympathiques et souffle de la pièce'],
+    ['friction-violoncelle.mp3', 'Violoncelle, crescendo', 'Friction : une corde frottée, l’archet appuie de plus en plus'],
+    ['maqam-rast.mp3', 'Maqam Rast', 'Le même morceau, accordé en quarts de ton'],
+    ['slendro.mp3', 'Slendro', 'Accordage d’un gamelan javanais, cinq notes par octave'],
+    ['piano-torres.mp3', 'Piano dans une guitare', 'Corps : le piano feutre passé dans la caisse d’une guitare Torres de 1859'],
+  ];
+  const VOICES = [
+    ['Piano feutre', 'Marteaux feutrés, cordes couplées, table d’harmonie et bruits de mécanique.'],
+    ['Archet', 'Cordes frottées : position, pression, colophane, sourdine.'],
+    ['Friction', 'Une corde physique frottée, pincée, frappée ou soufflée, avec ses cordes sympathiques.'],
+    ['Matière', 'Lames, tubes, membranes, plaques et verre, frappés, soufflés ou frottés.'],
+    ['Poly 60', 'Synthé polyphonique analogique : filtre, chorus, usure des composants.'],
+    ['Minotaure', 'Pédalier de basse analogique, glissé et saturation.'],
+    ['Ondes', 'Ondes Martenot : ruban, touche d’intensité, diffuseurs.'],
+    ['Chœur', 'Voix à formants, voyelles et souffle.'],
+  ];
+  const $ = (s) => document.querySelector(s);
+  const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+  const PLAY = '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1l10 6-10 6z"/></svg>';
+  const PAUSE = '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1h3.5v12H1zM7.5 1H11v12H7.5z"/></svg>';
+  const fmt = (s) => (isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
+
+  // ---- demos: one plays at a time
+  const players = [];
+  for (const [file, title, desc] of DEMOS) {
+    const row = el('div', 'trk'), btn = el('button', 'play'), txt = el('div'), t = el('span', 't'), bar = el('div', 'bar'), fill = el('i');
+    btn.innerHTML = PLAY; btn.setAttribute('aria-label', 'Écouter : ' + title);
+    txt.append(el('b', null, title), el('span', null, desc));
+    bar.append(fill); row.append(btn, txt, t, bar);
+    const a = new Audio(); a.preload = 'metadata'; a.src = 'audio/' + file;
+    a.addEventListener('loadedmetadata', () => { t.textContent = fmt(a.duration); });
+    a.addEventListener('timeupdate', () => { fill.style.width = (a.duration ? (a.currentTime / a.duration) * 100 : 0) + '%'; });
+    a.addEventListener('ended', () => { btn.classList.remove('on'); btn.innerHTML = PLAY; fill.style.width = '0'; });
+    btn.addEventListener('click', () => {
+      if (!a.paused) { a.pause(); btn.classList.remove('on'); btn.innerHTML = PLAY; return; }
+      players.forEach((p) => { if (p.a !== a && !p.a.paused) { p.a.pause(); p.btn.classList.remove('on'); p.btn.innerHTML = PLAY; } });
+      a.play().then(() => { btn.classList.add('on'); btn.innerHTML = PAUSE; }).catch(() => { t.textContent = 'indisponible'; });
+    });
+    players.push({ a, btn });
+    $('#demos').append(row);
+  }
+
+  // ---- voices
+  for (const [name, desc] of VOICES) { const v = el('div', 'v'); v.append(el('h3', 'disp', name), el('p', null, desc)); $('#voices').append(v); }
+  const soon = el('div', 'v soon');
+  soon.append(el('h3', 'disp', 'Bientôt : Lames'), el('p', null, 'Piano jouet, glockenspiel, célesta, boîte à musique, kalimba, handpan, gamelan, et leurs mélanges.'));
+  $('#voices').append(soon);
+
+  // ---- version and latest release (GitHub API; the page still works without it)
+  const setInfo = (txt) => { $('#dlInfo').textContent = txt; $('#dlInfo2').textContent = txt; };
+  fetch('version.json').then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.version) $('#ver').textContent = j.version; }).catch(() => {});
+  fetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+    .then((rel) => {
+      const v = String(rel.tag_name || '').replace(/^v/, '');
+      const dmg = (rel.assets || []).find((x) => x.name === 'Penombre-macOS.dmg');
+      const date = rel.published_at ? new Date(rel.published_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+      if (v) $('#ver').textContent = v;
+      setInfo('Version ' + v + (dmg ? ' · ' + Math.round(dmg.size / 1048576) + ' Mo' : '') + ' · gratuit');
+      $('#relLine').textContent = 'Version ' + v + (date ? ', publiée le ' + date : '') + '. Alpha gratuite ; le disque contient un installateur unique.';
+      const lines = String(rel.body || '').split('\n').map((l) => l.trim()).filter((l) => /^[-*] /.test(l)).slice(0, 7);
+      if (lines.length) {
+        $('#notesTitle').textContent = 'Nouveautés de la version ' + v;
+        for (const l of lines) $('#notesList').append(el('li', null, l.replace(/^[-*] /, '').replace(/\*\*/g, '')));
+        $('#notes').hidden = false;
+      }
+    })
+    .catch((status) => {
+      if (status === 404) {  // no release yet: the button leads to the releases page
+        for (const b of [$('#dlBtn'), $('#dlBtn2')]) b.href = 'https://github.com/' + REPO + '/releases';
+        setInfo('Première version en préparation');
+      }
+    });
+}
+</script>
+</body>
+</html>

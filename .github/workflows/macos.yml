@@ -1,0 +1,101 @@
+# macOS build: universal (Apple Silicon + Intel) app, Audio Unit and VST3, packaged as Penombre-macOS.dmg
+# (tools/macos/package.sh). Every push to main builds it as a workflow artifact; a tag vX.Y.Z (matching
+# core/src/Version.h) also publishes it as a GitHub release, which the site and the in-app updater use.
+#
+# Optional repository secrets for a signed and notarized build (otherwise ad-hoc signatures):
+#   MACOS_CERT_P12 (base64 of a .p12 holding the Developer ID Application and Installer certificates),
+#   MACOS_CERT_PASSWORD, MACOS_SIGN_APP, MACOS_SIGN_INSTALLER, NOTARY_APPLE_ID, NOTARY_TEAM_ID, NOTARY_PASSWORD
+name: macOS
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['site/**', 'renders/**', 'docs/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 120
+    env:
+      HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        run: |
+          V=$(sed -n 's/.*PENOMBRE_VERSION_STRING "\([0-9.]*\)".*/\1/p' core/src/Version.h)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Pénombre $V"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$V" ]]; then
+            echo "::error::the tag ${GITHUB_REF#refs/tags/} does not match core/src/Version.h ($V)"; exit 1
+          fi
+
+      - name: Tools
+        run: brew install ninja
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPENOMBRE_BUILD_TOOLS=OFF
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build
+        run: cmake --build build --target Penombre_Standalone Penombre_AU Penombre_VST3 --parallel
+
+      - name: Signing certificates
+        if: env.HAS_CERT == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"; PW="$(uuidgen)"
+          security create-keychain -p "$PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$PW" "$KC"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$PW" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Package
+        env:
+          MACOS_SIGN_APP: ${{ secrets.MACOS_SIGN_APP }}
+          MACOS_SIGN_INSTALLER: ${{ secrets.MACOS_SIGN_INSTALLER }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: tools/macos/package.sh build/plugin/Penombre_artefacts/Release "${{ steps.v.outputs.version }}" out
+
+      - name: Check the bundles
+        run: |
+          for b in Standalone/Penombre.app/Contents/MacOS/Penombre AU/Penombre.component/Contents/MacOS/Penombre VST3/Penombre.vst3/Contents/MacOS/Penombre; do
+            lipo -info "build/plugin/Penombre_artefacts/Release/$b"
+          done
+          plutil -p build/plugin/Penombre_artefacts/Release/Standalone/Penombre.app/Contents/Info.plist | grep -E 'CFBundleShortVersionString|LSMinimumSystemVersion'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Penombre-macOS-${{ steps.v.outputs.version }}
+          path: out/*
+          retention-days: 14
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          awk -v v="$V" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Pénombre $V" > notes.md
+          gh release create "$GITHUB_REF_NAME" out/Penombre-macOS.dmg out/Penombre-macOS.dmg.sha256 \
+            --title "Pénombre $V" --notes-file notes.md --latest

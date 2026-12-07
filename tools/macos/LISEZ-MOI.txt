@@ -1,0 +1,36 @@
+PÉNOMBRE — synthétiseur et séquenceur génératif à six pistes
+=============================================================
+
+INSTALLATION
+1. Quittez votre logiciel de musique (Logic, Ableton Live, Bitwig…).
+2. Double-cliquez sur « Install Penombre.pkg » et suivez l’installateur.
+   Il installe :
+   - l’application Pénombre dans /Applications ;
+   - l’Audio Unit dans /Library/Audio/Plug-Ins/Components (Logic, GarageBand, MainStage) ;
+   - le VST3 dans /Library/Audio/Plug-Ins/VST3 (Live, Bitwig, Cubase, Reaper…).
+   Le bouton « Personnaliser » permet de n’installer qu’une partie.
+3. Relancez votre logiciel de musique : Pénombre apparaît parmi les instruments.
+
+SI MACOS REFUSE D’OUVRIR L’INSTALLATEUR
+Les versions alpha ne sont pas encore signées par Apple. Faites un clic droit (ou Ctrl-clic) sur
+« Install Penombre.pkg », choisissez « Ouvrir », puis confirmez. Sur macOS 15 et plus : Réglages
+Système › Confidentialité et sécurité › « Ouvrir quand même ».
+
+MISES À JOUR
+Cliquez sur le nom PÉNOMBRE en haut à gauche de l’instrument : le menu indique la version installée
+et propose la mise à jour quand une nouvelle version existe (vérification au plus une fois par jour,
+désactivable dans ce menu). La mise à jour télécharge l’installateur, vérifie son empreinte SHA-256
+et l’ouvre.
+
+DÉSINSTALLATION
+Supprimez /Applications/Penombre.app, /Library/Audio/Plug-Ins/Components/Penombre.component et
+/Library/Audio/Plug-Ins/VST3/Penombre.vst3. Réglages : ~/Library/Application Support/Penombre.
+
+Site : https://distortedimages-code.github.io/Penombre/
+Code source et notes de version : https://github.com/distortedimages-code/Penombre
+
+-------------------------------------------------------------------------------------------------
+
+INSTALL: quit your DAW, open "Install Penombre.pkg", then restart your DAW. If macOS refuses to open
+the installer (alpha builds are not notarized yet): right-click it › Open, or System Settings ›
+Privacy & Security › Open Anyway. Updates: click PÉNOMBRE at the top left of the instrument.

@@ -33,18 +33,21 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `tuningClear` | — | oublie la gamme importée |
 | `midiOut` | `on` | **worklet** : une sortie Web MIDI est choisie ; le worklet transmet alors la sortie MIDI du moteur (`midi`) et renvoie la configuration MPE / les accords MTS |
 | `midiResync` | — | la sortie MIDI a changé : configuration MPE renvoyée, touches MTS oubliées, position de l'horloge renvoyée |
+| `update` | `action` (`check`, `install`, `skip`, `auto` + `on`) | **plugin et application** : menu À propos / mises à jour (clic sur PÉNOMBRE) ; voir `plugin/src/Updater.h` |
+| `openUrl` | `url` | **plugin et application** : ouvre une page du projet (site, dépôt GitHub) dans le navigateur du système |
 | `impulse` | `slot`, `L`, `R` (`Float32Array`), `sr` | **navigateur** : réponse impulsionnelle décodée (`decodeAudioData`) du fichier `layout.impulses[slot]`, transférée au worklet ; le plugin charge les siennes lui-même |
 
 ## Moteur → interface
 
 | type | champs | sens |
 |---|---|---|
-| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : paramètres (avec `primary` = emplacement 0..7 dans la première couche du moteur), `macros` (`[macro, cible, profondeur]`), offsets des pistes, LFO, scènes, `impulses` (`[{file, name, kind}]`, kind 0 = lieu d'Espace, 1 = corps ; l'indice est le `slot`) |
+| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : `version` (core/src/Version.h), paramètres (avec `primary` = emplacement 0..7 dans la première couche du moteur), `macros` (`[macro, cible, profondeur]`), offsets des pistes, LFO, scènes, `impulses` (`[{file, name, kind}]`, kind 0 = lieu d'Espace, 1 = corps ; l'indice est le `slot`) |
 | `state` | `values: [v0, v1, …]`, `mods: [[lfo, i, amt], …]` | **plugin** : état complet, après `hello` et après chaque `setStateInformation` |
 | `params` | `list: [[i, v], …]` | **plugin** : paramètres modifiés par l'hôte (automation, preset) depuis la dernière trame |
 | `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |
 | `bass` | `json` (chaîne) **ou** `bytes` | `[[i, plain], …]` : valeurs **brutes** à appliquer |
 | `tuning` | `json` (chaîne) **ou** `bytes` | `pnb::tuningJson` : après `hello`, à chaque changement d'accordage, de tonique, de gamme, de dosage, de diapason, d'import ou d'état MTS-ESP. Champs : `index`, `name`, `desc`, `family`, `degree` (accordage à degrés), `steps` (touches par période), `period` (cents), `tonic`, `tonicHz`, `cents[steps]`, `mode[]` (décalages de touches depuis la tonique), `modeName`, `fixedMode`, `minor`, `registers[9]` (touche de la tonique pour Octave 0..8 : touche = `registers[o] + mode[i] + steps·k`), `pitches[]` (hauteurs accordées de la gamme au registre 4, puis la tonique une période plus haut), `imported` (`null` ou `{name, steps, period, kbm, suggest?: {tonic, diapason}}`), `error`, `mts` (0 aucun, 1 suit un maître, 2 maître) |
+| `update` | `info` (objet) | état du service de mise à jour : `state` (`idle`, `checking`, `uptodate`, `available`, `downloading`, `opening`, `opened`, `error`), `current`, `latest`, `notes`, `page`, `site`, `size`, `progress`, `error`, `manual`, `auto`, `lastCheck`, `canInstall` ; après `hello` et à chaque changement |
 | `midi` | `sr`, `chunks: [{ f, b }]` | **worklet** (si `midiOut` actif) : sortie MIDI de chaque bloc ; `f` = trame audio du début du bloc, `b` = `Uint8Array` de `[décalage u16 LE][longueur u16 LE][octets]…` (docs/MIDI.md § 6) |
 
 ## Trame `frame` (`Engine::uiFrame`, `kUiFrameSize` = 512 flottants)

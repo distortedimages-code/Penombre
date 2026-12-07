@@ -7,6 +7,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "PluginProcessor.h"
+#include "Updater.h"
 
 #if JUCE_WEB_BROWSER
 
@@ -16,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-class WebEditor : public juce::AudioProcessorEditor, private juce::Timer {
+class WebEditor : public juce::AudioProcessorEditor, private juce::Timer, private juce::ChangeListener {
 public:
     explicit WebEditor(PenombreProcessor&);
     ~WebEditor() override;
@@ -38,6 +39,8 @@ private:
     static std::optional<juce::WebBrowserComponent::Resource> getResource(const juce::String& url);
 
     void timerCallback() override;
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { if (ready_) sendUpdate(); }
+    void sendUpdate();
     void onMessage(const juce::var& msg);
     void send(const juce::var& msg);
     void setParam(const juce::var& index, const juce::var& value);
@@ -62,6 +65,7 @@ private:
     std::string chords_;                    // last chord list sent
     uint32_t tuningSerial_ = 0;             // tuning the page knows (PenombreProcessor::tuningSerial)
     std::unique_ptr<juce::FileChooser> chooser_;
+    juce::SharedResourcePointer<pnb::UpdateService> updates_;  // one per process, shared by every instance
     bool ready_ = false;                    // the page said hello
     Browser browser_;                       // last: its options capture `this`
 

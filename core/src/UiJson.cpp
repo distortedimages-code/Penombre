@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "Scenes.h"
+#include "Version.h"
 
 namespace pnb {
 
@@ -23,7 +24,8 @@ std::string layoutJson(const Engine& eng) {
     const auto& L = eng.layout();
     std::string g_str;
     g_str.reserve(400000);
-    g_str += "{\"params\":[";
+    g_str += "{\"version\":"; jsonEscape(g_str, kVersion);
+    g_str += ",\"params\":[";
     char buf[128];
     for (int i = 0; i < L.size(); ++i) {
         const auto& d = L.def(i);

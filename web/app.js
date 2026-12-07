@@ -414,6 +414,11 @@
     tempo.addEventListener('wheel', (e) => { e.preventDefault(); setPlain(gi(G.Tempo), clamp(plain(gi(G.Tempo)) - Math.sign(e.deltaY), 40, 220)); touch(gi(G.Tempo)); }, { passive: false });
     $('#oKey').addEventListener('click', () => goPage('sequence', 0));
     $('#oQual').addEventListener('click', () => { const i = gi(G.Quality); setPlain(i, (plain(i) + 1) % (S.P[i].max + 1)); touch(i); });
+    const brand = $('.panel > .brand');
+    brand.setAttribute('role', 'button'); brand.tabIndex = 0; brand.title = 'About Pénombre · updates';
+    brand.addEventListener('click', (e) => { e.stopPropagation(); aboutMenu(); });
+    brand.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); aboutMenu(); } });
+    $('#oUpd').addEventListener('click', (e) => { e.stopPropagation(); aboutMenu(); });
     const menu = $('#sceneMenu');
     $('#oPath').addEventListener('click', (e) => {
       const cb = curBank();
@@ -426,7 +431,7 @@
       if (S.page !== 'voix') return;
       e.stopPropagation();
       if (!menu.hidden) { menu.hidden = true; return; }
-      menu.innerHTML = '';
+      menu.innerHTML = ''; menu.dataset.kind = '';
       const ei = mi(S.track, MIX.Engine);
       S.P[ei].choices.forEach((c, k) => {
         const b = el('button', k === plain(ei) ? 'on' : null); b.append(document.createTextNode(up(engName(c))), el('small', null, ENGINE_DESC[c] || ''));
@@ -438,7 +443,7 @@
     $('#oScene').addEventListener('click', (e) => {
       e.stopPropagation();
       if (!menu.hidden) { menu.hidden = true; return; }
-      menu.innerHTML = '';
+      menu.innerHTML = ''; menu.dataset.kind = '';
       S.L.scenes.forEach((sc, k) => {
         const b = el('button'); b.append(document.createTextNode(up(tr(sc.name))), el('small', null, tr(sc.desc)));
         b.addEventListener('click', () => { menu.hidden = true; applyScene(k); });
@@ -1357,10 +1362,10 @@
   }
   function shortName(n) { n = String(n).replace(/\.(scl|ascl)$/i, ''); return n.length > 18 ? n.slice(0, 17) + '…' : n; }
   function showMenu(entries) {
-    const menu = $('#sceneMenu'); menu.innerHTML = '';
+    const menu = $('#sceneMenu'); menu.innerHTML = ''; menu.dataset.kind = '';
     entries.forEach((m) => {
       const b = el('button', m.on ? 'on' : null); b.append(document.createTextNode(m.label), el('small', null, m.desc || ''));
-      b.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = true; if (m.act) m.act(); updateBanks(); });
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (!m.keep) menu.hidden = true; if (m.act) m.act(); updateBanks(); });
       menu.append(b);
     });
     menu.hidden = false;
@@ -1439,6 +1444,67 @@
     },
   };
 
+  // ======================================================================= ABOUT & UPDATES
+  // Plugin and app: the engine side checks GitHub for a newer release (plugin/src/Updater.cpp) and sends
+  // `update` {info}; the menu sends `update` {action: check | install | skip | auto}. Browser: always current.
+  const SITE = 'https://distortedimages-code.github.io/Penombre/';
+  const RELEASES = 'https://github.com/distortedimages-code/Penombre/releases';
+  function onUpdate(u) {
+    if (!u) return;
+    const prev = S.update; S.update = u;
+    if (prev && prev.state === 'checking' && u.manual) {
+      if (u.state === 'uptodate') flash('PÉNOMBRE ' + u.current + ' IS UP TO DATE');
+      else if (u.state === 'available') flash('VERSION ' + u.latest + ' IS AVAILABLE · CLICK UPDATE');
+    }
+    if (u.state === 'error' && prev && prev.state !== 'error' && (u.manual || prev.state === 'downloading' || prev.state === 'opening')) flash('UPDATE: ' + up(u.error || 'failed'));
+    if (u.state === 'opened' && prev && prev.state !== 'opened') flash(u.canInstall ? 'INSTALLER OPENED · RESTART YOUR DAW OR THE APP AFTERWARDS' : 'RELEASE PAGE OPENED IN YOUR BROWSER');
+    updateUpdateChip();
+    if (!$('#sceneMenu').hidden && $('#sceneMenu').dataset.kind === 'about') aboutMenu(true);
+  }
+  function updateUpdateChip() {
+    const c = $('#oUpd'), u = S.update; if (!c) return;
+    const st = u ? u.state : '';
+    const txt = st === 'available' ? 'UPDATE ' + u.latest : st === 'downloading' ? 'DOWNLOADING ' + Math.round((u.progress || 0) * 100) + ' %'
+      : st === 'opening' ? 'OPENING INSTALLER…' : '';
+    c.hidden = !txt; setText(c, txt);
+  }
+  function openUrl(url) {
+    if (isPlugin) { post({ type: 'openUrl', url }); return; }
+    const a = el('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+  }
+  function aboutMenu(refresh) {
+    const menu = $('#sceneMenu');
+    if (!refresh && !menu.hidden && menu.dataset.kind === 'about') { menu.hidden = true; return; }
+    const v = (S.L && S.L.version) || '';
+    const list = [];
+    if (isPlugin) {
+      const u = S.update || { state: 'idle', current: v };
+      const when = u.lastCheck ? new Date(u.lastCheck).toLocaleDateString() : 'never';
+      list.push({ label: 'PÉNOMBRE ' + (u.current || v), desc: 'Installed version · last checked: ' + when });
+      if (u.state === 'available' || (u.state === 'error' && u.latest && u.latest !== u.current && u.canInstall)) {
+        const mb = u.size ? ' · ' + (u.size / 1048576).toFixed(0) + ' MB' : '';
+        list.push({ label: (u.canInstall ? 'INSTALL ' : 'GET ') + u.latest, desc: (u.canInstall ? 'Downloads the installer, checks it and opens it' : 'Opens the download page') + mb,
+          act: () => post({ type: 'update', action: 'install' }) });
+        if (u.notes) list.push({ label: 'WHAT’S NEW IN ' + u.latest, desc: u.notes.replace(/[#*_`>]/g, '').split(/\n+/).filter(Boolean).slice(0, 3).join(' · ').slice(0, 220), act: () => openUrl(u.page || RELEASES) });
+        list.push({ label: 'SKIP ' + u.latest, desc: 'Do not announce this version again', act: () => post({ type: 'update', action: 'skip' }) });
+      } else if (u.state === 'downloading') {
+        list.push({ label: 'DOWNLOADING ' + u.latest + ' · ' + Math.round((u.progress || 0) * 100) + ' %', desc: 'To your Downloads folder' });
+      } else {
+        list.push({ label: u.state === 'checking' ? 'CHECKING…' : 'CHECK FOR UPDATES', desc: u.state === 'error' ? up(u.error || '') : u.state === 'uptodate' ? 'Up to date' : 'Asks GitHub for the latest release',
+          act: () => post({ type: 'update', action: 'check' }), keep: true });
+      }
+      list.push({ label: 'CHECK AUTOMATICALLY: ' + (u.auto === false ? 'OFF' : 'ON'), desc: 'Once a day at most. Nothing is sent but the request.', on: u.auto !== false,
+        act: () => post({ type: 'update', action: 'auto', on: u.auto === false }), keep: true });
+    } else {
+      list.push({ label: 'PÉNOMBRE ' + v + ' · BROWSER', desc: 'The web version is always the latest' });
+      list.push({ label: 'GET THE MAC APP & PLUG-INS', desc: 'Standalone app, Audio Unit and VST3 · free download', act: () => openUrl(SITE + '#download') });
+    }
+    list.push({ label: 'WEBSITE', desc: SITE.replace('https://', ''), act: () => openUrl(SITE) });
+    list.push({ label: 'SOURCE & RELEASE NOTES', desc: 'github.com/distortedimages-code/Penombre', act: () => openUrl(RELEASES) });
+    showMenu(list);
+    menu.dataset.kind = 'about';
+  }
+
   // ======================================================================= boot
   function fit() {
     const vw = window.innerWidth, vh = window.innerHeight, root = document.documentElement, panel = $('#panel');
@@ -1470,6 +1536,7 @@
     if (m.type === 'ui') return onFrame(m);
     if (m.type === 'midi') return onMidi(m);
     if (m.type === 'tuning') return onTuning(m);
+    if (m.type === 'update') return onUpdate(m.info);
     if (m.type === 'state') {
       m.values.forEach((v, i) => { S.norm[i] = v; });
       S.mods.forEach((mm) => mm.clear());

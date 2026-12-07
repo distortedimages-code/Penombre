@@ -1,0 +1,62 @@
+# The website (site/) on GitHub Pages, with the browser version of the instrument in /app/ (web/build.sh)
+# and a few demo recordings. The download button and the version shown come from the latest GitHub release.
+# Settings › Pages › Source must be "GitHub Actions".
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'web/**', 'core/**', 'assets/**', 'renders/**', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          "$HOME/emsdk/emsdk" install 7.0.3
+          "$HOME/emsdk/emsdk" activate 7.0.3
+
+      - name: Browser version
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          web/build.sh
+
+      - name: Assemble
+        run: |
+          mkdir -p _site/app _site/audio
+          cp -r site/. _site/
+          cp -r web/dist/. _site/app/
+          while read -r src dst; do cp "renders/$src" "_site/audio/$dst"; done < site/audio.txt
+          V=$(sed -n 's/.*PENOMBRE_VERSION_STRING "\([0-9.]*\)".*/\1/p' core/src/Version.h)
+          printf '{"version":"%s"}\n' "$V" > _site/version.json
+          touch _site/.nojekyll
+          du -sh _site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

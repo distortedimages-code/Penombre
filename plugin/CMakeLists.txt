@@ -12,7 +12,7 @@ endif()
 
 juce_add_plugin(Penombre
     COMPANY_NAME "Penombre"
-    COMPANY_WEBSITE "https://penombre.local"
+    COMPANY_WEBSITE "https://distortedimages-code.github.io/Penombre/"
     BUNDLE_ID com.penombre.synth
     PLUGIN_MANUFACTURER_CODE Pnmb
     PLUGIN_CODE Pnb1
@@ -27,11 +27,13 @@ juce_add_plugin(Penombre
     LV2URI "https://penombre.local/plugins/penombre"
     VST3_CATEGORIES Instrument Synth Generator
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    MICROPHONE_PERMISSION_ENABLED FALSE
+    MICROPHONE_PERMISSION_ENABLED TRUE      # the standalone app may open an audio input (Friction, side-chain)
+    MICROPHONE_PERMISSION_TEXT "Pénombre can use an audio input to excite its strings (Friction engine)."
     NEEDS_WEB_BROWSER ${PENOMBRE_WEB_UI}   # Linux: WebKitGTK (loaded at run time) + helper subprocess for plugins
     NEEDS_WEBVIEW2 ${PENOMBRE_WEB_UI})     # Windows: WebView2 loader linked statically (NuGet package)
 
 target_sources(Penombre PRIVATE
+    src/Updater.cpp
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/Widgets.cpp
@@ -101,6 +103,7 @@ target_link_libraries(Penombre
         penombre_core
         juce::juce_audio_utils
         juce::juce_audio_plugin_client
+        juce::juce_cryptography
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags)

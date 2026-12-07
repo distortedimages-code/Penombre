@@ -46,6 +46,10 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
   box-shadow: 0 1px 1px rgba(0,0,0,.8), 0 0 0 2px rgba(0,0,0,.35), inset 0 -1px 1px rgba(0,0,0,.5); }
 .screw::after { content: ""; position: absolute; left: 2px; top: 5.75px; width: 9px; height: 1.5px; background: #1a1b1d; transform: rotate(35deg); box-shadow: 0 1px 0 rgba(255,255,255,.15); }
 .brand { height: 16px; font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 8px; color: var(--silk); padding-left: 4px; flex-shrink: 0; text-shadow: 0 1px 0 rgba(0,0,0,.7); }
+.panel > .brand { cursor: pointer; }
+.panel > .brand:hover, .panel > .brand:focus-visible { color: #f4f5f6; outline: none; }
+.ochip.upd { color: var(--led); }
+.ochip.upd[hidden] { display: none; }
 .brand.big { height: auto; font-size: 34px; letter-spacing: 12px; color: #f4f5f6; }
 
 /* silkscreen bracket labels: ┌─ LABEL ─┐ */

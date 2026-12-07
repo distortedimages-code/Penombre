@@ -80,10 +80,12 @@ WebEditor::WebEditor(PenombreProcessor& p)
     setResizeLimits(kDesignW * 3 / 4, kDesignH * 3 / 4, kDesignW * 2, kDesignH * 2);
     getConstrainer()->setFixedAspectRatio((double)kDesignW / (double)kDesignH);
     setSize(kDesignW, kDesignH);
+    updates_->addChangeListener(this);
     startTimerHz(30);
 }
 
 WebEditor::~WebEditor() {
+    updates_->removeChangeListener(this);
     stopTimer();
     for (int i = 0; i < numParams_; ++i) setGesture(i, false);
     releaseHeldNotes();
@@ -239,6 +241,17 @@ void WebEditor::onMessage(const juce::var& m) {
         sendTuning();
     } else if (type == "midiResync") {
         proc_.requestMidiResync();
+    } else if (type == "update") {  // About / update menu of the page
+        const juce::String action = m["action"].toString();
+        if (action == "check") updates_->check();
+        else if (action == "install") updates_->install();
+        else if (action == "skip") updates_->skip();
+        else if (action == "auto") updates_->setAuto((bool)m["on"]);
+        sendUpdate();
+    } else if (type == "openUrl") {  // links of the About menu: only https pages of the project
+        const juce::String url = m["url"].toString();
+        if (url.startsWith("https://github.com/" + juce::String(pnb::UpdateService::kRepo)) || url.startsWith(pnb::UpdateService::kSite))
+            juce::URL(url).launchInDefaultBrowser();
     } else if (type == "hello") {
         // first load or reload of the page: nothing from a previous page survives
         releaseHeldNotes();
@@ -248,7 +261,15 @@ void WebEditor::onMessage(const juce::var& m) {
         sendLayout();
         sendState();
         sendTuning();
+        sendUpdate();
+        updates_->checkIfDue();
     }
+}
+
+void WebEditor::sendUpdate() {
+    auto msg = message("update");
+    msg.getDynamicObject()->setProperty("info", updates_->toVar());
+    send(msg);
 }
 
 void WebEditor::openTuningFiles() {

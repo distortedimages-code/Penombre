@@ -106,6 +106,27 @@ Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI 
 
 ---
 
+## Distribution macOS et mises à jour
+
+- **Site** : `site/` (page de présentation et de téléchargement), publié sur GitHub Pages par
+  `.github/workflows/site.yml` avec la version navigateur dans `app/` et quelques démos (`site/audio.txt`).
+  Réglage du dépôt nécessaire une fois : *Settings › Pages › Source : GitHub Actions*.
+- **DMG** : `.github/workflows/macos.yml` compile sur macOS (binaire universel Apple Silicon + Intel,
+  macOS 11+) l’application, l’Audio Unit et le VST3, puis `tools/macos/package.sh` fait un installateur
+  (`Install Penombre.pkg`) dans `Penombre-macOS.dmg`, avec son empreinte SHA-256. Chaque push sur `main`
+  produit le DMG comme artefact du workflow ; un tag `vX.Y.Z` le publie en *release* GitHub.
+- **Version** : écrite une seule fois, dans `core/src/Version.h` (le tag doit correspondre). Les notes de
+  version viennent de `CHANGELOG.md`.
+- **Publier une version** : changer `core/src/Version.h`, ajouter la section dans `CHANGELOG.md`, pousser,
+  puis `git tag v0.3.0 && git push origin v0.3.0`.
+- **Mises à jour dans l’instrument** (`plugin/src/Updater.*`) : un clic sur PÉNOMBRE (en haut à gauche) ouvre
+  le menu À propos. L’application et les plug-ins demandent à l’API GitHub la dernière version (au plus une
+  fois par jour, désactivable ; aucune donnée envoyée hors de la requête), téléchargent le DMG dans
+  `~/Downloads`, vérifient son SHA-256, le montent et ouvrent l’installateur.
+- **Signature** : sans certificats, les binaires sont signés ad hoc (macOS demande un clic droit › Ouvrir à
+  la première installation). Avec un compte Apple Developer, ajouter les secrets décrits en tête de
+  `macos.yml` : signature Developer ID et notarisation se font alors automatiquement.
+
 ## Compilation
 
 Prérequis : CMake ≥ 3.22, un compilateur C++17 (Clang, GCC ou MSVC) et Ninja (conseillé).

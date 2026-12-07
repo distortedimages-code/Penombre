@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(Penombre VERSION 0.1.0 LANGUAGES C CXX)
+# the version is written once, in core/src/Version.h
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/core/src/Version.h" PENOMBRE_VERSION_LINE REGEX "PENOMBRE_VERSION_STRING \"[0-9]+\\.[0-9]+\\.[0-9]+\"")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" PENOMBRE_VERSION "${PENOMBRE_VERSION_LINE}")
+project(Penombre VERSION ${PENOMBRE_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
