@@ -153,7 +153,7 @@ footer p{margin:0 0 10px}
       <p class="cap">Exemple de réglage. La progression est commune, chaque piste a son motif.</p>
     </div>
   </div>
-  <h3 class="disp" style="font-size:26px;margin:48px 0 6px">Huit voix, modelées plutôt qu’échantillonnées</h3>
+  <h3 class="disp" style="font-size:26px;margin:48px 0 6px">Neuf voix, modelées plutôt qu’échantillonnées</h3>
   <p class="sub">Chaque son est calculé en direct : marteaux, cordes, tables d’harmonie, tubes, filtres analogiques.</p>
   <div class="voices" id="voices"></div>
 </div></section>
@@ -221,11 +221,11 @@ footer p{margin:0 0 10px}
   const REPO = 'distortedimages-code/Penombre';
   const DEMOS = [
     ['scene-salon.mp3', 'La scène par défaut', 'Six pistes, réverbération Espace dans le salon de musique de Detmold'],
-    ['feutre-houle.mp3', 'Feutre et houle', 'Piano feutre, cordes sympathiques et souffle de la pièce'],
+    ['berceuse.mp3', 'Berceuse mécanique', 'Boîte à musique en arpèges, kalimba, tambour à langues et chœur lointain'],
+    ['ombak.mp3', 'Ombak', 'Deux gendèr qui s’imbriquent et battent ensemble, handpan, crotales'],
     ['friction-violoncelle.mp3', 'Violoncelle, crescendo', 'Friction : une corde frottée, l’archet appuie de plus en plus'],
     ['maqam-rast.mp3', 'Maqam Rast', 'Le même morceau, accordé en quarts de ton'],
-    ['slendro.mp3', 'Slendro', 'Accordage d’un gamelan javanais, cinq notes par octave'],
-    ['piano-torres.mp3', 'Piano dans une guitare', 'Corps : le piano feutre passé dans la caisse d’une guitare Torres de 1859'],
+    ['feutre-houle.mp3', 'Feutre et houle', 'Piano feutre, cordes sympathiques et souffle de la pièce'],
   ];
   const VOICES = [
     ['Piano feutre', 'Marteaux feutrés, cordes couplées, table d’harmonie et bruits de mécanique.'],
@@ -236,6 +236,7 @@ footer p{margin:0 0 10px}
     ['Minotaure', 'Pédalier de basse analogique, glissé et saturation.'],
     ['Ondes', 'Ondes Martenot : ruban, touche d’intensité, diffuseurs.'],
     ['Chœur', 'Voix à formants, voyelles et souffle.'],
+    ['Lames', 'Piano jouet, glockenspiel, célesta, boîte à musique, kalimba, handpan, tambour à langues, gendèr, crotales, verres, et leurs mélanges.'],
   ];
   const $ = (s) => document.querySelector(s);
   const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -265,9 +266,6 @@ footer p{margin:0 0 10px}
 
   // ---- voices
   for (const [name, desc] of VOICES) { const v = el('div', 'v'); v.append(el('h3', 'disp', name), el('p', null, desc)); $('#voices').append(v); }
-  const soon = el('div', 'v soon');
-  soon.append(el('h3', 'disp', 'Bientôt : Lames'), el('p', null, 'Piano jouet, glockenspiel, célesta, boîte à musique, kalimba, handpan, gamelan, et leurs mélanges.'));
-  $('#voices').append(soon);
 
   // ---- version and latest release (GitHub API; the page still works without it)
   const setInfo = (txt) => { $('#dlInfo').textContent = txt; $('#dlInfo2').textContent = txt; };

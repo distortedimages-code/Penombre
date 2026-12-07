@@ -1,6 +1,6 @@
 # Pénombre
 
-Synthétiseur / séquenceur algorithmique : un séquenceur génératif à six pistes (Euclide façon Torso T1, processus « Glass », jeu « Frahm », basse suiveuse), des voix physiques très organiques (piano feutre, archet, objets résonants, poly analogique, pédalier basse, ondes, chœur), un écho à bande interactif, la réverbération Clouds, **Espace** (réverbération à convolution sur douze lieux réels mesurés), **Corps** (caisses d’instruments mesurées, en insert sur chaque piste) et quatre LFO assignables façon Torso S4. Il joue dans 34 **accordages microtonaux** (tempéraments historiques, intonation juste, maqamat, makamlar, dastgah, ragas, gamelan, EDO, Bohlen–Pierce…) ou toute gamme **Scala** importée, et sert aussi de **séquenceur MIDI à six pistes** (MPE, MIDI Tuning Standard, horloge, MTS-ESP).
+Synthétiseur / séquenceur algorithmique : un séquenceur génératif à six pistes (Euclide façon Torso T1, processus « Glass », jeu « Frahm », basse suiveuse), des voix physiques très organiques (piano feutre, archet, objets résonants, percussions accordées rares et jouets, poly analogique, pédalier basse, ondes, chœur), un écho à bande interactif, la réverbération Clouds, **Espace** (réverbération à convolution sur douze lieux réels mesurés), **Corps** (caisses d’instruments mesurées, en insert sur chaque piste) et quatre LFO assignables façon Torso S4. Il joue dans 34 **accordages microtonaux** (tempéraments historiques, intonation juste, maqamat, makamlar, dastgah, ragas, gamelan, EDO, Bohlen–Pierce…) ou toute gamme **Scala** importée, et sert aussi de **séquenceur MIDI à six pistes** (MPE, MIDI Tuning Standard, horloge, MTS-ESP).
 
 Le même cœur C++17 (aucune dépendance) est compilé :
 
@@ -70,6 +70,7 @@ Chaque moteur a **deux couches** (page *VOICE*) : la première montre ses 8 comm
 | **Minotaure** | Taurus / Sirin | deux oscillateurs, filtre en échelle de transistors, glide, pédalier |
 | **Ondes** | Ondes Martenot | ruban et touche d’intensité, diffuseurs (Principal, Palme, Métallique) |
 | **Chœur** | machine à chœurs | voix formantiques multiples, voyelles, souffle, ensemble |
+| **Lames** | Chromaphone, instruments réels | percussions accordées rares et jouets en modélisation physique : **piano jouet, glockenspiel, célesta, boîte à musique, kalimba, handpan, tambour à langues, gendèr (ombak), crotales, verres** ; modes issus de la théorie des poutres de Timoshenko (éléments finis : barres creusées, tiges encastrées, dents lestées, lames sur chevalet, langues) et de mesures publiées ; maillets, marteaux, doigts, pouce et ergots par contact non linéaire (Hertz / feutre, Hunt-Crossley) résolu sans itération avec bilan d’énergie ; étouffoirs, tubes et boîtes accordés, cavités de Helmholtz, capsules qui grésillent, objets sympathiques ; **mélanges** de deux modèles (parallèle sous un même maillet ou morphose) ; voir `docs/lames/` |
 
 Chaque moteur choisit son facteur de suréchantillonnage (1×, 2× ou 4×) selon le réglage global *Qualité*. La décimation utilise des FIR demi-bande Kaiser (> 110 dB de réjection, réponse plate à 0,00 dB jusqu’à 21 kHz).
 
@@ -198,4 +199,5 @@ Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à l
 - **Polices** : JetBrains Mono et Space Grotesk, SIL Open Font License (`web/assets/fonts/`).
 - **Images de l’interface** (encodeur, pad, texture d’aluminium) : rendues avec gpt-image-2 (OpenAI) puis détourées.
 - **Friction** est écrit à partir des articles publiés (Russo, Ducceschi, Bilbao ; Woodhouse) ; aucun code GPL ni sans licence n’y est repris.
+- **Lames** est écrit à partir des articles et ouvrages cités dans `docs/lames/README.md` (Ducceschi et coll., Hunt & Crossley, Chapman, Rossing, Deutsch et coll., French…) ; aucun code tiers n’y est repris.
 - Code de Pénombre : à vous de choisir la licence (compatible AGPLv3 si vous distribuez avec JUCE sous AGPL).

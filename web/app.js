@@ -382,7 +382,7 @@
 
   // ======================================================================= header area (inside the screen)
   // engine names on screen (the core names are French; "Archet" must not read as the bow of Friction)
-  const ENGINE_EN = { 'Feutre': 'Felt piano', 'Archet': 'Bowed strings', 'Matière': 'Objects', 'Chœur': 'Choir', 'Friction': 'Friction strings' };
+  const ENGINE_EN = { 'Feutre': 'Felt piano', 'Archet': 'Bowed strings', 'Matière': 'Objects', 'Chœur': 'Choir', 'Friction': 'Friction strings', 'Lames': 'Bars & tines' };
   const engName = (c) => ENGINE_EN[c] || tr(c);
   // one line per engine in the engine menu (keys: the engine's display name in the core)
   const ENGINE_DESC = {
@@ -394,6 +394,7 @@
     'Ondes': 'Ondes Martenot: ribbon, intensity key, speakers',
     'Chœur': 'Choir: formant voices, vowels, breath',
     'Friction': 'Physical string: bow, pluck, strike, breath; sympathetic strings',
+    'Lames': 'Toy piano, glockenspiel, celesta, music box, kalimba, handpan, tongue drum, gendèr, crotales, glasses, and blends of two',
   };
   const SCALE_SHORT = { 'Majeur': 'MAJOR', 'Mineur': 'MINOR', 'Dorien': 'DORIAN', 'Phrygien': 'PHRYGIAN', 'Lydien': 'LYDIAN', 'Mixolydien': 'MIXOLYDIAN', 'Mineur harm.': 'HARM MINOR', 'Mineur mél.': 'MEL MINOR', 'Penta maj.': 'PENTA MAJ', 'Penta min.': 'PENTA MIN' };
   function updateTop() {
@@ -811,7 +812,7 @@
       B.cGrid.innerHTML = '';
       if (ci != null) {
         B.cLbl.textContent = pname(ci);
-        S.P[ci].choices.slice(0, 9).forEach((c, k) => {
+        S.P[ci].choices.slice(0, 12).forEach((c, k) => {
           const b = el('button', 'oitem' + (plain(ci) === k ? ' on' : ''), up(tr(c)));
           b.style.fontSize = '9.5px'; b.addEventListener('click', () => { setPlain(ci, k); touch(ci); }); B.cGrid.append(b);
         });

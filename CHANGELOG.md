@@ -9,6 +9,9 @@ Première version téléchargeable pour macOS (application, Audio Unit, VST3 ; A
 
 - **Voix en deux couches** : huit commandes principales par moteur, dont des macros qui en bougent plusieurs,
   puis tous les réglages de détail.
+- **Lames** : nouveau moteur physique pour les percussions accordées rares et les jouets : piano jouet,
+  glockenspiel, célesta, boîte à musique, kalimba, handpan, tambour à langues, gendèr, crotales, verres,
+  et mélanges de deux modèles.
 - **Friction** : corde physique frottée, pincée, frappée ou soufflée, avec cordes sympathiques ; on la frotte
   du doigt sur l’écran.
 - **34 accordages microtonaux** (tempéraments anciens, intonation juste, maqamat, ragas, gamelan, EDO,
