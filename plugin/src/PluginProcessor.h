@@ -11,6 +11,8 @@
 
 #include "Engine.h"
 
+struct MTSClient;
+
 class PenombreProcessor : public juce::AudioProcessor {
 public:
     PenombreProcessor();
@@ -105,6 +107,20 @@ public:
     std::atomic<int> scopeTrack{0};          // track whose scope / notes go into the frame (-1 = none)
     std::atomic<uint32_t> stateSerial{0};    // incremented by setStateInformation
 
+    // ---- tuning (docs/TUNING.md); message thread
+    /// Imports Scala text (.scl, optional .kbm): parsed here, handed to the audio thread, kept in the plugin state.
+    /// Selects the imported entry of the Accordage parameter (and the .kbm reference as Tonique / Diapason).
+    bool importScala(const juce::String& scl, const juce::String& kbm, const juce::String& fileName, bool selectIt = true);
+    void clearImportedTuning();
+    /// pnb::tuningJson of the current parameters and imported scale (message `tuning` of docs/UI_BRIDGE.md).
+    std::string tuningJson();
+    /// Changes whenever the tuning seen by the interface may have changed.
+    uint32_t tuningSerial() const {
+        return engineTuningVersion_.load() * 7919u + importSerial_.load() * 31u + (mtsFollow_.load() ? 1u : 0u) + (mtsMasterOn_.load() ? 2u : 0u);
+    }
+    /// The MIDI receiver changed: MPE configuration and tunings are sent again (next block).
+    void requestMidiResync() { midiResyncRequest_.store(true); }
+
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void pushParams();
@@ -150,6 +166,36 @@ private:
 
     juce::AudioBuffer<float> scratch_;
     juce::AudioBuffer<float> sideIn_;  // mono mix of the audio input (side-chain)
+
+    // ---- tuning: imported Scala scale (message thread copy, persisted) and its hand-over to the audio thread
+    pnb::Tuning imported_;
+    bool hasImported_ = false;
+    juce::String importedScl_, importedKbm_, importedName_;
+    char importError_[160] = {};
+    std::atomic<uint32_t> importSerial_{0};
+    juce::SpinLock pendingLock_;       // audio thread: try-lock only
+    pnb::Tuning pending_;
+    int pendingState_ = 0;             // 0 nothing, 1 install pending_, 2 clear (guarded by pendingLock_)
+    std::atomic<uint32_t> engineTuningVersion_{0};
+    std::atomic<bool> midiResyncRequest_{false};
+    void applyPendingTuning();         // audio thread
+
+    // ---- MTS-ESP (third_party/mts-esp): client on the audio thread, master on the message thread
+    MTSClient* mtsClient_ = nullptr;
+    float mtsTable_[128] = {};
+    std::atomic<bool> mtsFollow_{false}, mtsMasterOn_{false};
+    std::array<std::atomic<float>, 128> keyPitch_;  // tuned pitch of MIDI keys 0..127 (published by the audio thread)
+    std::atomic<uint32_t> keyPitchSerial_{0};
+    uint32_t publishedTuning_ = 0;
+    bool mtsMaster_ = false, mtsPushed_ = false;
+    uint32_t mtsMasterSerial_ = 0;
+    void mtsTick();                    // message thread, 10 Hz
+    struct MtsTimer : juce::Timer {
+        PenombreProcessor& p;
+        explicit MtsTimer(PenombreProcessor& o) : p(o) {}
+        void timerCallback() override { p.mtsTick(); }
+    };
+    std::unique_ptr<MtsTimer> mtsTimer_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PenombreProcessor)
 };

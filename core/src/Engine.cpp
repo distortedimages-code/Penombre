@@ -72,6 +72,7 @@ Engine::Engine() {
     macroTouched_.reserve(routes.size());
     macroPrev_.reserve(routes.size());
     for (int t = 0; t < kNumTracks; ++t) macroEngine_[t] = -1;
+    updateTuning();
 }
 
 Engine::~Engine() = default;
@@ -101,6 +102,21 @@ void Engine::buildLayout() {
         b.f("echoret", "Retour écho", 0.f, 1.5f, 0.8f);
         b.f("revret", "Retour réverbe", 0.f, 1.5f, 0.85f);
         b.f("echo2rev", "Écho→Réverbe", 0.f, 1.f, 0.3f);
+        b.setSection("Accordage");  // docs/TUNING.md
+        std::vector<std::string> tunings;
+        for (int k = 0; k < numBuiltinTunings(); ++k) tunings.push_back(builtinTuning(k).name);
+        tunings.push_back("Importé (Scala)");
+        b.choice("tuning", "Accordage", tunings, 0);
+        b.f("tunamt", "Dosage", 0.f, 1.f, 1.f);
+        b.choice("anchor", "Ancrage", {"Auto", "Sur la tonique", "Sur Do"}, 0);
+        b.f("diapason", "Diapason", 400.f, 480.f, 440.f, 1.f, "Hz");
+        b.choice("mts", "MTS-ESP", {"Désactivé", "Client", "Maître"}, (int)MtsMode::Client);
+        b.setSection("MIDI");  // docs/MIDI.md
+        b.choice("midipitch", "Hauteurs MIDI", {"12-TET (arrondi)", "Touches", "MPE", "MTS SysEx"}, 0);
+        b.i("bendrange", "Plage bend", 1, 96, 48, "st");
+        b.toggle("midiclock", "Horloge MIDI", false);
+        for (int g : {GlobP::Tuning, GlobP::Anchor, GlobP::Diapason, GlobP::Mts, GlobP::MidiPitch, GlobP::BendRange})
+            layout_.defMutable(globFirst_ + g).modulatable = false;
         layout_.defMutable(globFirst_ + GlobP::Quality).modulatable = false;
         layout_.defMutable(globFirst_ + GlobP::Tonic).modulatable = false;
         layout_.defMutable(globFirst_ + GlobP::BeatsPerBar).modulatable = false;
@@ -127,6 +143,13 @@ void Engine::buildLayout() {
             b.f("pan", "Pan", -1.f, 1.f, kDefPan[t]);
             b.f("echo", "Envoi écho", 0.f, 1.f, kDefEcho[t]);
             b.f("reverb", "Envoi réverbe", 0.f, 1.f, kDefRev[t]);
+            b.setSection("MIDI");  // the track as a MIDI sequencer track (docs/MIDI.md)
+            b.choice("dest", "Destination", {"Interne", "MIDI", "Les deux"}, (int)TrackDest::Internal);
+            b.i("chan", "Canal MIDI", 1, 16, t + 1);
+            b.i("transp", "Transpo MIDI", -48, 48, 0, "st");
+            b.i("lo", "Note min", 0, 127, 0);
+            b.i("hi", "Note max", 0, 127, 127);
+            for (int k = MixP::Dest; k < MixP::Count; ++k) layout_.defMutable(tr.mixFirst + k).modulatable = false;
             layout_.defMutable(tr.mixFirst + MixP::Engine).modulatable = false;
         }
         for (int e = 0; e < kNumEngineTypes; ++e) {
@@ -267,25 +290,51 @@ int Engine::beatsPerBar() const {
 }
 
 void Engine::liveNoteOn(int track, float note, float vel) {
-    if (numLive_ < 64) live_[numLive_++] = LiveEv{track, note, vel, true};
-    if (numHeld_ < 16) held_[numHeld_++] = note;
+    float key = note;
+    if (note == std::floor(note)) {  // MIDI / keyboard input: the imported tuning's keyboard map
+        int k = 0;
+        if (!tmap_.inputKey((int)note, k)) return;  // unmapped key
+        key = (float)k;
+    }
+    if (numLiveMap_ < 64) liveMap_[numLiveMap_++] = LiveMap{track, note, key};
+    if (numLive_ < 64) live_[numLive_++] = LiveEv{track, key, vel, true};
+    if (numHeld_ < 16) held_[numHeld_++] = key;
 }
 void Engine::liveNoteOff(int track, float note) {
-    if (numLive_ < 64) live_[numLive_++] = LiveEv{track, note, 0.f, false};
+    float key = note;
+    bool found = false;
+    for (int i = 0; i < numLiveMap_; ++i)
+        if (liveMap_[i].track == track && liveMap_[i].note == note) {
+            key = liveMap_[i].key;
+            liveMap_[i] = liveMap_[--numLiveMap_];
+            found = true;
+            break;
+        }
+    if (!found && note == std::floor(note)) {
+        int k = 0;
+        if (!tmap_.inputKey((int)note, k)) return;
+        key = (float)k;
+    }
+    if (numLive_ < 64) live_[numLive_++] = LiveEv{track, key, 0.f, false};
     for (int i = 0; i < numHeld_; ++i)
-        if (held_[i] == note) { held_[i] = held_[--numHeld_]; break; }
+        if (held_[i] == key) { held_[i] = held_[--numHeld_]; break; }
 }
 void Engine::allNotesOff() {
     for (auto& tr : tracks_) {
         for (int e = 0; e < kNumEngineTypes; ++e) tr.inst[e]->allNotesOff(false);
         tr.droneOn = false;
         tr.numDrone = 0;
+        tr.numSounding = 0;
     }
     numHeld_ = 0;
+    numLiveMap_ = 0;
+    midiPanic_ = true;  // MIDI note-offs go out with the next block
 }
 
 void Engine::liveExpression(int track, float note, float pressure, float timbre, float bend) {
     if (track < 0 || track >= kNumTracks) return;
+    for (int i = 0; i < numLiveMap_; ++i)
+        if (liveMap_[i].track == track && liveMap_[i].note == note) { note = liveMap_[i].key; break; }
     // keep only the latest value per (track, note) within a block
     for (int i = 0; i < numExpr_; ++i)
         if (expr_[i].track == track && expr_[i].note == note) { expr_[i] = ExprEv{track, note, pressure, timbre, bend}; return; }
@@ -305,15 +354,20 @@ void Engine::setDrone(int track, bool on) {
 bool Engine::drone(int track) const { return track >= 0 && track < kNumTracks && tracks_[(size_t)track].droneOn; }
 
 void Engine::updateHarmony(const HarmonyContext& H) {
-    uint64_t h = (uint64_t)H.tonic * 1315423911u + (uint64_t)H.chord.root * 2654435761u + (uint64_t)H.chord.n;
-    for (int k = 0; k < H.chord.n; ++k) h = h * 31 + (uint64_t)H.chord.iv[k];
-    for (int k = 0; k < H.chordScaleSize; ++k) h = h * 17 + (uint64_t)H.chordScale[k];
+    // chord tones and chord-scale as tuned pitches, around the tonic of the 4th register
+    const int ref = H.registerTonicKey(4);
+    float chord[6], scale[kMaxModeSize];
+    const int nc = std::min(H.chord.n, 6), ns = std::min(H.chordScaleSize, kMaxModeSize);
+    uint64_t h = 1469598103934665603ull ^ (uint64_t)tunVersion_;
+    for (int k = 0; k < nc; ++k) h = fnv(h, chord[k] = tmap_.pitch((float)(ref + H.chord.root + H.chord.iv[k])));
+    for (int k = 0; k < ns; ++k) h = fnv(h, scale[k] = tmap_.pitch((float)(ref + H.chordScale[k])));
     if (h == harmHash_) return;
     harmHash_ = h;
-    numHarmPcs_ = std::min(H.chord.n, 6);
-    for (int k = 0; k < numHarmPcs_; ++k) harmPcs_[k] = (H.tonic + H.chord.pc(k)) % 12;
-    numHarmScale_ = std::min(H.chordScaleSize, 8);
-    for (int k = 0; k < numHarmScale_; ++k) harmScale_[k] = (H.tonic + H.chordScale[k]) % 12;
+    numHarmPcs_ = nc;
+    numHarmScale_ = ns;
+    for (int k = 0; k < nc; ++k) harmPitch_[k] = chord[k];
+    for (int k = 0; k < ns; ++k) harmScalePitch_[k] = scale[k];
+    harmPeriod_ = (float)(tmap_.period / 100.0);
     ++harmVersion_;
 }
 
@@ -325,7 +379,15 @@ void Engine::updateDrones(const HarmonyContext& H) {
         if (tr.droneOn) {
             const int oct = std::clamp((int)plain_[(size_t)(tr.seqFirst + SeqP::Octave)], 1, 7);
             nWant = std::min(H.chord.n, 4);
-            for (int k = 0; k < nWant; ++k) want[k] = (float)std::clamp(H.chordToneMidi(k, oct), 12, 115);
+            for (int k = 0; k < nWant; ++k) {
+                int key = H.chordToneMidi(k, oct);
+                if (!tmap_.degree) key = std::clamp(key, 12, 115);
+                else {
+                    for (int g = 0; g < 16 && tmap_.pitch((float)key) < 12.f; ++g) key += tmap_.P;
+                    for (int g = 0; g < 16 && tmap_.pitch((float)key) > 115.f; ++g) key -= tmap_.P;
+                }
+                want[k] = (float)key;
+            }
         }
         // release the notes that are no longer wanted, start the new ones (as live events at offset 0)
         for (int i = 0; i < tr.numDrone; ++i) {
@@ -424,6 +486,7 @@ void Engine::ensureProgression(uint32_t cycle) {
     uint64_t h = 1469598103934665603ull;
     for (int g : {GlobP::ProgStyle, GlobP::Changes, GlobP::Variation, GlobP::Mutation, GlobP::Scale})
         h = fnv(h, plain_[(size_t)(globFirst_ + g)]);
+    h = fnv(h, (float)tunVersion_);
     if (h == progHash_ && cycle == progCycle_) return;
     progHash_ = h;
     progCycle_ = cycle;
@@ -432,7 +495,8 @@ void Engine::ensureProgression(uint32_t cycle) {
     const int variation = (int)plain_[(size_t)(globFirst_ + GlobP::Variation)];
     const int scale = (int)plain_[(size_t)(globFirst_ + GlobP::Scale)];
     const float mutation = plain_[(size_t)(globFirst_ + GlobP::Mutation)];
-    buildProgression(style, changes, variation, scale, mutation, cycle, 977u * (uint32_t)variation + 1u, prog_);
+    (void)scale;
+    buildProgression(style, changes, variation, tmap_, mutation, cycle, 977u * (uint32_t)variation + 1u, prog_);
 }
 
 void Engine::harmonyAt(double beat, HarmonyContext& out) {
@@ -455,31 +519,39 @@ void Engine::harmonyAt(double beat, HarmonyContext& out) {
     out.chordStartBeat = (double)chordAbs * chordLen;
     out.chordLengthBeats = chordLen;
     out.fromKeyboard = false;
+    out.tm = &tmap_;
+    const int P = tmap_.degree ? tmap_.P : 12;
     if (plain_[(size_t)(globFirst_ + GlobP::KeyChord)] > 0.5f && numHeld_ > 0) {
-        int low = 999;
-        for (int i = 0; i < numHeld_; ++i) low = std::min(low, (int)held_[i]);
+        int low = 1 << 30;
+        for (int i = 0; i < numHeld_; ++i) low = std::min(low, (int)std::floor(held_[i]));
         Chord c;
-        c.root = ((low - out.tonic) % 12 + 12) % 12;
+        c.P = P;
+        c.root = floorMod(low - (tmap_.degree ? tmap_.K0 : out.tonic), P);
         c.bass = c.root;
         c.n = 0;
         for (int i = 0; i < numHeld_ && c.n < 6; ++i) {
-            const int iv = (((int)held_[i] - low) % 12 + 12) % 12;
+            const int iv = floorMod((int)std::floor(held_[i]) - low, P);
             bool dup = false;
             for (int k = 0; k < c.n; ++k) if (c.iv[k] == iv) dup = true;
             if (!dup) c.iv[c.n++] = iv;
         }
         std::sort(c.iv, c.iv + c.n);
-        if (c.n == 1) { c.iv[1] = 7; c.n = 2; }  // a single key: root + fifth
+        if (c.n == 1) { c.iv[1] = tmap_.degree ? tmap_.fifth : 7; c.n = 2; }  // a single key: root + fifth
         out.chord = c;
         out.nextChord = c;
         out.fromKeyboard = true;
     }
-    out.chordScaleSize = chordScale(out.scaleId, out.chord, out.chordScale);
+    out.chordScaleSize = chordScaleKeys(tmap_.mode, tmap_.modeSize, P, out.chord, out.chordScale);
 }
 
 std::string Engine::chordName(int i) const {
     if (i < 0 || i >= prog_.count) return "";
     const Chord& c = prog_.chords[i];
+    if (tmap_.degree) {
+        char buf[48];
+        degreeChordName(c, tmap_, buf, sizeof buf);
+        return buf;
+    }
     const int tonic = (int)plain_[(size_t)(globFirst_ + GlobP::Tonic)];
     std::string s = noteName(tonic + c.root);
     bool minor = false, maj7 = false, sev = false, sus2 = false, sus4 = false, add9 = false, dim = false, six = false;
@@ -547,6 +619,7 @@ void Engine::renderTrack(Track& tr, int t, int start, int len) {
             tr.inst[tr.active]->allNotesOff(true);
             tr.inst[tr.active]->setLiveGesture(Instrument::LiveGesture{});
         }
+        tr.numSounding = 0;
         tr.active = type;
         tr.harmonySent = 0;
         tr.gestureDirty = true;
@@ -554,7 +627,7 @@ void Engine::renderTrack(Track& tr, int t, int start, int len) {
     }
     Instrument* in = tr.inst[type].get();
     if (tr.harmonySent != harmVersion_) {
-        in->setHarmony(harmPcs_, numHarmPcs_, harmScale_, numHarmScale_);
+        in->setHarmonyPitches(harmPitch_, numHarmPcs_, harmScalePitch_, numHarmScale_, harmPeriod_);
         tr.harmonySent = harmVersion_;
     }
     if (tr.gestureDirty) {
@@ -568,11 +641,13 @@ void Engine::renderTrack(Track& tr, int t, int start, int len) {
     in->setParams(&plain_[(size_t)tr.engFirst[type]]);
     int pos = start;
     const int end = start + len;
+    const bool internal = tr.midiDest != (int)TrackDest::Midi;  // MIDI-only tracks do not play their voice
     while (pos < end) {
         while (tr.evCursor < tr.numEvents && tr.events[tr.evCursor].offset <= pos) {
             const SeqNoteEvent& e = tr.events[tr.evCursor++];
-            if (e.on) in->noteOn(e.note, e.vel);
-            else in->noteOff(e.note);
+            if (!internal) continue;
+            if (e.on) in->noteOn(startPitch(tr, e.note), e.vel);
+            else in->noteOff(endPitch(tr, e.note));
         }
         int next = end;
         if (tr.evCursor < tr.numEvents && tr.events[tr.evCursor].offset < next) next = tr.events[tr.evCursor].offset;
@@ -599,17 +674,22 @@ void Engine::process(float* outL, float* outR, int n) {
         const float* ext = extIn_;
         const int extN = extN_;
         int done = 0;
+        midiGen_.beginBlock();
+        midiSplit_ = true;
         while (done < n) {
             const int k = std::min(maxBlock_, n - done);
             extIn_ = ext && done < extN ? ext + done : nullptr;
             extN_ = extIn_ ? std::min(k, extN - done) : 0;
+            midiGen_.setOffsetBase(done);
             process(outL + done, outR + done, k);
             done += k;
         }
+        midiGen_.setOffsetBase(0);
+        midiSplit_ = false;
+        midiGen_.finish();
         extIn_ = nullptr; extN_ = 0;
         return;
     }
-    midiCount_ = 0;
 
     // ---- quality change => re-prepare (allocates; rare user action)
     const int q = (int)plain_[(size_t)(globFirst_ + GlobP::Quality)];
@@ -617,13 +697,16 @@ void Engine::process(float* outL, float* outR, int n) {
         quality_ = q;
         prepareInstruments();
     }
+    updateTuning();
+    if (!midiSplit_) midiGen_.beginBlock();
 
     // ---- transport
     const bool internalPlay = plain_[(size_t)(globFirst_ + GlobP::Play)] > 0.5f;
     const bool play = (hostValid_ && hostPlaying_) || internalPlay;
     const double bpm = (hostValid_ && hostPlaying_) ? hostBpm_ : (double)plain_[(size_t)(globFirst_ + GlobP::Tempo)];
     if (hostValid_ && hostPlaying_) beat_ = hostPpq_;
-    if (play && !wasPlaying_) {
+    const bool started = play && !wasPlaying_, stopped = !play && wasPlaying_;
+    if (started) {
         if (!(hostValid_ && hostPlaying_)) beat_ = 0.0;
         for (auto& tr : tracks_) tr.seq.resync();
     }
@@ -673,20 +756,13 @@ void Engine::process(float* outL, float* outR, int n) {
     for (auto& tr : tracks_) recordNotes(tr, b0, beatsPerSample);
     for (int i = 0; i < numExpr_; ++i) {
         Track& tr = tracks_[(size_t)expr_[i].track];
-        if (tr.active >= 0) tr.inst[tr.active]->noteExpression(expr_[i].note, expr_[i].pressure, expr_[i].timbre, expr_[i].bend);
+        if (tr.active >= 0)
+            tr.inst[tr.active]->noteExpression(soundingPitch(tr, expr_[i].note), expr_[i].pressure, expr_[i].timbre, expr_[i].bend);
     }
     numExpr_ = 0;
 
-    // ---- MIDI out (channel = track)
-    for (int t = 0; t < kNumTracks; ++t) {
-        const Track& tr = tracks_[(size_t)t];
-        for (int k = 0; k < tr.numEvents && midiCount_ < kMaxMidiOut; ++k) {
-            const SeqNoteEvent& e = tr.events[k];
-            const int note = std::clamp((int)std::lround(e.note), 0, 127);
-            midi_[midiCount_++] = MidiOutEvent{e.offset, (uint8_t)((e.on ? 0x90 : 0x80) | t), (uint8_t)note,
-                                               (uint8_t)(e.on ? std::clamp((int)std::lround(e.vel * 127.f), 1, 127) : 0)};
-        }
-    }
+    // ---- MIDI out (docs/MIDI.md)
+    midiTracks(n, play, started, stopped, b0, samplesPerBeat);
 
     // ---- control-rate loop: modulation + track rendering
     for (int start = 0; start < n; start += kControl) {
@@ -773,13 +849,13 @@ void Engine::recordNotes(Track& tr, double b0, double beatsPerSample) {
         const double at = b0 + e.offset * beatsPerSample;
         if (e.on) {
             Track::NoteRec& r = tr.notes[tr.noteHead];
-            r = Track::NoteRec{at, -1.0, e.note, e.vel};
+            r = Track::NoteRec{at, -1.0, tmap_.pitch(e.note), e.vel, e.note};
             tr.noteHead = (tr.noteHead + 1) % Track::kNoteRecs;
             tr.noteCount = std::min(tr.noteCount + 1, Track::kNoteRecs);
         } else {
             for (int j = 1; j <= tr.noteCount; ++j) {
                 Track::NoteRec& r = tr.notes[(tr.noteHead - j + Track::kNoteRecs) % Track::kNoteRecs];
-                if (r.end < 0.0 && std::fabs(r.note - e.note) < 0.01f) { r.end = at; break; }
+                if (r.end < 0.0 && std::fabs(r.key - e.note) < 0.01f) { r.end = at; break; }
             }
         }
     }
@@ -795,7 +871,7 @@ void Engine::uiFrame(int scopeTrack, float* out) const {
     for (int t = 0; t < kNumTracks; ++t) {
         const TrackUi u = trackUi(t);
         float* o = out + 8 + t * 8;
-        o[0] = (float)u.step; o[1] = (float)u.cycleLen; o[2] = u.activity; o[3] = u.meter; o[4] = u.lastNote;
+        o[0] = (float)u.step; o[1] = (float)u.cycleLen; o[2] = u.activity; o[3] = u.meter; o[4] = tmap_.pitch(u.lastNote);
         o[5] = (float)(uint32_t)(u.pattern & 0xFFFFFFu);
         o[6] = (float)(uint32_t)((u.pattern >> 24) & 0xFFFFFFu);
         o[7] = (float)(uint32_t)((u.pattern >> 48) & 0xFFFFu);
@@ -862,6 +938,154 @@ void Engine::uiFrame(int scopeTrack, float* out) const {
         nb[j * 4 + 2] = r.note;
         nb[j * 4 + 3] = r.vel;
     }
+}
+
+// ------------------------------------------------------------------------------------------------ tuning
+const Tuning& Engine::activeTuning() const {
+    const int idx = (int)plain_[(size_t)(globFirst_ + GlobP::Tuning)];
+    if (idx == importedTuningIndex()) return hasImported_ ? imported_ : builtinTuning(0);
+    return builtinTuning(idx);
+}
+
+bool Engine::importScala(const char* scl, int sclLen, const char* kbm, int kbmLen, char* err, int errLen) {
+    Tuning t;
+    if (!parseScl(scl, sclLen, t, err, errLen)) return false;
+    if (kbm && kbmLen > 0) {
+        if (!parseKbm(kbm, kbmLen, t.kbm, err, errLen)) return false;
+        t.hasKbm = true;
+    }
+    setImportedTuning(t);
+    return true;
+}
+
+void Engine::setImportedTuning(const Tuning& t) {
+    imported_ = t;
+    hasImported_ = true;
+    ++importSerial_;
+}
+
+void Engine::clearImportedTuning() {
+    hasImported_ = false;
+    ++importSerial_;
+}
+
+void Engine::updateTuning() {
+    const float* G = &plain_[(size_t)globFirst_];
+    const int idx = (int)G[GlobP::Tuning];
+    const float* ext = (extTable_ && idx == 0 && (int)G[GlobP::Mts] == (int)MtsMode::Client) ? extTable_ : nullptr;
+    uint64_t h = 1469598103934665603ull;
+    for (int g : {GlobP::Tuning, GlobP::Tonic, GlobP::Scale, GlobP::Anchor, GlobP::TuningAmount, GlobP::Diapason}) h = fnv(h, G[g]);
+    h = fnv(h, (float)importSerial_);
+    h = fnv(h, ext ? 1.f : 0.f);
+    if (h == tunHash_) return;
+    tunHash_ = h;
+    tmap_.build(activeTuning(), (int)G[GlobP::Tonic], (int)G[GlobP::Scale], (int)G[GlobP::Anchor], G[GlobP::TuningAmount],
+                G[GlobP::Diapason]);
+    tmap_.ext = ext;
+    ++tunVersion_;
+}
+
+float Engine::startPitch(Track& tr, float key) {
+    const float p = tmap_.pitch(key);
+    if (tr.numSounding == Track::kSounding) {  // full: forget the oldest (its note-off falls back to the mapping)
+        for (int i = 1; i < Track::kSounding; ++i) tr.sounding[i - 1] = tr.sounding[i];
+        --tr.numSounding;
+    }
+    tr.sounding[tr.numSounding++] = Track::Sounding{key, p};
+    return p;
+}
+
+float Engine::endPitch(Track& tr, float key) {
+    for (int i = 0; i < tr.numSounding; ++i)
+        if (tr.sounding[i].key == key) {
+            const float p = tr.sounding[i].pitch;
+            for (int j = i + 1; j < tr.numSounding; ++j) tr.sounding[j - 1] = tr.sounding[j];
+            --tr.numSounding;
+            return p;
+        }
+    return tmap_.pitch(key);
+}
+
+float Engine::soundingPitch(const Track& tr, float key) const {
+    for (int i = tr.numSounding - 1; i >= 0; --i)
+        if (tr.sounding[i].key == key) return tr.sounding[i].pitch;
+    return tmap_.pitch(key);
+}
+
+// ------------------------------------------------------------------------------------------------ MIDI out
+void Engine::midiTracks(int n, bool play, bool started, bool stopped, double b0, double samplesPerBeat) {
+    const float* G = &plain_[(size_t)globFirst_];
+    if (midiPanic_) { midiGen_.allOff(0); midiPanic_ = false; }
+    if (midiResync_) { midiGen_.resync(0); midiResync_ = false; if (clockRunning_) clockRunning_ = false; }
+    midiGen_.configure((int)G[GlobP::MidiPitch], (int)G[GlobP::BendRange], 0);
+
+    // ---- notes of the tracks sent to MIDI
+    for (int t = 0; t < kNumTracks; ++t) {
+        Track& tr = tracks_[(size_t)t];
+        const float* M = &plain_[(size_t)tr.mixFirst];
+        const int dest = std::clamp((int)M[MixP::Dest], 0, 2);
+        const int chan = std::clamp((int)M[MixP::Channel], 1, 16) - 1;
+        const int transp = (int)M[MixP::Transpose], lo = (int)M[MixP::NoteLo], hi = (int)M[MixP::NoteHi];
+        if (dest != tr.midiDest || chan != tr.midiChan || transp != tr.midiTransp || lo != tr.midiLo || hi != tr.midiHi) {
+            midiGen_.trackOff(0, t);  // the sounding notes end where they started
+            const bool wasInternal = tr.midiDest != (int)TrackDest::Midi, isInternal = dest != (int)TrackDest::Midi;
+            if (wasInternal && !isInternal && tr.active >= 0) {  // the voice rings out, then is skipped
+                tr.inst[tr.active]->allNotesOff(false);
+                tr.numSounding = 0;
+            }
+            tr.midiDest = dest; tr.midiChan = chan; tr.midiTransp = transp; tr.midiLo = lo; tr.midiHi = hi;
+        }
+        if (dest == (int)TrackDest::Internal) continue;
+        for (int k = 0; k < tr.numEvents; ++k) {
+            const SeqNoteEvent& e = tr.events[k];
+            if (!e.on) { midiGen_.noteOff(e.offset, t, e.note); continue; }
+            MidiOutGen::Note nt;
+            nt.track = t; nt.key = e.note; nt.pitch = tmap_.pitch(e.note); nt.pitchNoRef = nt.pitch - (float)tmap_.offset;
+            nt.vel = e.vel; nt.channel = chan; nt.transpose = transp; nt.lo = lo; nt.hi = hi;
+            nt.keysPerPeriod = tmap_.degree ? tmap_.P : 12;
+            if (tmap_.ext && !tmap_.degree) nt.pitchNoRef = nt.pitch;
+            midiGen_.noteOn(e.offset, nt);
+        }
+    }
+
+    // ---- clock (24 per quarter note), start / continue / stop, song position (in sixteenths)
+    const bool clockOn = G[GlobP::MidiClock] > 0.5f;
+    auto spp = [&](int offset, long long sixteenths) {
+        const int v = (int)std::clamp(sixteenths, 0LL, 16383LL);
+        midiGen_.push3(offset, 0xF2, (uint8_t)(v & 0x7F), (uint8_t)(v >> 7));
+    };
+    auto resume = [&](double beat) {  // song position at the next sixteenth, then Continue
+        const long long six = (long long)std::ceil(beat * 4.0 - 1e-9);
+        spp(0, six);
+        midiGen_.push1(0, 0xFB);
+        nextTick_ = six * 6;
+    };
+    if (!clockOn) {
+        if (clockRunning_) { midiGen_.push1(0, 0xFC); clockRunning_ = false; }
+        clockOn_ = false;
+    } else {
+        if (play && (!clockRunning_ || started)) {
+            if (b0 < 1e-9) { spp(0, 0); midiGen_.push1(0, 0xFA); nextTick_ = 0; }
+            else resume(b0);
+            clockRunning_ = true;
+        } else if (play && clockRunning_ && std::fabs(b0 - lastBlockEndBeat_) > 1e-6) {  // host jump (loop, locate)
+            midiGen_.push1(0, 0xFC);
+            resume(b0);
+        }
+        if (stopped && clockRunning_) { midiGen_.push1(0, 0xFC); clockRunning_ = false; }
+        if (play && clockRunning_) {
+            // each tick on the sample where its beat falls; a tick within 1/20 sample of the next block (rounding of the
+            // accumulated beat position) waits for that block's first sample
+            for (;;) {
+                const double at = ((double)nextTick_ / 24.0 - b0) * samplesPerBeat;
+                if (at >= n - 0.05) break;
+                if (at >= -0.05) midiGen_.push1(std::clamp((int)std::floor(at + 0.05), 0, n - 1), 0xF8);
+                ++nextTick_;
+            }
+        }
+        clockOn_ = true;
+    }
+    if (!midiSplit_) midiGen_.finish();
 }
 
 }  // namespace pnb

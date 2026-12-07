@@ -28,6 +28,11 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `bow` | `t`, `active`, `speed`, `pos`, `pressure` | main sur l'instrument (page BOW) : vitesse du geste, point de contact, force, tous 0..1 |
 | `drone` | `t`, `on` | bourdon : la piste tient les notes de l'accord en cours |
 | `bass` | `src`, `dst` | demande d'extraction de basse ; le moteur répond `bass` |
+| `tuningImport` | `scl`, `kbm?`, `name?` | importe une gamme Scala (docs/TUNING.md) ; texte UTF-8 : **chaînes** dans le plugin, **`Uint8Array`** pour le worklet ; le moteur répond `tuning` (avec `error` en cas d'échec). Le plugin sélectionne l'entrée « Importé (Scala) » et applique la référence du .kbm ; dans le navigateur, c'est l'interface qui le fait (champ `imported.suggest`) |
+| `tuningOpen` | — | **plugin** : ouvre le sélecteur de fichiers natif (.scl, .kbm) puis importe |
+| `tuningClear` | — | oublie la gamme importée |
+| `midiOut` | `on` | **worklet** : une sortie Web MIDI est choisie ; le worklet transmet alors la sortie MIDI du moteur (`midi`) et renvoie la configuration MPE / les accords MTS |
+| `midiResync` | — | la sortie MIDI a changé : configuration MPE renvoyée, touches MTS oubliées, position de l'horloge renvoyée |
 
 ## Moteur → interface
 
@@ -38,11 +43,27 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `params` | `list: [[i, v], …]` | **plugin** : paramètres modifiés par l'hôte (automation, preset) depuis la dernière trame |
 | `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |
 | `bass` | `json` (chaîne) **ou** `bytes` | `[[i, plain], …]` : valeurs **brutes** à appliquer |
+| `tuning` | `json` (chaîne) **ou** `bytes` | `pnb::tuningJson` : après `hello`, à chaque changement d'accordage, de tonique, de gamme, de dosage, de diapason, d'import ou d'état MTS-ESP. Champs : `index`, `name`, `desc`, `family`, `degree` (accordage à degrés), `steps` (touches par période), `period` (cents), `tonic`, `tonicHz`, `cents[steps]`, `mode[]` (décalages de touches depuis la tonique), `modeName`, `fixedMode`, `minor`, `registers[9]` (touche de la tonique pour Octave 0..8 : touche = `registers[o] + mode[i] + steps·k`), `pitches[]` (hauteurs accordées de la gamme au registre 4, puis la tonique une période plus haut), `imported` (`null` ou `{name, steps, period, kbm, suggest?: {tonic, diapason}}`), `error`, `mts` (0 aucun, 1 suit un maître, 2 maître) |
+| `midi` | `sr`, `chunks: [{ f, b }]` | **worklet** (si `midiOut` actif) : sortie MIDI de chaque bloc ; `f` = trame audio du début du bloc, `b` = `Uint8Array` de `[décalage u16 LE][longueur u16 LE][octets]…` (docs/MIDI.md § 6) |
 
 ## Trame `frame` (`Engine::uiFrame`, `kUiFrameSize` = 512 flottants)
 
 - `[0]` accord courant · `[1]` nombre d'accords · `[2]` temps (beats) · `[3]` crête master · `[4..7]` LFO 1-4 (−1..1)
-- `[8 + 8·t …]` pour chaque piste : pas, longueur du cycle, activité, crête, dernière note, bits du motif 0-23, 24-47, 48-63
+- `[8 + 8·t …]` pour chaque piste : pas, longueur du cycle, activité, crête, dernière note (hauteur accordée, fractionnaire), bits du motif 0-23, 24-47, 48-63
 - `[56]` rapport de vitesse de la bande · `[57]` boucle active · `[58]` lecture · `[59]` tempo · `[60]` pistes en bourdon (masque de bits)
 - `[64 … 319]` oscilloscope (256 échantillons, déclenché sur front montant) de la piste `view`
-- `[320 …]` 48 dernières notes de la piste `view` : début, fin (beats relatifs à maintenant ; 1e6 si tenue), note MIDI, vélocité
+- `[320 …]` 48 dernières notes de la piste `view` : début, fin (beats relatifs à maintenant ; 1e6 si tenue), hauteur (note MIDI fractionnaire, accordée), vélocité
+
+## Touches et hauteurs
+
+Les notes envoyées par l'interface (`noteOn`, `noteOff`, `expr`) sont des **touches** (docs/TUNING.md) : une note MIDI
+dans les accordages à 12 cases, un pas de l'accordage dans les accordages à degrés (la touche `registers[4]` est la
+tonique). Un nombre entier passe d'abord par la table .kbm d'une gamme importée (une touche muette ne joue pas). Le
+moteur renvoie des **hauteurs** (trame `ui`, champ `pitches` de `tuning`).
+
+## Fonctions JavaScript (bloc *TUNING & MIDI OUT* de `app.js`)
+
+- `window.PNB_TUNING` : `info()`, `open()`, `importFiles(fileList)`, `importText(scl, kbm, name)`, `clear()` ; événement
+  DOM `pnb-tuning` (détail = objet `tuning`). Le glisser-déposer de `.scl`/`.kbm` sur la page importe.
+- `window.PNB_MIDI` (navigateur) : `supported()`, `list()`, `select(id)`, `selected()`, `latency(ms)`, `enableSysex()` ;
+  événement DOM `pnb-midi-outputs`. Voir docs/MIDI.md.

@@ -47,6 +47,8 @@ private:
     void sendState();
     void sendParamChanges();
     void sendFrame();
+    void sendTuning();
+    void openTuningFiles();
     float watchedValue(size_t k) const;
 
     PenombreProcessor& proc_;
@@ -58,6 +60,8 @@ private:
     std::array<float, pnb::Engine::kUiFrameSize> frame_{};
     uint32_t frameSerial_ = 0, stateSerial_ = 0;
     std::string chords_;                    // last chord list sent
+    uint32_t tuningSerial_ = 0;             // tuning the page knows (PenombreProcessor::tuningSerial)
+    std::unique_ptr<juce::FileChooser> chooser_;
     bool ready_ = false;                    // the page said hello
     Browser browser_;                       // last: its options capture `this`
 

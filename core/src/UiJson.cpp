@@ -1,6 +1,7 @@
 // Penombre — JSON descriptions shared by the web worklet and the plugin's web interface.
 #include "UiJson.h"
 
+#include <cmath>
 #include <cstdio>
 
 #include "Engine.h"
@@ -93,6 +94,76 @@ std::string layoutJson(const Engine& eng) {
     return g_str;
 }
 
+
+std::string tuningJson(const TuningMap& tm, int index, bool hasImported, const Tuning* imported, const char* error,
+                       int mtsState, uint32_t version) {
+    std::string s;
+    s.reserve(4096);
+    char buf[96];
+    const Tuning& t = tm.tuning ? *tm.tuning : builtinTuning(0);
+    std::snprintf(buf, sizeof buf, "{\"version\":%u,\"index\":%d,\"name\":", version, index);
+    s += buf;
+    jsonEscape(s, t.name);
+    s += ",\"desc\":";
+    jsonEscape(s, t.desc);
+    s += ",\"family\":";
+    jsonEscape(s, tuningFamilyName(t.family));
+    std::snprintf(buf, sizeof buf, ",\"degree\":%s,\"steps\":%d,\"period\":%.4f,\"tonic\":%d,\"tonicHz\":%.3f",
+                  tm.degree ? "true" : "false", tm.P, tm.period, tm.tonic,
+                  440.0 * std::pow(2.0, ((double)tm.pitch((float)(60 + tm.tonic)) - 69.0) / 12.0));
+    s += buf;
+    s += ",\"cents\":[";
+    for (int k = 0; k < tm.P; ++k) { std::snprintf(buf, sizeof buf, "%s%.3f", k ? "," : "", tm.cents[k]); s += buf; }
+    s += "],\"mode\":[";
+    for (int k = 0; k < tm.modeSize; ++k) { std::snprintf(buf, sizeof buf, "%s%d", k ? "," : "", tm.mode[k]); s += buf; }
+    s += "],\"modeName\":";
+    jsonEscape(s, tm.modeName);
+    std::snprintf(buf, sizeof buf, ",\"fixedMode\":%s,\"minor\":%s,\"anchorC\":%s", tm.fixedMode ? "true" : "false",
+                  tm.minor ? "true" : "false", tm.anchorPc == 0 && tm.tonic != 0 && !tm.degree ? "true" : "false");
+    s += buf;
+    // tonic key of each register (octave parameter 0..8), so that key = registers[oct] + mode[i] + P * k
+    s += ",\"registers\":[";
+    for (int oct = 0; oct <= 8; ++oct) {
+        const int key = tm.degree ? tm.K0 + tm.P * tm.registerPeriods(oct) : 12 * (oct + 1) + tm.tonic;
+        std::snprintf(buf, sizeof buf, "%s%d", oct ? "," : "", key);
+        s += buf;
+    }
+    s += "],\"pitches\":[";  // the scale of register 4, tuned (fractional MIDI notes)
+    const int k4 = tm.degree ? tm.K0 : 60 + tm.tonic;
+    for (int k = 0; k <= tm.modeSize; ++k) {
+        const int key = k < tm.modeSize ? k4 + tm.mode[k] : k4 + tm.P;
+        std::snprintf(buf, sizeof buf, "%s%.4f", k ? "," : "", (double)tm.pitch((float)key));
+        s += buf;
+    }
+    s += "],\"imported\":";
+    if (hasImported && imported) {
+        s += "{\"name\":";
+        jsonEscape(s, imported->name);
+        std::snprintf(buf, sizeof buf, ",\"steps\":%d,\"period\":%.4f,\"kbm\":%s", imported->steps, imported->period,
+                      imported->hasKbm ? "true" : "false");
+        s += buf;
+        int kt = 0;
+        double hz = 440.0;
+        if (kbmReference(*imported, kt, hz)) {  // the .kbm reference, as Tonique + Diapason
+            std::snprintf(buf, sizeof buf, ",\"suggest\":{\"tonic\":%d,\"diapason\":%.4f}", kt, hz);
+            s += buf;
+        }
+        s += '}';
+    } else {
+        s += "null";
+    }
+    s += ",\"error\":";
+    jsonEscape(s, error ? error : "");
+    std::snprintf(buf, sizeof buf, ",\"mts\":%d}", mtsState);
+    s += buf;
+    return s;
+}
+
+std::string tuningJson(const Engine& e, const char* error) {
+    const int idx = (int)e.paramPlain(e.globalParam(GlobP::Tuning));
+    return tuningJson(e.tuningMap(), idx, e.hasImportedTuning(), &e.importedTuning(), error, e.externalTuningActive() ? 1 : 0,
+                      e.tuningVersion());
+}
 
 std::string chordsJson(const Engine& e) {
     std::string s = "[";

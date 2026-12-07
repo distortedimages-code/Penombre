@@ -183,6 +183,7 @@
       const items = range(s0, s1 - s0).map((k) => si(t, k));
       for (let k = 0; k < items.length; k += 8) banks.push({ name: algoName + (items.length > 8 ? ' ' + (k / 8 + 1) : ''), items: items.slice(k, k + 8) });
       banks.push({ name: 'CHANCE · LINKS', items: [si(t, SEQ.Seed), si(t, SEQ.Lock), si(t, SEQ.Follow), gi(G.KeyChord)] });
+      banks.push(...tuningBanks());
       return banks;
     }
     if (page === 'mix') {
@@ -193,6 +194,7 @@
         { name: 'PANS', items: all(MIX.Pan) },
         { name: 'ECHO SENDS', items: [...all(MIX.Echo), gi(G.Echo2Rev)] },
         { name: 'REVERB SENDS', items: all(MIX.Reverb) },
+        ...midiBanks(t),
       ];
     }
     if (page === 'effets') {
@@ -393,7 +395,8 @@
   function updateTop() {
     $('#oScene').textContent = up(tr(S.scene));
     $('#oTempo').textContent = plain(gi(G.Tempo)).toFixed(1) + ' BPM';
-    $('#oKey').textContent = up(choiceName(gi(G.Tonic))) + ' ' + (SCALE_SHORT[choiceName(gi(G.Scale))] || up(choiceEn(gi(G.Scale)))) + ' · ' + up(choiceEn(gi(G.Style))) + '   ' + choiceName(gi(G.Bpb));
+    const fixed = tuningFixedMode();  // a maqam, raga, gamelan… tuning brings its own mode in place of the scale
+    $('#oKey').textContent = up(choiceName(gi(G.Tonic))) + ' ' + (fixed || SCALE_SHORT[choiceName(gi(G.Scale))] || up(choiceEn(gi(G.Scale)))) + ' · ' + up(choiceEn(gi(G.Style))) + '   ' + choiceName(gi(G.Bpb)) + (fixed ? '' : tuningTag());
     $('#oQual').textContent = up(choiceEn(gi(G.Quality))) + ' QUALITY';
     $('#bPlay').classList.toggle('on', plain(gi(G.Play)) > 0.5);
   }
@@ -409,6 +412,13 @@
     $('#oQual').addEventListener('click', () => { const i = gi(G.Quality); setPlain(i, (plain(i) + 1) % (S.P[i].max + 1)); touch(i); });
     const menu = $('#sceneMenu');
     $('#oPath').addEventListener('click', (e) => {
+      const cb = curBank();
+      if (S.page !== 'voix' && cb.menu) {
+        e.stopPropagation();
+        if (!menu.hidden) { menu.hidden = true; return; }
+        const list = cb.menu(); if (list) showMenu(list);
+        return;
+      }
       if (S.page !== 'voix') return;
       e.stopPropagation();
       if (!menu.hidden) { menu.hidden = true; return; }
@@ -605,8 +615,9 @@
       effets: 'EFFECTS',
       modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
     }[S.page];
-    $('#oPath').textContent = path;
-    $('#oPath').classList.toggle('hot', S.page === 'voix');
+    const cb = curBank();
+    $('#oPath').textContent = cb.path ? cb.path() : path;
+    $('#oPath').classList.toggle('hot', S.page === 'voix' || !!(cb.menu && !(isPlugin && cb.name.startsWith('MIDI'))));
   }
   function engineHasLayer() { const [f, n] = engineRange(S.track); return range(f, n).some((i) => S.P[i].primary != null); }
   function setLayer(detail) { S.detail = detail; S.bank.voix = 0; buildPage(); }
@@ -661,9 +672,9 @@
       const droning = S.frame ? ((S.frame[60] | 0) >> S.track) & 1 : 0;
       const t = S.track, sc = SCALES[plain(gi(G.Scale))] || SCALES[0], tonic = plain(gi(G.Tonic));
       const base = 12 * (plain(si(t, SEQ.Octave)) + S.bowOct + 1) + tonic;
-      const notes = range(0, 8).map((k) => base + 12 * Math.floor(k / sc.length) + sc[k % sc.length]);
+      const notes = tuningScaleKeys(plain(si(t, SEQ.Octave)) + S.bowOct, 8) || range(0, 8).map((k) => base + 12 * Math.floor(k / sc.length) + sc[k % sc.length]);
       const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-      const notePad = (n) => ({ label: NAMES[n % 12] + (Math.floor(n / 12) - 1), down: () => { post({ type: 'noteOn', t, n, v: 0.75 }); }, up: () => { post({ type: 'noteOff', t, n }); } });
+      const notePad = (n) => ({ label: keyLabel(n) || NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1), down: () => { post({ type: 'noteOn', t, n, v: 0.75 }); }, up: () => { post({ type: 'noteOff', t, n }); } });
       return [{ label: 'HOLD', on: !!droning, act: () => { post({ type: 'drone', t, on: !droning }); setTimeout(updateSteps, 120); } },
         { label: 'OCT −', act: () => { S.bowOct = Math.max(-3, S.bowOct - 1); updateSteps(); } },
         { label: 'OCT +', act: () => { S.bowOct = Math.min(3, S.bowOct + 1); updateSteps(); } },
@@ -1155,8 +1166,219 @@
         else if (ty === 0xb0 && n === 74) { c.tm = v / 127; expr(c); }
       }; };
       acc.inputs.forEach(hook); acc.onstatechange = () => acc.inputs.forEach(hook);
+      midiOutAttach(acc);
     } catch (e) { /* MIDI indisponible */ }
   }
+
+  // ======================================================================= TUNING & MIDI OUT (docs/TUNING.md, docs/MIDI.md)
+  // Self-contained block. Public hooks for the interface:
+  //   window.PNB_TUNING : info() (last `tuning` message), open() (file chooser), importFiles(FileList), clear()
+  //                       (drag and drop of .scl / .kbm files on the page works everywhere)
+  //   window.PNB_MIDI   : supported(), list() -> [{id, name}], select(id | null), selected(), latency(ms?),
+  //                       enableSysex() (needed by the "MTS SysEx" MIDI pitch mode)
+  // Call sites elsewhere in this file: onMessage ('tuning', 'midi'), init (tuningRestore), setupMidi (midiOutAttach),
+  // start (midiOutContext), banksFor (tuningBanks, midiBanks), updateTop (tuningTag), BOW pads (tuningScaleKeys, keyLabel).
+  const TUN = { info: null, pendingImport: false, stored: null, KEY: 'penombre-tuning-v1' };
+  const utf8 = new TextEncoder();
+  function onTuning(m) {
+    const t = parseMaybe(m); if (!t) return;
+    TUN.info = t;
+    if (TUN.pendingImport) {
+      TUN.pendingImport = false;
+      if (t.error) flash('SCALA: ' + up(t.error));
+      else {
+        flash('SCALE LOADED · ' + up(t.imported ? t.imported.name : t.name));
+        if (!isPlugin) {  // the plugin selects it itself (PenombreProcessor::importScala)
+          const ti = pid('g.tuning'); if (ti >= 0) setPlain(ti, S.P[ti].max);
+          const sg = t.imported && t.imported.suggest;
+          if (sg) { setPlain(gi(G.Tonic), sg.tonic); const di = pid('g.diapason'); if (di >= 0) setPlain(di, clamp(sg.diapason, 400, 480)); }
+        }
+      }
+    }
+    updateTop(); if (S.page === 'voix') updateSteps(); if (S.page === 'sequence') updateBanks();
+    window.dispatchEvent(new CustomEvent('pnb-tuning', { detail: t }));
+  }
+  function tuningImportText(scl, kbm, name, select) {
+    TUN.pendingImport = !!select;
+    if (isPlugin) { post({ type: 'tuningImport', scl, kbm: kbm || '', name: name || '' }); return; }
+    post({ type: 'tuningImport', scl: utf8.encode(scl), kbm: kbm ? utf8.encode(kbm) : null });
+    TUN.stored = { scl, kbm: kbm || null, name: name || '' };
+    try { localStorage.setItem(TUN.KEY, JSON.stringify(TUN.stored)); } catch (e) { /* stockage indisponible */ }
+  }
+  async function tuningImportFiles(files) {
+    let scl = null, kbm = null, name = '';
+    for (const f of Array.from(files || [])) {
+      if (f.size > (1 << 20)) continue;  // not a scale
+      const txt = await f.text();
+      if (/\.kbm$/i.test(f.name)) kbm = txt; else if (/\.(scl|ascl|txt)$/i.test(f.name)) { scl = txt; name = f.name; }
+    }
+    if (scl == null && kbm != null && TUN.stored) { scl = TUN.stored.scl; name = TUN.stored.name; }  // a new .kbm for the scale
+    if (scl == null) { flash('SCALA: NO .SCL FILE'); return; }
+    tuningImportText(scl, kbm, name, true);
+  }
+  function tuningOpen() {
+    if (isPlugin) { post({ type: 'tuningOpen' }); return; }  // native file chooser (WebEditor)
+    const inp = el('input'); inp.type = 'file'; inp.accept = '.scl,.kbm,.ascl'; inp.multiple = true;
+    inp.addEventListener('change', () => tuningImportFiles(inp.files));
+    inp.click();
+  }
+  function tuningClear() {
+    post({ type: 'tuningClear' });
+    TUN.stored = null;
+    if (!isPlugin) {
+      try { localStorage.removeItem(TUN.KEY); } catch (e) { /* ignore */ }
+      const ti = pid('g.tuning'); if (ti >= 0 && plain(ti) === S.P[ti].max) setPlain(ti, 0);
+    }
+  }
+  function tuningRestore() {  // browser: the imported scale of the last session (its parameters come with load())
+    if (isPlugin) return;
+    try { TUN.stored = JSON.parse(localStorage.getItem(TUN.KEY) || 'null'); } catch (e) { TUN.stored = null; }
+    if (TUN.stored && TUN.stored.scl) post({ type: 'tuningImport', scl: utf8.encode(TUN.stored.scl), kbm: TUN.stored.kbm ? utf8.encode(TUN.stored.kbm) : null });
+  }
+  window.addEventListener('dragover', (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !Array.from(files).some((f) => /\.(scl|kbm|ascl)$/i.test(f.name))) return;
+    e.preventDefault(); tuningImportFiles(files);
+  });
+  /// Scale keys from the tonic of register `oct` (octave parameter), for the current tuning; null before the first message.
+  function tuningScaleKeys(oct, count) {
+    const T = TUN.info; if (!T || !T.registers || !T.mode || !T.mode.length) return null;
+    const base = T.registers[clamp(oct, 0, 8)], md = T.mode;
+    return range(0, count).map((k) => base + T.steps * Math.floor(k / md.length) + md[k % md.length]);
+  }
+  /// Pad label of a key in a degree tuning: scale degree and period ("3·1"), null for 12-key tunings.
+  function keyLabel(n) {
+    const T = TUN.info; if (!T || !T.degree) return null;
+    const rel = n - T.registers[4], p = Math.floor(rel / T.steps), off = rel - p * T.steps, d = T.mode.indexOf(off);
+    return (d >= 0 ? String(d + 1) : '·' + off) + (p ? (p > 0 ? '+' : '−') + Math.abs(p) : '');
+  }
+  function tuningFixedMode() {
+    const T = TUN.info, ti = S.L ? pid('g.tuning') : -1;
+    return T && T.fixedMode && ti >= 0 && plain(ti) && !(T.mts === 1) ? up(tr(T.name)) : null;
+  }
+  function tuningTag() {
+    const T = TUN.info, ti = S.L ? pid('g.tuning') : -1;
+    if (ti < 0 || (!plain(ti) && !(T && T.mts === 1))) return '';
+    if (T && T.mts === 1) return '   MTS-ESP';
+    return '   ' + up(tr(T ? T.name : choiceName(ti)));
+  }
+  function tuningBanks() {
+    const items = ['g.tuning', 'g.tunamt', 'g.anchor', 'g.diapason', 'g.mts'].map(pid).filter((i) => i >= 0);
+    const imp = () => (TUN.info && TUN.info.imported ? TUN.info.imported : null);
+    const path = () => 'TUNING  ▸  ' + (imp() ? up(shortName(imp().name || 'SCALA')) : 'LOAD SCALA') + ' ▾';
+    const menu = () => {
+      const list = [{ label: 'LOAD SCALA FILES…', desc: 'A .scl scale, with an optional .kbm keyboard mapping. You can also drop the files on the panel.', act: tuningOpen }];
+      if (imp()) {
+        const ti = pid('g.tuning');
+        list.push({ label: 'USE ' + up(shortName(imp().name || 'SCALA')), desc: 'The imported scale', on: ti >= 0 && plain(ti) === S.P[ti].max, act: () => { setPlain(ti, S.P[ti].max); touch(ti); } });
+        list.push({ label: 'FORGET IT', desc: 'Remove the imported scale', act: () => { tuningClear(); flash('IMPORTED SCALE REMOVED'); } });
+      }
+      list.push({ label: 'BACK TO 12-TET', desc: 'Equal temperament, as before', act: () => { const ti = pid('g.tuning'); setPlain(ti, 0); touch(ti); } });
+      return list;
+    };
+    return items.length ? [{ name: 'TUNING', items, path, menu }] : [];
+  }
+  function midiBanks(t) {
+    const p = 't' + (t + 1) + '.mix.';
+    const items = [p + 'dest', p + 'chan', p + 'transp', p + 'lo', p + 'hi', 'g.midipitch', 'g.bendrange', 'g.midiclock'].map(pid).filter((i) => i >= 0);
+    const dests = range(0, 6).map((tt) => pid('t' + (tt + 1) + '.mix.dest')).filter((i) => i >= 0);
+    const chans = range(0, 6).map((tt) => pid('t' + (tt + 1) + '.mix.chan')).filter((i) => i >= 0);
+    const path = () => {
+      if (isPlugin) return 'MIDI OUT  ▸  HOST';
+      if (!window.PNB_MIDI.supported()) return 'MIDI OUT  ▸  NO WEB MIDI ▾';
+      return 'MIDI OUT  ▸  ' + up(MO.out ? shortName(MO.out.name) : 'NONE') + ' ▾';
+    };
+    const menu = () => {
+      if (isPlugin) { flash('THE PLUGIN SENDS ITS MIDI TO THE HOST: ROUTE IT IN YOUR DAW'); return null; }
+      if (!window.PNB_MIDI.supported()) { flash('NO WEB MIDI HERE: USE CHROME OR EDGE, OR THE PLUGIN'); return null; }
+      midiOutMenu(); return null;
+    };
+    return items.length ? [{ name: 'MIDI · T' + (t + 1), items, path, menu }, { name: 'MIDI ROUTING', items: dests, path, menu }, { name: 'MIDI CHANNELS', items: chans, path, menu }] : [];
+  }
+  function shortName(n) { n = String(n).replace(/\.(scl|ascl)$/i, ''); return n.length > 18 ? n.slice(0, 17) + '…' : n; }
+  function showMenu(entries) {
+    const menu = $('#sceneMenu'); menu.innerHTML = '';
+    entries.forEach((m) => {
+      const b = el('button', m.on ? 'on' : null); b.append(document.createTextNode(m.label), el('small', null, m.desc || ''));
+      b.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = true; if (m.act) m.act(); updateBanks(); });
+      menu.append(b);
+    });
+    menu.hidden = false;
+  }
+  window.PNB_TUNING = { info: () => TUN.info, open: tuningOpen, importFiles: tuningImportFiles, importText: (scl, kbm, name) => tuningImportText(scl, kbm, name, true), clear: tuningClear };
+
+  // ---- Web MIDI output: the worklet posts each block's MIDI stamped with its audio frame; it is sent with
+  // MIDIOutput.send(data, timestamp) on the performance.now() clock, aligned with what the speakers play.
+  const MO = { access: null, out: null, id: null, latency: 0, ctx: null, sysex: false, KEY: 'penombre-midi-out' };
+  try { const st = JSON.parse(localStorage.getItem(MO.KEY) || 'null'); if (st) { MO.id = st.id || null; MO.latency = +st.latency || 0; } } catch (e) { /* ignore */ }
+  const midiPolicy = () => { const pol = document.permissionsPolicy || document.featurePolicy; return !(pol && pol.allowsFeature && !pol.allowsFeature('midi')); };
+  function midiOutSave() { try { localStorage.setItem(MO.KEY, JSON.stringify({ id: MO.id, latency: MO.latency })); } catch (e) { /* ignore */ } }
+  function midiPanic(out) {  // all notes off + reset controllers on the 16 channels
+    if (!out) return;
+    for (let c = 0; c < 16; c++) { try { out.send([0xb0 | c, 123, 0]); out.send([0xb0 | c, 120, 0]); } catch (e) { /* port closed */ } }
+  }
+  function midiOutAttach(acc) {
+    MO.access = acc;
+    try { MO.sysex = !!acc.sysexEnabled; } catch (e) { MO.sysex = false; }
+    const pick = () => {
+      const out = MO.id && acc.outputs ? acc.outputs.get(MO.id) : null;
+      if (out !== MO.out) { MO.out = out || null; post({ type: 'midiOut', on: !!MO.out }); }
+    };
+    pick();
+    acc.addEventListener('statechange', () => { pick(); window.dispatchEvent(new CustomEvent('pnb-midi-outputs')); });
+  }
+  function midiOutContext(ctx) { MO.ctx = ctx; }
+  async function midiOutMenu() {
+    if (!MO.access) { try { await setupMidi(); } catch (e) { /* refused */ } }
+    const list = [{ label: 'NONE', desc: 'Internal sound only', on: !MO.out, act: () => window.PNB_MIDI.select(null) }];
+    window.PNB_MIDI.list().forEach((o) => list.push({ label: up(o.name), desc: o.manufacturer || 'MIDI output', on: MO.out && MO.out.id === o.id,
+      act: () => { window.PNB_MIDI.select(o.id); flash('MIDI → ' + up(o.name) + ' · SET A TRACK DESTINATION TO MIDI'); } }));
+    if (!MO.access) list.push({ label: 'NO ACCESS', desc: 'The browser refused MIDI access' });
+    else if (!window.PNB_MIDI.list().length) list.push({ label: 'NO OUTPUT FOUND', desc: 'Connect a device or open a virtual MIDI port, then reopen this menu' });
+    const mp = pid('g.midipitch');
+    if (mp >= 0 && plain(mp) === 3 && !MO.sysex) list.push({ label: 'ALLOW SYSEX', desc: 'Needed by the MTS SysEx pitch mode', act: () => { window.PNB_MIDI.enableSysex().then(() => updateBanks()); } });
+    showMenu(list);
+  }
+  window.addEventListener('pnb-midi-outputs', () => { if (S.page === 'mix') updateBanks(); });
+  function onMidi(m) {
+    const out = MO.out, ctx = MO.ctx;
+    if (!out || !ctx || !m.chunks) return;
+    const now = performance.now();
+    let ts = null;
+    try { ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null; } catch (e) { ts = null; }
+    const ok = ts && ts.performanceTime > 0 && ts.contextTime > 0;
+    for (const c of m.chunks) {
+      const b = c.b; let i = 0;
+      while (i + 4 <= b.length) {
+        const off = b[i] | (b[i + 1] << 8), len = b[i + 2] | (b[i + 3] << 8); i += 4;
+        const data = b.subarray(i, i + len); i += len;
+        if (data[0] === 0xf0 && !MO.sysex) continue;  // SysEx (MTS) needs the sysex permission: enableSysex()
+        const t = (c.f + off) / m.sr;  // seconds on the audio clock
+        const at = (ok ? ts.performanceTime + (t - ts.contextTime) * 1000 : now + (t - ctx.currentTime + (ctx.outputLatency || ctx.baseLatency || 0)) * 1000) + MO.latency;
+        try { if (at <= now) out.send(data); else out.send(data, at); } catch (e) { /* port closed */ }
+      }
+    }
+  }
+  window.addEventListener('pagehide', () => midiPanic(MO.out));
+  window.PNB_MIDI = {
+    supported: () => !isPlugin && !!navigator.requestMIDIAccess && midiPolicy(),
+    list: () => (MO.access ? Array.from(MO.access.outputs.values()).map((o) => ({ id: o.id, name: o.name, manufacturer: o.manufacturer })) : []),
+    selected: () => (MO.out ? MO.out.id : null),
+    select(id) {
+      if (MO.out) midiPanic(MO.out);
+      MO.id = id || null; midiOutSave();
+      MO.out = MO.id && MO.access ? MO.access.outputs.get(MO.id) || null : null;
+      post({ type: 'midiOut', on: !!MO.out });  // the engine re-sends MPE configuration and tunings
+      return !!MO.out;
+    },
+    latency(ms) { if (ms != null) { MO.latency = clamp(+ms || 0, -200, 500); midiOutSave(); } return MO.latency; },
+    async enableSysex() {
+      if (MO.sysex || !navigator.requestMIDIAccess || !midiPolicy()) return MO.sysex;
+      try { midiOutAttach(await navigator.requestMIDIAccess({ sysex: true })); post({ type: 'midiResync' }); } catch (e) { /* refused */ }
+      return MO.sysex;
+    },
+  };
 
   // ======================================================================= boot
   function fit() {
@@ -1178,7 +1400,7 @@
     S.norm = S.P.map((d, i) => toNorm(i, d.def));
     if (!isPlugin) load();
     buildEncoders(); buildStrip(); buildChords(); buildTracks(); buildPages(); setupTop();
-    buildPage(); updateTop(); updateTracks(); setupMidi();
+    buildPage(); updateTop(); updateTracks(); setupMidi(); tuningRestore();
     post({ type: 'view', track: S.track });
   }
   function onMessage(m) {
@@ -1186,6 +1408,8 @@
     if (m.type === 'layout') { if (!S.L) init(parseMaybe(m)); return; }
     if (!S.L) return;
     if (m.type === 'ui') return onFrame(m);
+    if (m.type === 'midi') return onMidi(m);
+    if (m.type === 'tuning') return onTuning(m);
     if (m.type === 'state') {
       m.values.forEach((v, i) => { S.norm[i] = v; });
       S.mods.forEach((mm) => mm.clear());
@@ -1220,6 +1444,7 @@
       msg.textContent = 'Loading the engine…';
       const touchDevice = matchMedia('(pointer: coarse)').matches;
       const ctx = new AudioContext({ latencyHint: touchDevice ? 'balanced' : 'interactive' });
+      midiOutContext(ctx);
       const resp = await fetch('penombre.wasm');
       if (!resp.ok) throw new Error('penombre.wasm not found');
       const bytes = await resp.arrayBuffer();

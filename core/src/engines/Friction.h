@@ -138,6 +138,7 @@ public:
     }
     bool isSilent() const override;
     void setHarmony(const int* chordPcs, int numChordPcs, const int* scalePcs, int numScalePcs) override;
+    void setHarmonyPitches(const float* chord, int numChord, const float* scale, int numScale, float period) override;
     void noteExpression(float note, float pressure, float timbre, float bend) override;
     void setLiveGesture(const LiveGesture& g) override;
     void setExternalInput(const float* in, int numSamples) override;
@@ -164,6 +165,9 @@ public:
     /// Sympathetic-string tunings (Hz) for `model` and a harmony (chord / scale pitch classes): the open strings of
     /// the instrument, then chord tones over two octaves and scale tones. Returns the number of strings (<= 12).
     static int sympatheticTunings(int model, const int* chord, int nChord, const int* scale, int nScale, float* hz);
+    /// Microtonal version: chord / scale as tuned pitches (fractional MIDI notes) and the tuning's period (semitones).
+    static int sympatheticTunings(int model, const float* chord, int nChord, const float* scale, int nScale, float period,
+                                  float* hz);
 
     // ---- analysis helpers (tests)
     int activeVoices() const;
@@ -279,7 +283,8 @@ private:
     float gStrokeT_ = 0.f;  // time since the hand's stroke started
 
     // harmony -> sympathetic strings
-    int harmChord_[12] = {}, harmScale_[12] = {}, nChord_ = 0, nScale_ = 0;
+    float harmChord_[12] = {}, harmScale_[12] = {}, harmPeriod_ = 12.f;
+    int nChord_ = 0, nScale_ = 0;
     int symModel_ = -1;
     bool symDirty_ = true;
     friction::SympatheticBank sym_;

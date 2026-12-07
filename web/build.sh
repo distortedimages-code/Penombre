@@ -11,7 +11,7 @@ if [ -d "$ROOT/third_party/clouds" ]; then
   SOURCES="$SOURCES $(find "$ROOT/third_party/clouds" -name '*.cpp' | sort)"
 fi
 
-EXPORTS='["_pnb_create","_pnb_out_l","_pnb_out_r","_pnb_process","_pnb_set_param","_pnb_get_param","_pnb_get_mod_norm","_pnb_to_norm","_pnb_to_plain","_pnb_note_on","_pnb_note_off","_pnb_all_off","_pnb_live_expr","_pnb_live_gesture","_pnb_set_drone","_pnb_set_mod","_pnb_get_mod","_pnb_clear_mods","_pnb_ui_frame","_pnb_ui_frame_size","_pnb_layout_json","_pnb_chords_json","_pnb_bass_json","_pnb_malloc","_pnb_free"]'
+EXPORTS='["_pnb_create","_pnb_out_l","_pnb_out_r","_pnb_process","_pnb_set_param","_pnb_get_param","_pnb_get_mod_norm","_pnb_to_norm","_pnb_to_plain","_pnb_note_on","_pnb_note_off","_pnb_all_off","_pnb_live_expr","_pnb_live_gesture","_pnb_set_drone","_pnb_set_mod","_pnb_get_mod","_pnb_clear_mods","_pnb_ui_frame","_pnb_ui_frame_size","_pnb_layout_json","_pnb_chords_json","_pnb_bass_json","_pnb_tuning_import","_pnb_tuning_clear","_pnb_tuning_version","_pnb_tuning_json","_pnb_key_pitch","_pnb_midi_pack","_pnb_midi_buf","_pnb_midi_resync","_pnb_malloc","_pnb_free"]'
 
 em++ -std=c++17 -O3 -msimd128 -fno-exceptions -fno-rtti -fno-math-errno -ffp-contract=fast \
   -I"$ROOT/core/src" -I"$ROOT" -I"$ROOT/third_party" \

@@ -1,6 +1,8 @@
 // Penombre — base interface for every sound engine ("voix").
 #pragma once
 
+#include <cmath>
+
 #include "../Params.h"
 #include "../dsp/Dsp.h"
 
@@ -48,6 +50,18 @@ public:
     /// Called when the chord changes, and when the engine becomes the active one of its track.
     virtual void setHarmony(const int* chordPcs, int numChordPcs, const int* scalePcs, int numScalePcs) {
         (void)chordPcs; (void)numChordPcs; (void)scalePcs; (void)numScalePcs;
+    }
+
+    /// Microtonal harmony (what the engine calls): chord tones (root first) and chord-scale as tuned pitches
+    /// (fractional MIDI notes, around the 4th register) and the period of the tuning in semitones (12 = octave,
+    /// 19.02 = Bohlen-Pierce tritave). Same calls as setHarmony. The default rounds to pitch classes.
+    virtual void setHarmonyPitches(const float* chord, int numChord, const float* scale, int numScale, float period) {
+        (void)period;
+        int c[12], s[16];
+        const int nc = numChord < 12 ? numChord : 12, ns = numScale < 16 ? numScale : 16;
+        for (int i = 0; i < nc; ++i) c[i] = (((int)std::lround(chord[i])) % 12 + 12) % 12;
+        for (int i = 0; i < ns; ++i) s[i] = (((int)std::lround(scale[i])) % 12 + 12) % 12;
+        setHarmony(c, nc, s, ns);
     }
 
     /// Per-note expression (MPE controllers, polyphonic aftertouch). `note` is the note-on number.

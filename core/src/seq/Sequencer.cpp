@@ -180,7 +180,7 @@ double SeqTrack::humanDelay(const float* P, double bpm, uint64_t key) const {
 }
 
 void SeqTrack::schedule(double onBeat, double lenBeats, float note, float vel) {
-    if (note < 0.f || note > 127.f) return;
+    if (note < (float)keyLo_ || note > (float)keyHi_) return;  // keys whose pitch lies in MIDI 0..127
     lenBeats = std::max(lenBeats, 1.0 / 64.0);
     for (auto& p : pend_) {
         if (p.state == 0) {
@@ -258,11 +258,9 @@ void SeqTrack::onStep(long long n, double t, double stepDur, double bpm, const f
                       SeqTrack* const* all) {
     HarmonyContext H;
     hp.harmonyAt(t + 1e-7, H);
-    if ((int)P[SeqP::Follow] == 0) {
-        // stay on the key's scale: tonic chord, scale as chord-scale
-        parseChord(scaleIsMinor(H.scaleId) ? "i" : "I", H.chord);
-        H.chordScaleSize = scalePcs(H.scaleId, H.chordScale);
-    }
+    keyLo_ = H.keyLo();
+    keyHi_ = H.keyHi();
+    if ((int)P[SeqP::Follow] == 0) H.useKeyScale();  // stay on the key's scale: tonic chord, scale as chord-scale
     if (H.chordIndex != lastChordIdx_) { lastChordIdx_ = H.chordIndex; }
 
     switch ((SeqAlgo)(int)P[SeqP::Algo]) {
@@ -332,16 +330,17 @@ void SeqTrack::genEuclid(long long n, double t, double stepDur, double bpm, cons
     const int octave = (int)P[SeqP::Octave];
     const int nv = std::clamp((int)P[SeqP::Voicing], 1, 6);
     const int harm = std::clamp((int)P[SeqP::Harm], 0, 7);
+    const int PK = H.keysPerPeriod();
     int notes[6];
     if (harm == 6) {  // tintinnabuli: M-voice + successive chord tones above it
         notes[0] = H.degreeToMidi(d0, octave);
         int cur = notes[0];
         for (int v = 1; v < nv; ++v) {
-            int best = cur + 12;
+            int best = cur + PK;
             for (int o = -1; o <= 1; ++o)
                 for (int k = 0; k < H.chord.n; ++k) {
-                    const int base = cur - ((cur - H.tonic) % 12 + 12) % 12;
-                    const int c = base + (H.chord.root + H.chord.iv[k]) % 12 + 12 * o;
+                    const int base = cur - floorMod(cur - H.tonicRef(), PK);
+                    const int c = base + (H.chord.root + H.chord.iv[k]) % PK + PK * o;
                     if (c > cur && c < best) best = c;
                 }
             notes[v] = cur = best;
@@ -354,7 +353,7 @@ void SeqTrack::genEuclid(long long n, double t, double stepDur, double bpm, cons
     int pool[24];
     int N = 0;
     for (int o = 0; o < range; ++o)
-        for (int v = 0; v < nv; ++v) pool[N++] = notes[v] + 12 * o;
+        for (int v = 0; v < nv; ++v) pool[N++] = notes[v] + PK * o;
     std::sort(pool, pool + N);
 
     // ---- velocity / accent
@@ -380,7 +379,7 @@ void SeqTrack::genEuclid(long long n, double t, double stepDur, double bpm, cons
         const float vk = vel * (float)std::pow(P[SeqP::Pace] > 0.f ? 0.86 : 0.93, k);
         const double len = gate * (R > 0 ? std::min(stepDur, interval) : stepDur);
         if (style == 0) {  // Accord
-            const int shift = 12 * (int)(counter % range);
+            const int shift = PK * (int)(counter % range);
             for (int v = 0; v < nv; ++v) schedule(tk, len, (float)(notes[v] + shift), vk * (v == 0 ? 1.f : 0.9f));
         } else if (style == 7) {  // Arpégé (strum)
             for (int v = 0; v < N; ++v) schedule(tk + stepDur * 0.045 * v, len, (float)pool[v], vk * (1.f - 0.04f * v));
@@ -403,7 +402,7 @@ void SeqTrack::voiceLeadChord(const HarmonyContext& H, int octave, int inversion
         int bestShift = 0;
         float bestCost = 1e9f;
         int tmp[12];
-        const int center = 12 * (octave + 1) + 7;  // stay around the octave's G
+        const int center = H.registerBaseKey(octave) + H.fifthKeys();  // stay around the octave's G
         for (int s = -3; s <= 3; ++s) {
             build(s, tmp);
             float cost = 0.f;
@@ -444,6 +443,7 @@ void SeqTrack::genGlass(long long n, double t, double stepDur, double bpm, const
     for (int s = 0; s < ns; ++s) total += (long long)stageLen[s] * R;
 
     // chord tones in register, smoothly voice-led when the chord changes
+    const int PK = H.keysPerPeriod();
     int T[8];
     const int inv = (int)P[SeqP::GInversion];
     voiceLeadChord(H, octave, inv, T, 8);
@@ -465,11 +465,11 @@ void SeqTrack::genGlass(long long n, double t, double stepDur, double bpm, const
             const int baseDeg = H.rootDegree() + shift;
             int note = H.degreeToMidi(baseDeg + v, octave);
             // keep the scale figure near the voiced chord
-            while (note < T[0] - 2) note += 12;
-            while (note > T[0] + 14) note -= 12;
-            return note + 12 * octShift;
+            while (note < T[0] - H.semis(2)) note += PK;
+            while (note > T[0] + H.semis(14)) note -= PK;
+            return note + PK * octShift;
         }
-        return T[v % 8] + 12 * octShift;
+        return T[v % 8] + PK * octShift;
     };
 
     const uint64_t key = (uint64_t)n;
@@ -546,13 +546,13 @@ void SeqTrack::genFrahm(long long n, double t, double stepDur, double bpm, const
     // ---- left hand pedal bass
     const bool chordStart = std::fabs(t - H.chordStartBeat) < 1e-6;
     const bool barStart = std::fabs(std::fmod(t, (double)bpb)) < 1e-6;
+    const int PK = H.keysPerPeriod();
     if (P[SeqP::FBass] > 0.5f && (chordStart || barStart)) {
-        const int bassPc = (H.tonic + H.chord.bass) % 12;
-        const int bass = 12 * (octave - 1) + bassPc;  // two octaves below the ostinato register
+        const int bass = H.pcKey(H.chord.bass, H.registerBaseKey(octave - 2));  // two octaves below the ostinato register
         const float v = baseVel * dyn * (chordStart ? 0.85f : 0.6f);
         const double len = chordStart ? H.chordLengthBeats : std::min((double)bpb, chordEnd - t);
         schedule(t, len, (float)bass, v);
-        if (chordStart && P[SeqP::FDensity] > 0.5f && sw > 0.5f) schedule(t + 0.01, len, (float)(bass + 12), v * 0.7f);
+        if (chordStart && P[SeqP::FDensity] > 0.5f && sw > 0.5f) schedule(t + 0.01, len, (float)(bass + PK), v * 0.7f);
     }
 
     // ---- breathing rests at the end of some phrases
@@ -571,8 +571,8 @@ void SeqTrack::genFrahm(long long n, double t, double stepDur, double bpm, const
                 int cand[12][2], nc = 0;
                 for (int i = 0; i < 4; ++i)
                     for (int k2 = i + 1; k2 < 5; ++k2) {
-                        const int iv = T[k2] - T[i];
-                        if (iv >= 3 && iv <= 7 && nc < 12) { cand[nc][0] = i; cand[nc][1] = k2; ++nc; }
+                        const double iv = H.intervalCents(T[i], T[k2]);  // a third to a fifth
+                        if (iv >= 250.0 && iv <= 750.0 && nc < 12) { cand[nc][0] = i; cand[nc][1] = k2; ++nc; }
                     }
                 if (nc > 0) {
                     const int sel = (int)(rnd(34u, (uint64_t)H.chordIndex + 1000u * pkey) * (float)nc) % nc;
@@ -625,9 +625,10 @@ void SeqTrack::genFrahm(long long n, double t, double stepDur, double bpm, const
             const bool suspension = (k == 0) && rnd(47u, mkey) < 0.3f;
             if (suspension) note = H.degreeToMidi(deg + 1, octave);
             // keep the singing voice in a comfortable upper register
-            const int loM = 12 * (octave + 1) + 7, hiM = 12 * (octave + 2) + 12;
-            while (note < loM) note += 12;
-            while (note > hiM) note -= 12;
+            const int loM = H.registerBaseKey(octave) + H.semis(7);
+            const int hiM = std::max(loM + H.semis(17), loM + PK);
+            while (note < loM) note += PK;
+            while (note > hiM) note -= PK;
             if (last) note = H.nearestChordTone(note);
             const double nextOn = (k + 1 < count) ? rh[k + 1] * (double)phraseSteps * stepDur : phraseSteps * stepDur * 0.95;
             const double len = std::max(stepDur, nextOn - rh[k] * phraseSteps * stepDur) * (1.0 + 0.4 * ped);
@@ -642,43 +643,44 @@ void SeqTrack::genFrahm(long long n, double t, double stepDur, double bpm, const
 int SeqTrack::bassPitch(int style, double t, double stepDur, const float* P, const HarmonyContext& H, SeqTrack* src,
                         int srcLowNote, bool onBeat) {
     const int octave = (int)P[SeqP::Octave];
-    const int base = 12 * (octave + 1);
-    const int rootPc = (H.tonic + (H.chord.slash ? H.chord.bass : H.chord.root)) % 12;
-    const int root = base + rootPc;
-    const int fifth = base + (rootPc + 7) % 12 + ((rootPc + 7) >= 12 ? 0 : 0);
+    const int PK = H.keysPerPeriod();
+    const int base = H.registerBaseKey(octave);
+    const int rootOff = H.chord.slash ? H.chord.bass : H.chord.root;
+    const int root = H.pcKey(rootOff, base);
+    const int fifth = H.pcKey(rootOff + H.fifthKeys(), base);
     const long long stepInChord = (long long)std::llround((t - H.chordStartBeat) / stepDur);
     const uint64_t key = (uint64_t)std::llround(t * 96.0);
-    auto fold = [&](int nnote) { while (nnote < base - 3) nnote += 12; while (nnote > base + 12) nnote -= 12; return nnote; };
+    const int below = H.semis(3);
+    auto fold = [&](int nnote) { while (nnote < base - below) nnote += PK; while (nnote > base + PK) nnote -= PK; return nnote; };
     switch (style) {
         case 0: return root;                                         // Fondamentale
-        case 1: return base + H.tonic % 12;                          // Pédale
+        case 1: return H.pcKey(0, base);                             // Pédale
         case 2: {                                                    // Suiveuse
             if (srcLowNote < 0) return root;
-            const int pc = srcLowNote % 12;
-            if (onBeat && !H.chord.contains((pc - H.tonic + 12) % 12)) return root;
-            return base + pc;
+            if (onBeat && !H.chord.contains(floorMod(srcLowNote - H.tonicRef(), PK))) return root;
+            return base + floorMod(srcLowNote - base, PK);
         }
         case 3: {                                                    // Pulsation
             if (onBeat) return root;
             const float r = rnd(51u, key);
             if (r < 0.12f) return fold(fifth);
-            if (r < 0.2f) return root + 12;
+            if (r < 0.2f) return root + PK;
             return root;
         }
         case 4: {                                                    // Marche (walking)
             const double toNext = (H.chordStartBeat + H.chordLengthBeats) - t;
             if (stepInChord == 0) return root;
             if (toNext <= stepDur + 1e-6) {
-                const int nextRoot = fold(base + (H.tonic + H.nextChord.root) % 12);
-                return H.snapToScale(nextRoot + (rnd(52u, key) < 0.5f ? 2 : -1));
+                const int nextRoot = fold(H.pcKey(H.nextChord.root, base));
+                return H.snapToScale(nextRoot + (rnd(52u, key) < 0.5f ? H.semis(2) : H.semis(-1)));
             }
             static const int walkIdx[4] = {0, 1, 2, 1};
             const int k = walkIdx[stepInChord % 4];
-            return fold(base + (H.tonic + H.chord.root + H.chord.iv[k % H.chord.n]) % 12);
+            return fold(H.pcKey(H.chord.root + H.chord.iv[k % H.chord.n], base));
         }
-        case 5: return (stepInChord % 2 == 0) ? root : root + 12;    // Octaves
+        case 5: return (stepInChord % 2 == 0) ? root : root + PK;    // Octaves
         case 6: {                                                    // Glass broken octave/fifth
-            static const int pat[4] = {0, 7, 12, 7};
+            const int pat[4] = {0, H.fifthKeys(), PK, H.fifthKeys()};
             return root + pat[stepInChord % 4];
         }
         case 7: {                                                    // Contrepoint (contrary motion)
@@ -692,10 +694,10 @@ int SeqTrack::bassPitch(int style, double t, double stepDur, const float* P, con
             if (dir == 0) return fold(prev);
             // next chord tone in the opposite direction
             int best = root;
-            int bestD = 99;
+            int bestD = 1 << 30;
             for (int o = -1; o <= 1; ++o)
                 for (int k = 0; k < H.chord.n; ++k) {
-                    const int c = base + (H.tonic + H.chord.root + H.chord.iv[k]) % 12 + 12 * o;
+                    const int c = H.pcKey(H.chord.root + H.chord.iv[k], base) + PK * o;
                     const int d = (c - prev) * (-dir);
                     if (d > 0 && d < bestD) { bestD = d; best = c; }
                 }
@@ -772,6 +774,8 @@ void SeqTrack::genBassFromOnsets(double b0, double b1, double bpm, const float* 
         if (rnd(64u, key) > std::max(0.15f, P[SeqP::BDensity]) * 1.2f) continue;
         HarmonyContext H;
         hp.harmonyAt(first.beat + 1e-7, H);
+        keyLo_ = H.keyLo();
+        keyHi_ = H.keyHi();
         const bool onBeat = std::fabs(std::fmod(first.beat, 1.0)) < 0.02;
         const int note = bassPitch((int)P[SeqP::BStyle], first.beat, stepDur, P, H, src, low, onBeat);
         const bool glide = P[SeqP::BGlide] > 0.5f;
