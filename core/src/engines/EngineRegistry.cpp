@@ -3,6 +3,7 @@
 #include "BowedString.h"
 #include "Choir.h"
 #include "FeltPiano.h"
+#include "Friction.h"
 #include "Minotaure.h"
 #include "ModalObject.h"
 #include "Ondes.h"
@@ -22,6 +23,7 @@ const EngineDesc kEngines[kNumEngineTypes] = {
     {Minotaure::kId, Minotaure::kName, &Minotaure::addParams, &make<Minotaure>},
     {Ondes::kId, Ondes::kName, &Ondes::addParams, &make<Ondes>},
     {Choir::kId, Choir::kName, &Choir::addParams, &make<Choir>},
+    {Friction::kId, Friction::kName, &Friction::addParams, &make<Friction>},
 };
 }  // namespace
 

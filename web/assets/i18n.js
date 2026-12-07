@@ -28,6 +28,8 @@ window.PNB_EN = {
   'Pupitre': 'Section', 'Mode': 'Mode', 'Excitateur': 'Exciter', 'Résonateur': 'Resonator', 'Matériau': 'Material',
   'Inharmonie': 'Inharmonic', 'Micro': 'Pickup', 'Taille': 'Size', 'Modes': 'Modes', 'Trémolo': 'Tremolo',
   'Profondeur': 'Depth',
+  // friction (modal bowed string)
+  'Force': 'Force', 'Colophane': 'Rosin', 'Thermique': 'Thermal', 'Grain': 'Grain', 'Amorti aigu': 'HF damping',
   // poly 60 / minotaure
   'Scie': 'Saw', 'Pulse': 'Pulse', 'Largeur PW': 'Pulse width', 'Source PWM': 'PWM source', 'Sub': 'Sub', 'HPF': 'HPF',
   'Coupure': 'Cutoff', 'Env VCF': 'VCF env', 'LFO→VCF': 'LFO→VCF', 'Suivi clav.': 'Key track', 'Vél→VCF': 'Vel→VCF',
@@ -67,7 +69,8 @@ window.PNB_EN = {
   'Cascade': 'Cascade', 'Pulsation': 'Pulse', 'Dyades': 'Dyads', 'Piste 1': 'Track 1', 'Piste 2': 'Track 2',
   'Piste 3': 'Track 3', 'Piste 4': 'Track 4', 'Piste 5': 'Track 5', 'Piste 6': 'Track 6', 'Fondamentale': 'Root',
   'Suiveuse': 'Follower', 'Octaves': 'Octaves', 'Contrepoint': 'Counterpoint', 'Propre': 'Own', 'Accords': 'Chords',
-  'Archet': 'Bow', 'Matière': 'Matter', 'Ondes': 'Ondes', 'Chœur': 'Choir', 'Minotaure': 'Minotaure', 'Poly 60': 'Poly 60',
+  'Archet': 'Bow', 'Friction': 'Friction', 'Corde nue': 'Bare string', 'Boyau': 'Gut', 'Synthétique': 'Synthetic',
+  'Acier': 'Steel', 'Matière': 'Matter', 'Ondes': 'Ondes', 'Chœur': 'Choir', 'Minotaure': 'Minotaure', 'Poly 60': 'Poly 60',
   'Feutre droit': 'Felt upright', 'Feutre épais': 'Thick felt', 'Droit': 'Upright', 'Queue': 'Grand', 'Violon': 'Violin',
   'Alto': 'Viola', 'Violoncelle': 'Cello', 'Contrebasse': 'Double bass', 'Violon intime': 'Intimate violin', 'Viole': 'Viol',
   'Poly': 'Poly', 'Mono legato': 'Mono legato', 'Maillet': 'Mallet', 'Marteau': 'Hammer', 'Pincé': 'Pluck',
