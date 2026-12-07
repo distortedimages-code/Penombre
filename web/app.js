@@ -16,8 +16,8 @@
   const LFOC = ['#3fd6b4', '#a879ff', '#f2c94c', '#4f8dff'];
   const SEQ = { Algo: 0, Mute: 1, Follow: 2, Division: 3, Octave: 4, Velocity: 5, Gate: 6, Swing: 7, Human: 8, Prob: 9, Seed: 10, Lock: 11, Steps: 12, Pulses: 13, BSource: 43 };
   const ALGO_RANGES = [[12, 28], [28, 34], [34, 43], [43, 48]];
-  const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4 };
-  const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14 };
+  const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4, Space: 5, Body: 6, BodyMix: 7, BodySize: 8 };
+  const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14, SpaceRet: 15, Echo2Space: 16 };
   const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['bow', 'BOW'], ['mix', 'MIX'], ['effets', 'FX'], ['modulation', 'MOD']];
   // scale intervals, in the engine's ScaleId order (Majeur, Mineur, Dorien, ...)
   const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11],
@@ -189,10 +189,12 @@
       const all = (k) => range(0, 6).map((tt) => mi(tt, k));
       return [
         { name: 'TRACK ' + (t + 1), items: [mi(t, MIX.Level), mi(t, MIX.Pan), mi(t, MIX.Echo), mi(t, MIX.Reverb), gi(G.EchoRet), gi(G.RevRet), gi(G.Echo2Rev)] },
+        { name: 'SPACE · BODY ' + (t + 1), items: [mi(t, MIX.Space), gi(G.SpaceRet), gi(G.Echo2Space), mi(t, MIX.Body), mi(t, MIX.BodyMix), mi(t, MIX.BodySize)] },
         { name: 'LEVELS', items: [...all(MIX.Level), gi(G.EchoRet), gi(G.RevRet)] },
         { name: 'PANS', items: all(MIX.Pan) },
         { name: 'ECHO SENDS', items: [...all(MIX.Echo), gi(G.Echo2Rev)] },
         { name: 'REVERB SENDS', items: all(MIX.Reverb) },
+        { name: 'SPACE SENDS', items: [...all(MIX.Space), gi(G.SpaceRet), gi(G.Echo2Space)] },
       ];
     }
     if (page === 'effets') {
@@ -202,6 +204,8 @@
         { name: 'WOW · WEAR', items: ids('fx.echo.', ['wow', 'flutter', 'wear', 'hiss', 'bias', 'erase', 'degrade', 'width']) },
         { name: 'MOTOR · LOOP', items: ids('fx.echo.', ['motor', 'inertia', 'varispeed', 'loop', 'looplen', 'overdub', 'freeze', 'reverse']) },
         { name: 'REVERB', items: ids('fx.rev.', ['predelay', 'time', 'diffusion', 'damping', 'width', 'mod', 'shimmer', 'color']) },
+        { name: 'SPACE', items: ids('fx.space.', ['ir', 'predelay', 'size', 'decay', 'damping', 'lowcut', 'highcut', 'width']) },
+        { name: 'SPACE · AIR', items: [...ids('fx.space.', ['proximity', 'air']), gi(G.SpaceRet), gi(G.Echo2Space)] },
         { name: 'MASTER', items: ids('fx.master.', ['tone', 'glue', 'warmth', 'ceiling', 'volume']) },
       ].filter((b) => b.items.length);
     }
@@ -1091,6 +1095,7 @@
     buildEncoders(); buildStrip(); buildChords(); buildTracks(); buildPages(); setupTop();
     buildPage(); updateTop(); updateTracks(); setupMidi();
     post({ type: 'view', track: S.track });
+    loadImpulses();  // Espace / Corps (browser only)
   }
   function onMessage(m) {
     if (!m || !m.type) return;
@@ -1116,6 +1121,28 @@
     if (m.type === 'bass') { const ch = parseMaybe(m) || []; ch.forEach(([i, v]) => setPlain(i, v)); flash('BASS EXTRACTED'); }
   }
 
+  // ======================================================================= impulse responses (Espace / Corps)
+  // Browser only: the plugin loads them itself. The engine lists the files (layout "impulses", slot = index);
+  // they are fetched with relative URLs (ir/<file>), decoded on the main thread (decodeAudioData resamples to
+  // the context rate) and transferred to the worklet one by one, the room in use first.
+  let irCtx = null, irNode = null, irStarted = false;
+  async function loadImpulses() {
+    if (irStarted || isPlugin || !irCtx || !irNode || !S.L || !S.L.impulses) return;
+    irStarted = true;
+    const cur = pid('fx.space.ir'), first = cur >= 0 ? plain(cur) : 0;
+    const order = S.L.impulses.map((d, i) => i).sort((a, b) => (a === first ? -1 : b === first ? 1 : a - b));
+    for (const slot of order) {
+      try {
+        const resp = await fetch('ir/' + S.L.impulses[slot].file);
+        if (!resp.ok) continue;
+        const buf = await irCtx.decodeAudioData(await resp.arrayBuffer());
+        const L = buf.getChannelData(0).slice();
+        const R = buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0).slice();
+        irNode.port.postMessage({ type: 'impulse', slot, L, R, sr: buf.sampleRate }, [L.buffer, R.buffer]);
+      } catch (e) { /* a file that cannot be read only leaves its room or body silent */ }
+    }
+  }
+
   fit();
   if (isPlugin) {
     window.__JUCE__.backend.addEventListener('pnb', onMessage);
@@ -1139,6 +1166,7 @@
       node.port.onmessage = (e) => onMessage(e.data);
       node.onprocessorerror = () => { msg.textContent = 'Audio engine error.'; $('#start').hidden = false; };
       node.connect(ctx.destination);
+      irCtx = ctx; irNode = node;  // Espace / Corps: impulse responses are loaded once the layout is known
       await ctx.resume();
       post = (m) => node.port.postMessage(m);
       post({ type: 'hello' });

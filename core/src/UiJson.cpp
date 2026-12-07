@@ -82,6 +82,15 @@ std::string layoutJson(const Engine& eng) {
         }
         g_str += "]}";
     }
+    // impulse responses to load (assets/ir, served as ir/<file> by the web build): slot = array index
+    g_str += "],\"impulses\":[";
+    for (int i = 0; i < kNumImpulses; ++i) {
+        if (i) g_str += ',';
+        g_str += "{\"file\":"; jsonEscape(g_str, kImpulses[i].file);
+        g_str += ",\"name\":"; jsonEscape(g_str, kImpulses[i].name);
+        std::snprintf(buf, sizeof buf, ",\"kind\":%d}", kImpulses[i].kind);
+        g_str += buf;
+    }
     g_str += "]}";
     return g_str;
 }

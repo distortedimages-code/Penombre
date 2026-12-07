@@ -70,5 +70,14 @@ PNB_EXPORT const char* pnb_bass_json(int src, int dst) {
     return g_str.c_str();
 }
 
+/// Impulse response `slot` (kImpulses, layout JSON "impulses"): decoded samples at their own sample rate.
+/// Called from the worklet's message handler, between two audio blocks: it copies and analyses the IR
+/// (a few ms for the longest room, once per file at start-up); the kernels are then built in small slices
+/// inside pnb_process().
+PNB_EXPORT int pnb_set_impulse(int slot, const float* L, const float* R, int frames, double sampleRate) {
+    return g_engine->setImpulse(slot, L, R, frames, sampleRate) ? 1 : 0;
+}
+PNB_EXPORT int pnb_num_impulses() { return pnb::kNumImpulses; }
+
 PNB_EXPORT void* pnb_malloc(int n) { return new char[(size_t)n]; }
 PNB_EXPORT void pnb_free(void* p) { delete[] static_cast<char*>(p); }

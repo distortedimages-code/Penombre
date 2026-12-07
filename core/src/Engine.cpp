@@ -83,7 +83,7 @@ void Engine::buildLayout() {
         b.choice("quality", "Qualité", {"Éco", "Haute", "Ultra"}, 1);
         b.setSection("Retours");
         b.f("echoret", "Retour écho", 0.f, 1.5f, 0.8f);
-        b.f("revret", "Retour réverbe", 0.f, 1.5f, 0.85f);
+        b.f("revret", "Retour réverbe", 0.f, 1.5f, 0.65f);  // the Espace room now carries part of the space
         b.f("echo2rev", "Écho→Réverbe", 0.f, 1.f, 0.3f);
         b.f("spaceret", "Retour espace", 0.f, 1.5f, 0.9f);
         b.f("echo2space", "Écho→Espace", 0.f, 1.f, 0.2f);
@@ -191,6 +191,7 @@ void Engine::prepare(double sampleRate, int maxBlock) {
     space_->prepare(sr_, maxBlock_);
     master_->prepare(sr_, maxBlock_);
     for (auto& tr : tracks_) tr.corps->prepare(sr_, maxBlock_);
+    spaceHarmony_ = 0;  // retune the sympathetic strings at the next block
     // the IRs already loaded are ready from the first block (not real-time: we are in prepare)
     finishImpulseBuilds();
     prepared_ = true;
@@ -624,6 +625,10 @@ void Engine::process(float* outL, float* outR, int n) {
         if (play) uiChordIndex_ = H.chordIndex;
         updateHarmony(H);
         updateDrones(H);
+        if (spaceHarmony_ != harmVersion_) {
+            space_->setHarmony(harmPcs_, numHarmPcs_);
+            spaceHarmony_ = harmVersion_;
+        }
     }
     wasPlaying_ = play;
     playing_ = play;

@@ -20,18 +20,15 @@ float schroederT(const std::vector<float>& x, double sr) {
         e[i] = acc;
     }
     if (acc <= 0.0) return 0.f;
-    const double e0 = e[0];
-    auto at = [&](double db) -> long {
-        const double thr = e0 * std::pow(10.0, db / 10.0);
-        for (size_t i = 0; i < n; ++i)
-            if (e[i] < thr) return (long)i;
-        return -1;
-    };
-    const long i5 = at(-5.0);
-    for (const double span : {30.0, 20.0, 10.0}) {
-        const long ie = at(-5.0 - span);
-        if (i5 >= 0 && ie > i5) return (float)((double)(ie - i5) / sr * 60.0 / span);
-    }
+    // the backward integral decreases: one forward pass finds the -5, -15, -25, -35 dB points
+    double thr[4];
+    for (int k = 0; k < 4; ++k) thr[k] = e[0] * std::pow(10.0, (-5.0 - 10.0 * k) / 10.0);
+    long at[4] = {-1, -1, -1, -1};
+    int k = 0;
+    for (size_t i = 0; i < n && k < 4; ++i)
+        while (k < 4 && e[i] < thr[k]) at[k++] = (long)i;
+    for (int j = 3; j >= 1; --j)  // T30, else T20, else T10
+        if (at[0] >= 0 && at[j] > at[0]) return (float)((double)(at[j] - at[0]) / sr * 60.0 / (10.0 * j));
     return 0.f;
 }
 }  // namespace
@@ -69,7 +66,7 @@ void ImpulseBank::analyse(const float* L, const float* R, int frames, double sam
     for (int k = 0; k < 3; ++k) t60[k] = schroederT(b[k], sampleRate);
 }
 
-bool ImpulseBank::set(int slot, const float* L, const float* R, int frames, double sampleRate) {
+bool ImpulseBank::set(int slot, const float* L, const float* R, int frames, double sampleRate, const float* t60) {
     if (slot < 0 || slot >= kNumImpulses || !L || frames <= 0 || !(sampleRate > 0.0)) return false;
     std::unique_ptr<ImpulseData> d(new ImpulseData());
     const float g = kImpulses[slot].gain;
@@ -81,7 +78,12 @@ bool ImpulseBank::set(int slot, const float* L, const float* R, int frames, doub
     }
     d->frames = frames;
     d->sampleRate = sampleRate;
-    if (kImpulses[slot].kind == 0) analyse(d->L.data(), d->R.data(), frames, sampleRate, d->t60);
+    if (kImpulses[slot].kind == 0) {
+        if (t60 && t60[1] > 0.f)
+            for (int b = 0; b < 3; ++b) d->t60[b] = t60[b];
+        else
+            analyse(d->L.data(), d->R.data(), frames, sampleRate, d->t60);
+    }
     std::lock_guard<std::mutex> lock(writers_);
     ImpulseData* raw = d.get();
     owned_.push_back(std::move(d));

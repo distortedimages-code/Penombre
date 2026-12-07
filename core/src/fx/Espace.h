@@ -17,6 +17,10 @@
 //                the convolution levels are mixed with separate gains.
 // * Air        : the room's own tone: very quiet pink noise, slowly breathing, sent through the room
 //                (so it takes the colour of the space), like the "silence" of a real recording.
+// * Sympathie  : sympathetic strings in the room, like a piano with the sustain pedal down: 12 damped
+//                waveguide strings tuned to the current chord (4 chord tones x 3 octaves, C3..B5), excited by
+//                the send, whose ringing goes into the room. On a chord change the strings in use are damped
+//                in 0.25 s while a second bank, tuned to the new chord, takes over (no retuning glitch).
 //
 // Taille / Déclin / Amortiss. / Espace rebuild the kernel (shape + partition FFTs, a few tens of Mflop for a
 // 5 s room) in small steps inside service(), then the convolver cross-fades to it: no allocation, no click.
@@ -36,7 +40,9 @@ public:
     static constexpr const char* kId = "space";
     static constexpr const char* kName = "Espace";
 
-    enum Param { kIr = 0, kPreDelay, kSize, kDecay, kDamping, kLowCut, kHighCut, kWidth, kProximity, kAir, kNumParams };
+    enum Param {
+        kIr = 0, kPreDelay, kSize, kDecay, kDamping, kLowCut, kHighCut, kWidth, kProximity, kAir, kSympathy, kNumParams
+    };
 
     static void addParams(ParamBuilder& b);
     static constexpr float kMaxPreDelayMs = 250.f;
@@ -51,6 +57,8 @@ public:
     void process(float* L, float* R, int n);
     /// Kernel builds, spread over the audio blocks: about `budget` flops per call.
     void service(double budget);
+    /// Current chord (absolute pitch classes, root first) for the sympathetic strings.
+    void setHarmony(const int* pcs, int n);
 
     int latencySamples() const { return conv_.latency(); }
     bool ready() const { return conv_.active() != nullptr; }
@@ -94,9 +102,23 @@ private:
     // air
     Rng rng_;
     float pink_[3] = {0.f, 0.f, 0.f}, pinkA_[3] = {0.f, 0.f, 0.f};
-    float airLevel_ = 0.f, airMod_ = 0.f, airModT_ = 0.f, airModA_ = 0.f;
+    float airMod_ = 0.f, airModT_ = 0.f, airModA_ = 0.f;
     Smoother air_;
     int airCount_ = 0;
+    // sympathetic strings: two banks (current chord / previous chord, damping)
+    static constexpr int kStrings = 12;
+    struct String {
+        float* buf = nullptr;
+        int w = 0;
+        float delay = 0.f, fb = 0.f, fbDamped = 0.f, lp = 0.f;
+        bool on = false, damped = false;
+    };
+    String str_[2][kStrings];
+    std::vector<float> strMem_;
+    int strMask_ = 0, strBank_ = 0;
+    float sympLp_ = 0.f;
+    Smoother symp_;
+    void tuneBank(int b, const int* pcs, int n);
 };
 
 /// "Corps": an instrument body (short measured IR) as a per-track insert, zero latency.

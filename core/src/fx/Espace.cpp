@@ -35,6 +35,7 @@ void Espace::addParams(ParamBuilder& b) {
     checkIdx(b.f("width", "Largeur", 0.f, 150.f, 100.f, 1.f, "%"), kWidth, "width");
     checkIdx(b.f("proximity", "Proximité", -100.f, 100.f, 0.f, 1.f, "%"), kProximity, "proximity");
     checkIdx(b.f("air", "Air", 0.f, 100.f, 0.f, 1.f, "%"), kAir, "air");
+    checkIdx(b.f("sympathy", "Sympathie", 0.f, 100.f, 0.f, 1.f, "%"), kSympathy, "sympathy");
 }
 
 void Espace::prepare(double sampleRate, int maxBlock) {
@@ -66,6 +67,17 @@ void Espace::prepare(double sampleRate, int maxBlock) {
     for (int k = 0; k < 3; ++k) pinkA_[k] = 1.f - std::exp(-kTwoPi * fcs[k] / sr);
     airModA_ = 1.f - std::exp(-1.f / (1.2f * sr));
     rng_.seed(0x51A7Eu);
+    // sympathetic strings: delay lines long enough for C3 (130.8 Hz)
+    const int len = nextPow2((int)std::ceil(sr / 120.f) + 4);
+    strMask_ = len - 1;
+    strMem_.assign((size_t)(2 * kStrings * len), 0.f);
+    for (int b = 0; b < 2; ++b)
+        for (int k = 0; k < kStrings; ++k) {
+            str_[b][k] = String();
+            str_[b][k].buf = strMem_.data() + (size_t)((b * kStrings + k) * len);
+        }
+    strBank_ = 0;
+    symp_.setTime(0.1f, sr);
     first_ = true;
     reset();
 }
@@ -77,6 +89,39 @@ void Espace::reset() {
     for (float& v : pink_) v = 0.f;
     airMod_ = airModT_ = 0.f;
     airCount_ = 0;
+    std::fill(strMem_.begin(), strMem_.end(), 0.f);
+    for (auto& bank : str_)
+        for (auto& st : bank) st.lp = 0.f;
+    sympLp_ = 0.f;
+}
+
+void Espace::tuneBank(int b, const int* pcs, int n) {
+    const float sr = (float)sr_;
+    int k = 0;
+    for (int oct = 0; oct < 3; ++oct)
+        for (int i = 0; i < 4; ++i, ++k) {
+            String& st = str_[b][k];
+            std::fill(st.buf, st.buf + strMask_ + 1, 0.f);
+            st.lp = 0.f;
+            st.damped = false;
+            st.on = n > 0;
+            if (!st.on) continue;
+            const int pc = ((pcs[i % n] % 12) + 12) % 12;
+            const float f = midiToHz((float)(48 + 12 * oct + pc));
+            // loop = read delay (d + 1) + one-pole low-pass (group delay (1 - 0.55) / 0.55 at low frequencies)
+            st.delay = std::min((float)strMask_ - 2.f, sr / f - 1.f - 0.818f);
+            const float t60 = 4.f / std::sqrt(f / 130.f);                // higher strings ring shorter
+            st.fb = std::pow(10.f, -3.f * (sr / f) / (t60 * sr));         // loop gain per period
+            st.fbDamped = std::pow(10.f, -3.f * (sr / f) / (0.25f * sr)); // pedal lifted: T60 0.25 s
+        }
+}
+
+void Espace::setHarmony(const int* pcs, int n) {
+    if (strMem_.empty()) return;
+    // the strings of the old chord are damped (pedal lifted), the other bank takes the new chord
+    for (auto& st : str_[strBank_]) st.damped = true;
+    strBank_ ^= 1;
+    tuneBank(strBank_, pcs, std::min(n, 6));
 }
 
 void Espace::setParams(const float* p) {
@@ -97,7 +142,7 @@ void Espace::setParams(const float* p) {
         lowHz_.reset(p[kLowCut]);
         highHz_.reset(p[kHighCut]);
         const float a = clampf(p[kAir] * 0.01f, 0.f, 1.f);
-        air_.reset(a * a);
+        air_.reset(a);
         first_ = false;
     }
 }
@@ -145,7 +190,9 @@ void Espace::process(float* L, float* R, int n) {
     const float preT = std::max(0.f, clampf(prm_[kPreDelay], 0.f, kMaxPreDelayMs) * 0.001f * sr - (float)latencySamples());
     const float wT = clampf(prm_[kWidth] * 0.01f, 0.f, 1.5f);
     const float airPct = clampf(prm_[kAir] * 0.01f, 0.f, 1.f);
-    const float airT = airPct * airPct;
+    const float airT = airPct;
+    const float sy = clampf(prm_[kSympathy] * 0.01f, 0.f, 1.f);
+    const float syT = sy;
     // ---- filters (control rate)
     const float lo = lowHz_.tick(clampf(prm_[kLowCut], 20.f, 1000.f));
     const float hi = highHz_.tick(clampf(prm_[kHighCut], 1000.f, 20000.f));
@@ -178,7 +225,28 @@ void Espace::process(float* L, float* R, int n) {
                 const float w = rng_.bi();
                 for (int b = 0; b < 3; ++b) pink_[b] += pinkA_[b] * (w - pink_[b]);
                 const float pinkS = 2.2f * pink_[0] + 1.1f * pink_[1] + 0.55f * pink_[2] + 0.1f * w;
-                x += 0.008f * a * std::exp(airMod_) * pinkS;  // full scale: about -45 dBFS rms
+                x += 0.014f * a * std::exp(airMod_) * pinkS;  // full scale: about -40 dBFS rms
+            }
+            // sympathetic strings, excited by the dry send, ringing into the room
+            const float sg = symp_.tick(syT);
+            if (sg > 1e-6f || sympLp_ != 0.f) {
+                const float ex = 0.03f * sg * 0.5f * (l[i] + r[i]);
+                float sum = 0.f;
+                for (auto& bank : str_)
+                    for (auto& st : bank) {
+                        if (!st.on) continue;
+                        const float d = st.delay;
+                        const int di = (int)d;
+                        const float fr = d - (float)di;
+                        const float s0 = st.buf[(st.w - di) & strMask_], s1 = st.buf[(st.w - di - 1) & strMask_];
+                        const float y = s0 + fr * (s1 - s0);
+                        st.lp += 0.55f * (y - st.lp);
+                        st.w = (st.w + 1) & strMask_;
+                        st.buf[st.w] = flushDenorm((st.damped ? 0.f : ex) + (st.damped ? st.fbDamped : st.fb) * st.lp);
+                        sum += y;
+                    }
+                sympLp_ = flushDenorm(sum);
+                x += 0.5f * sum;
             }
             mono_[(size_t)i] = x;
         }

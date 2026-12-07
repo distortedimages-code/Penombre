@@ -33,7 +33,8 @@ public:
     ImpulseBank& operator=(const ImpulseBank&) = delete;
 
     /// Any thread but the audio thread (allocates). R may be null (mono). Returns false for a bad slot.
-    bool set(int slot, const float* L, const float* R, int frames, double sampleRate);
+    /// t60: the band decay times when already known (kImpulses[slot].t60), else they are measured.
+    bool set(int slot, const float* L, const float* R, int frames, double sampleRate, const float* t60 = nullptr);
     /// Audio thread: published data (nullptr while not loaded) and a counter bumped by every set().
     const ImpulseData* get(int slot) const {
         return slot >= 0 && slot < kNumImpulses ? cur_[slot].load(std::memory_order_acquire) : nullptr;

@@ -106,7 +106,8 @@ public:
     /// ANY thread except the audio thread (allocates, analyses). Decoded samples of kImpulses[slot]
     /// (R may be null for mono), at their own sample rate. Safe while the audio thread runs.
     bool setImpulse(int slot, const float* L, const float* R, int frames, double sampleRate) {
-        return bank_.set(slot, L, R, frames, sampleRate);
+        return bank_.set(slot, L, R, frames, sampleRate,
+                         slot >= 0 && slot < kNumImpulses ? kImpulses[slot].t60 : nullptr);
     }
     int impulsesLoaded() const { return bank_.loaded(); }
     /// Offline use (render tool, tests): completes the pending kernel builds at once.
@@ -242,6 +243,7 @@ private:
     int harmPcs_[6] = {0}, numHarmPcs_ = 0, harmScale_[8] = {0}, numHarmScale_ = 0;
     uint64_t harmHash_ = 0;
     uint32_t harmVersion_ = 1;
+    uint32_t spaceHarmony_ = 0;  // harmony version last given to the Espace (sympathetic strings)
     // per-note expression queue
     struct ExprEv { int track; float note, pressure, timbre, bend; };
     ExprEv expr_[128];

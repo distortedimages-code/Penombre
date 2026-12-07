@@ -233,6 +233,28 @@ def t30(h, sr=SR):
     return 3.0 * (i25 - i5) / sr if i25 > i5 else float("nan")
 
 
+def runtime_bands_t30(x):
+    """T30 of the low (< 300 Hz), mid and high (> 3 kHz) bands of the mono sum, with the same filters as
+    ImpulseBank::analyse (2nd-order Butterworth) — stored in the C++ table so the engine need not analyse."""
+    m = x.mean(axis=1)
+    lo = scipy.signal.sosfilt(scipy.signal.butter(2, 300, "low", fs=SR, output="sos"), m)
+    mid = scipy.signal.sosfilt(scipy.signal.butter(2, 3000, "low", fs=SR, output="sos"),
+                               scipy.signal.sosfilt(scipy.signal.butter(2, 300, "high", fs=SR, output="sos"), m))
+    hi = scipy.signal.sosfilt(scipy.signal.butter(2, 3000, "high", fs=SR, output="sos"), m)
+    out = []
+    for b in (lo, mid, hi):
+        d = edc_db(b)
+        i5 = int(np.argmax(d < -5))
+        t = 0.0
+        for span in (30.0, 20.0, 10.0):
+            ie = int(np.argmax(d < -5 - span))
+            if ie > i5:
+                t = (ie - i5) / SR * 60.0 / span
+                break
+        out.append(round(t, 3))
+    return out
+
+
 def band_t30(h, fc):
     sos = scipy.signal.butter(3, [fc / 1.414, min(fc * 1.414, 0.45 * SR)], btype="band", fs=SR, output="sos")
     return t30(scipy.signal.sosfilt(sos, h))
@@ -545,6 +567,7 @@ def main():
         print(f"   {len(x) / SR:.2f} s  T30 {rt:.2f} s  {', '.join(f'{k}: {v:.2f}' for k, v in bands.items())}"
               f"  {size / 1024:.0f} KiB")
         manifest.append(dict(id=e["id"], file=e["id"] + ".flac", name=e["name"], kind=e["kind"],
+                             t60=runtime_bands_t30(x) if e["kind"] == 0 else [0.0, 0.0, 0.0],
                              seconds=round(len(x) / SR, 3), t30=None if not np.isfinite(rt) else round(rt, 2),
                              gain=float(gain / store), bytes=size, desc=e["desc"], **{k: v for k, v in e["meta"].items()
                                                                                        if k != "licence"},
@@ -568,6 +591,7 @@ def write_header(manifest):
              "    int kind;           // 0 = space (Espace), 1 = instrument body (Corps)",
              "    float gain;         // decoded samples x gain -> unit pink-noise loudness",
              "    float seconds;      // length",
+             "    float t60[3];       // T30 (s) of the low (< 300 Hz), mid, high (> 3 kHz) bands (spaces)",
              "};", "",
              f"inline constexpr int kNumSpaceImpulses = {len(spaces)};",
              f"inline constexpr int kNumBodyImpulses = {len(bodies)};",
@@ -575,7 +599,8 @@ def write_header(manifest):
              "/// Spaces first (slot = Espace choice), then bodies (slot = kNumSpaceImpulses + Corps choice - 1).",
              "inline constexpr ImpulseInfo kImpulses[kNumImpulses] = {"]
     for m in spaces + bodies:
-        lines.append(f'    {{"{m["file"]}", "{m["name"]}", {m["kind"]}, {m["gain"]:.6g}f, {m["seconds"]:.3f}f}},')
+        t = ", ".join(f"{v:.3f}f" for v in m["t60"])
+        lines.append(f'    {{"{m["file"]}", "{m["name"]}", {m["kind"]}, {m["gain"]:.6g}f, {m["seconds"]:.3f}f, {{{t}}}}},')
     lines += ["};", "", "}  // namespace pnb", ""]
     with open(HEADER, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))

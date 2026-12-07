@@ -1,6 +1,6 @@
 // Penombre — tests of the convolution engine (FFT, partitioned convolution, kernel changes, shaping, Espace,
 // Corps). Built by tools/CMakeLists.txt as penombre_test_convolver; returns non-zero on failure.
-//   penombre_test_convolver [--bench]
+//   penombre_test_convolver [--bench | --quick]   (--quick: shorter cases, no benchmark, e.g. under valgrind)
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -21,6 +21,7 @@ using namespace pnb;
 
 namespace {
 int g_fail = 0;
+bool g_quick = false;
 void check(bool ok, const char* what, double value = 0.0) {
     std::printf("  [%s] %s %s\n", ok ? " ok " : "FAIL", what, value != 0.0 ? std::to_string(value).c_str() : "");
     if (!ok) ++g_fail;
@@ -106,6 +107,7 @@ void testAccuracy() {
                           {64, 30000, 4096, 1, false}, {256, 40000, 16384, 2, false}};
     std::mt19937 rng(3);
     for (const Case& c : cases) {
+        if (g_quick && c.taps > 10000) continue;
         std::vector<std::vector<float>> h = {decayingNoise(c.taps, 11u + (unsigned)c.taps, (float)c.taps),
                                              decayingNoise(c.taps, 12u + (unsigned)c.taps, (float)c.taps)};
         const float* hp[2] = {h[0].data(), h[1].data()};
@@ -360,6 +362,52 @@ void testEspaceAndCorps() {
         std::snprintf(what, sizeof what, "pre-delay 10 ms -> first reflection at sample %d (480 expected)", first);
         check(first >= 479 && first <= 481, what);
     }
+    // Sympathie: the strings ring at the chord's pitches (C E G): the peak near C4 is in tune
+    {
+        Espace sp(bank);
+        sp.prepare(sr, 512);
+        ParamLayout lay;
+        ParamBuilder b(lay, "fx.space.", "FX", "Espace");
+        Espace::addParams(b);
+        std::vector<float> p;
+        for (int i = 0; i < lay.size(); ++i) p.push_back(lay.def(i).def);
+        std::vector<float> dirac(4800, 0.f);  // a transparent room: the spectrum is the strings'
+        dirac[0] = 1.f;
+        bank.set(1, dirac.data(), dirac.data(), (int)dirac.size(), sr);
+        p[Espace::kIr] = 1.f;
+        p[Espace::kDamping] = 0.f;
+        p[Espace::kSympathy] = 100.f;
+        p[Espace::kLowCut] = 20.f;
+        p[Espace::kHighCut] = 20000.f;
+        sp.setParams(p.data());
+        sp.finishBuilds();
+        const int chord[3] = {0, 4, 7};
+        sp.setHarmony(chord, 3);
+        const int n = 1 << 17;
+        std::vector<float> l((size_t)n, 0.f), r((size_t)n, 0.f);
+        l[0] = r[0] = 1.f;
+        for (int i = 0; i < n; i += 32) {
+            sp.setParams(p.data());
+            sp.process(l.data() + i, r.data() + i, 32);
+        }
+        // spectrum of the tail (after the room's direct impulse), Hann window
+        RealFft f;
+        f.init(n);
+        std::vector<float> x((size_t)n), re((size_t)n / 2), im((size_t)n / 2), w((size_t)(2 * n));
+        for (int i = 0; i < n; ++i) x[(size_t)i] = (i < 4800 ? 0.f : l[(size_t)i]) * (0.5f - 0.5f * std::cos(6.2831853f * i / n));
+        f.forward(x.data(), re.data(), im.data(), w.data());
+        auto mag = [&](int k) { return std::hypot((double)re[(size_t)k], (double)im[(size_t)k]); };
+        const double binHz = sr / n;
+        int kb = (int)(250.0 / binHz);
+        for (int k = kb; k < (int)(275.0 / binHz); ++k)
+            if (mag(k) > mag(kb)) kb = k;
+        const double a = std::log(mag(kb - 1)), bb = std::log(mag(kb)), c = std::log(mag(kb + 1));
+        const double peak = (kb + 0.5 * (a - c) / (a - 2 * bb + c)) * binHz;
+        const double cents = 1200.0 * std::log2(peak / 261.6256);
+        char what[120];
+        std::snprintf(what, sizeof what, "Sympathie on C-E-G: string near C4 rings at %.2f Hz (%+.1f cents)", peak, cents);
+        check(std::fabs(cents) < 3.0, what);
+    }
     // Corps: body = impulse, mix 100 % -> output = input, with no delay
     {
         Corps co(bank);
@@ -394,7 +442,7 @@ void testEngine() {
     for (int ir = 0; ir < kNumSpaceImpulses; ++ir) {
         const int i = eng.paramIndex("fx.space.ir");
         eng.setParamNorm(i, L.toNorm(i, (float)ir));
-        for (int k = 0; k < 48000 * 2 / 256; ++k) {  // 2 s per room, the kernels are rebuilt in the blocks
+        for (int k = 0; k < (g_quick ? 48000 / 4 : 48000 * 2) / 256; ++k) {  // per room; kernels rebuilt in the blocks
             eng.process(l.data(), r.data(), 256);
             for (int j = 0; j < 256; ++j) {
                 finite = finite && std::isfinite(l[(size_t)j]) && std::isfinite(r[(size_t)j]);
@@ -446,6 +494,7 @@ void bench() {
 
 int main(int argc, char** argv) {
     const bool onlyBench = argc > 1 && !std::strcmp(argv[1], "--bench");
+    g_quick = argc > 1 && !std::strcmp(argv[1], "--quick");
     if (!onlyBench) {
         testFft();
         testAccuracy();
@@ -457,7 +506,7 @@ int main(int argc, char** argv) {
         testEspaceAndCorps();
         testEngine();
     }
-    bench();
+    if (!g_quick) bench();
     std::printf(g_fail ? "%d FAILED\n" : "all tests passed\n", g_fail);
     return g_fail ? 1 : 0;
 }
