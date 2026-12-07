@@ -118,7 +118,7 @@ Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI 
 - **Version** : écrite une seule fois, dans `core/src/Version.h` (le tag doit correspondre). Les notes de
   version viennent de `CHANGELOG.md`.
 - **Publier une version** : changer `core/src/Version.h`, ajouter la section dans `CHANGELOG.md`, pousser,
-  puis `git tag v0.3.0 && git push origin v0.3.0`.
+  puis sur GitHub : *Actions › macOS › Run workflow*, cocher *Publier* (ou pousser un tag `v0.3.0`).
 - **Mises à jour dans l’instrument** (`plugin/src/Updater.*`) : un clic sur PÉNOMBRE (en haut à gauche) ouvre
   le menu À propos. L’application et les plug-ins demandent à l’API GitHub la dernière version (au plus une
   fois par jour, désactivable ; aucune donnée envoyée hors de la requête), téléchargent le DMG dans

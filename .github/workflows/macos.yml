@@ -1,6 +1,9 @@
 # macOS build: universal (Apple Silicon + Intel) app, Audio Unit and VST3, packaged as Penombre-macOS.dmg
-# (tools/macos/package.sh). Every push to main builds it as a workflow artifact; a tag vX.Y.Z (matching
-# core/src/Version.h) also publishes it as a GitHub release, which the site and the in-app updater use.
+# (tools/macos/package.sh). Every push to main builds it as a workflow artifact. It is published as a GitHub
+# release (used by the site and the in-app updater) in any of three ways:
+#   - Actions › macOS › Run workflow, with "Publier" ticked: release vX.Y.Z of core/src/Version.h;
+#   - a release published from the GitHub page (tag vX.Y.Z): the disk image is attached to it;
+#   - a pushed tag vX.Y.Z (git push origin vX.Y.Z).
 #
 # Optional repository secrets for a signed and notarized build (otherwise ad-hoc signatures):
 #   MACOS_CERT_P12 (base64 of a .p12 holding the Developer ID Application and Installer certificates),
@@ -12,7 +15,14 @@ on:
     branches: [main]
     tags: ['v*']
     paths-ignore: ['site/**', 'renders/**', 'docs/**', '**.md']
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publier : crée la release vX.Y.Z de core/src/Version.h avec le DMG'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -90,12 +100,20 @@ jobs:
           retention-days: 14
 
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v') || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ steps.v.outputs.version }}"
+          FILES=(out/Penombre-macOS.dmg out/Penombre-macOS.dmg.sha256)
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber   # release made on the GitHub page
+            exit 0
+          fi
           awk -v v="$V" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Pénombre $V" > notes.md
-          gh release create "$GITHUB_REF_NAME" out/Penombre-macOS.dmg out/Penombre-macOS.dmg.sha256 \
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "::error::release v$V already exists: raise core/src/Version.h first"; exit 1
+          fi
+          gh release create "v$V" "${FILES[@]}" --target "$GITHUB_SHA" \
             --title "Pénombre $V" --notes-file notes.md --latest
