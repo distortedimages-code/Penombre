@@ -41,8 +41,12 @@ component() {  # <bundle> <install location> <identifier> [scripts dir]
     mkdir -p "$WORK/root-$3"
     ditto "$1" "$WORK/root-$3/$name"
     pkgbuild --analyze --root "$WORK/root-$3" "$WORK/$3.plist" >/dev/null
-    plutil -replace BundleIsRelocatable -bool NO "$WORK/$3.plist"
-    plutil -replace BundleIsVersionChecked -bool NO "$WORK/$3.plist"
+    local i=0  # the component list is an array, one entry per bundle found under the root
+    while /usr/libexec/PlistBuddy -c "Print :$i" "$WORK/$3.plist" >/dev/null 2>&1; do
+        /usr/libexec/PlistBuddy -c "Set :$i:BundleIsRelocatable false" "$WORK/$3.plist"
+        /usr/libexec/PlistBuddy -c "Set :$i:BundleIsVersionChecked false" "$WORK/$3.plist" 2>/dev/null || true
+        i=$((i + 1))
+    done
     if [ -n "${4:-}" ]; then
         pkgbuild --root "$WORK/root-$3" --component-plist "$WORK/$3.plist" --install-location "$2" \
             --identifier "com.penombre.synth.$3" --version "$VERSION" --scripts "$4" "$WORK/$3.pkg"
