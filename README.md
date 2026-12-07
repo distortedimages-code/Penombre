@@ -7,6 +7,8 @@ Le même cœur C++17 (aucune dépendance) est compilé :
 - en **plugin JUCE** : Standalone (APP), VST3, AU (macOS), LV2 (Linux) ;
 - en **WebAssembly** (SIMD) pour la **version navigateur** (AudioWorklet).
 
+L’**interface « Instrument »** (HTML/CSS/JS, en anglais) est la même partout : le navigateur l’affiche directement, le plugin l’embarque dans une WebView JUCE (`juce::WebBrowserComponent`). Une façade minimale (6 pads de pistes, 8 encodeurs numérotés, 16 pas, pages, 4 LFO) et un écran OLED qui porte toute l’information. Elle s’adapte à l’écran : façade complète (ordinateur, iPad à l’horizontale), tablette à la verticale, téléphone en une colonne. Protocole interface ↔ moteur : `docs/UI_BRIDGE.md`.
+
 ---
 
 ## Architecture
@@ -22,8 +24,9 @@ core/src/
   Params.h      registre unique des paramètres (moteur, APVTS JUCE, JSON web)
   Engine.*      graphe complet : séquenceur → voix suréchantillonnées → mixage → effets → bus master
   Scenes.*      scènes d’usine
-plugin/         processeur et interface JUCE
-web/            API C exportée, AudioWorklet, interface HTML/CSS/JS
+  UiJson.*      descriptions JSON partagées (paramètres, accords) pour l’interface
+plugin/         processeur JUCE, WebEditor (interface web embarquée), ancienne interface native en secours
+web/            interface (index.html, app.js, style.css, assets/), AudioWorklet, API C exportée (src/)
 tools/          penombre_render (rendu hors-ligne en WAV), test du séquenceur
 tests/          tests et rendus de chaque moteur
 ```
@@ -51,6 +54,7 @@ Chaque piste choisit un **algorithme** :
 |---|---|---|
 | **Feutre** | piano feutre (Frahm) | marteau feutré non linéaire, cordes en guides d’onde couplées, table d’harmonie, bruits mécaniques |
 | **Archet** | Friktion | modèle d’archet frottant (courbe de friction) sur guide d’onde, corps résonant |
+| **Friction** | Friktion, Chromaphone, Elements | corde raide en forme modale, couplage archet non itératif à bilan d’énergie garanti, colophane thermique (d’après Woodhouse), corps modal ; voir `docs/friction/` |
 | **Matière** | Objekt | excitateurs (maillet, souffle, archet) sur résonateurs modaux (bois, verre, métal, membrane) |
 | **Poly 60** | Juno‑60 | DCO à BLEP, sub, bruit, filtre 4 pôles OTA modélisé, HPF, chorus BBD I/II/I+II |
 | **Minotaure** | Taurus / Sirin | deux oscillateurs, filtre en échelle de transistors, glide, pédalier |
@@ -67,7 +71,13 @@ Chaque moteur choisit son facteur de suréchantillonnage (1×, 2× ou 4×) selon
 
 ### Modulation (façon Torso S4)
 
-Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libres ou synchronisés au tempo. Pour assigner : armez un LFO (« Assigner LFO n »), puis tournez n’importe quel bouton. Le geste règle la profondeur, bipolaire, et un double‑clic retire l’assignation. Chaque LFO accepte 12 destinations. Les arcs de couleur montrent la plage modulée, et le point blanc la valeur instantanée.
+Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libres ou synchronisés au tempo. Pour assigner : touchez un pad LFO (il clignote), puis tournez n’importe quel encodeur, sur n’importe quelle page. Le geste règle la profondeur, bipolaire ; un double‑clic retire l’assignation ; re-toucher le pad ou Échap désarme. Chaque LFO accepte 12 destinations. Les arcs de couleur autour des encodeurs montrent la plage modulée, et la LED blanche la valeur instantanée.
+
+### Expression
+
+- **MPE** (plugin et Web MIDI) : pression, glissé (CC74) et pitch bend par note, aftertouch polyphonique, transmis aux voix (`Instrument::noteExpression`).
+- **Page BOW** : frottez l’écran pour archer la piste choisie — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force. Pads : *Drone* (la piste tient l’accord en cours, revoisé à chaque changement), octave, 8 notes de la gamme.
+- **Harmonie** : chaque voix reçoit l’accord et la gamme en cours (`Instrument::setHarmony`), par exemple pour accorder des cordes sympathiques.
 
 ---
 
@@ -88,7 +98,7 @@ Les binaires sont produits dans `build/plugin/Penombre_artefacts/Release/` : `St
 
 - **macOS (AU + VST3 + APP)** : `cmake -B build -G Xcode` puis compilez la cible `Penombre_All`. L’AU exige macOS et Xcode.
 - **Windows** : `cmake -B build -G "Visual Studio 17 2022"`.
-- **Linux** : installez les dépendances JUCE (`libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev`).
+- **Linux** : installez les dépendances JUCE (`libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwebkit2gtk-4.1-dev libgtk-3-dev`).
 
 Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`.
 
@@ -99,9 +109,11 @@ source /chemin/vers/emsdk/emsdk_env.sh
 ./web/build.sh
 ```
 
-Le dossier `web/dist/` (index.html, app.js, worklet.js, style.css, penombre.wasm) se sert tel quel depuis n’importe quel serveur statique, par exemple `python3 -m http.server -d web/dist`. Il faut un navigateur récent avec AudioWorklet et WebAssembly SIMD (Chrome, Edge, Firefox, Safari 16.4+).
+Le dossier `web/dist/` (index.html, app.js, worklet.js, style.css, penombre.wasm, assets/) se sert tel quel depuis n’importe quel serveur statique, par exemple `python3 -m http.server -d web/dist`. Il faut un navigateur récent avec AudioWorklet et WebAssembly SIMD (Chrome, Edge, Firefox, Safari 16.4+ / iOS 16.4+).
 
-Raccourcis : clavier A W S E D F T G Y H U J K, Z/X pour l’octave, Espace pour la lecture. Le MIDI externe est pris en charge via Web MIDI quand le navigateur l’autorise.
+Raccourcis : clavier A W S E D F T G Y H U J K, Z/X pour l’octave, Espace pour la lecture. Le MIDI externe (et le MPE) est pris en charge via Web MIDI quand le navigateur l’autorise.
+
+Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à la compilation (option CMake `PENOMBRE_WEB_UI`, activée par défaut). Linux : `libwebkit2gtk-4.1-dev libgtk-3-dev` ; Windows : paquet NuGet WebView2 (ou `-DPENOMBRE_WEB_UI=OFF` pour l’interface native) ; macOS : rien de plus. Sans moteur web disponible à l’exécution, le plugin revient à l’interface native.
 
 ### Rendu hors-ligne
 
@@ -120,4 +132,7 @@ Raccourcis : clavier A W S E D F T G Y H U J K, Z/X pour l’octave, Espace pour
 - **Marques** : Torso, Reason Studios (Friktion, Objekt), Roland (Juno‑60), Moog (Taurus, Sirin) et Mutable Instruments sont des marques de leurs propriétaires. Pénombre s’en inspire musicalement, sans affiliation, et n’en reprend aucun code ni échantillon propriétaire.
 - **JUCE** est sous double licence AGPLv3 / commerciale. Distribuer le plugin en sources fermées nécessite une licence JUCE.
 - **Clouds** (Mutable Instruments, Émilie Gillet) est sous licence MIT. La notice d’origine est conservée dans `third_party/clouds/`.
+- **Polices** : JetBrains Mono et Space Grotesk, SIL Open Font License (`web/assets/fonts/`).
+- **Images de l’interface** (encodeur, pad, texture d’aluminium) : rendues avec gpt-image-2 (OpenAI) puis détourées.
+- **Friction** est écrit à partir des articles publiés (Russo, Ducceschi, Bilbao ; Woodhouse) ; aucun code GPL ni sans licence n’y est repris.
 - Code de Pénombre : à vous de choisir la licence (compatible AGPLv3 si vous distribuez avec JUCE sous AGPL).
