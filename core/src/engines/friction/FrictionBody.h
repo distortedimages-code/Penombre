@@ -1,4 +1,4 @@
-// Penombre — "Friction" engine: instrument body (M1: one-way coupling from the bridge force).
+// Penombre — "Friction" engine: instrument body (radiation of the bridge force, and the body modes the strings feel).
 //
 // The bridge force drives a bank of body modes written as complex one-pole resonators
 //   z_k <- rho_k e^{i theta_k} z_k + (1 - rho_k) x,   radiated_L/R = sum_k gL/R_k Im(z_k)
@@ -7,13 +7,15 @@
 // B1-/B1+ corpus bending modes), a seeded dense region with alternating-sign gains, and the broad "bridge hill".
 // A non-resonant direct path (high-passed force) completes the radiation.
 //
-// M2 note: for bidirectional coupling the same modal data (frequency, damping, modal mass seen at the bridge) can be
-// appended to the string's modal system; the bridge then becomes a second rank-1 contact (2x2 closed-form solve).
+// Two-way coupling (M2): the signature low modes are also appended to each string's modal system with their modal
+// masses at the bridge (bridgeCouplingFor), coupled through a stiff bridge spring contact (closed-form solve): they
+// shape the string's motion (wolf notes, bridge admittance); this bank shapes the radiation of the summed bridge force.
 #pragma once
 
 #include <cstdint>
 
 #include "../../dsp/Dsp.h"
+#include "ModalBowedString.h"
 
 namespace pnb {
 namespace friction {
@@ -21,6 +23,12 @@ namespace friction {
 constexpr int kBodyModes = 32;
 
 enum BodyKind { kBodyViolin = 0, kBodyViola, kBodyCello, kBodyBass, kBodyNone, kNumBodyKinds };
+
+/// The body as the bridge sees it, for the two-way coupling inside each string: the signature low modes
+/// (A0, CBR, B1-, B1+) and the bridge hill, with their effective masses at the bridge. `amount` is Corps (0..1):
+/// a livelier body is also a lighter one at the bridge, so Corps near 1 can produce a wolf note (cello B1 modes).
+/// kind kBodyNone gives no coupling.
+BridgeCoupling bridgeCouplingFor(int kind, float amount);
 
 class FrictionBody {
 public:

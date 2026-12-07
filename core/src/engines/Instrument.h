@@ -62,6 +62,12 @@ public:
     /// speed = gesture speed (bow speed), position = contact point (0 = bridge side), pressure = force.
     struct LiveGesture { bool active = false; float speed = 0.f, position = 0.5f, pressure = 0.5f; };
     virtual void setLiveGesture(const LiveGesture& g) { (void)g; }
+
+    /// Audio input (side-chain) for engines that use it as an excitation: mono samples at the HOST rate for the
+    /// coming host block. Called before the process() calls that render those numSamples host samples
+    /// (numSamples x the oversampling factor internal samples); `in` must stay valid until they return.
+    /// nullptr / 0: no input (the engine hears silence).
+    virtual void setExternalInput(const float* in, int numSamples) { (void)in; (void)numSamples; }
 };
 
 /// Small helper for polyphonic engines: picks a free voice or steals the quietest/oldest.

@@ -13,7 +13,9 @@ juce::String utf8(const std::string& s) { return juce::String::fromUTF8(s.c_str(
 }
 
 PenombreProcessor::PenombreProcessor()
-    : juce::AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : juce::AudioProcessor(BusesProperties()
+                               .withInput("Input", juce::AudioChannelSet::stereo(), false)  // side-chain (Friction "Input" exciter)
+                               .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "PENOMBRE", createLayout()) {
     const auto& L = engine_.layout();
     params_.resize((size_t)L.size());
@@ -73,13 +75,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout PenombreProcessor::createLay
 }
 
 bool PenombreProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false;
+    const auto in = layouts.getMainInputChannelSet();  // optional audio input: off, mono or stereo
+    return in.isDisabled() || in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
 
 void PenombreProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     pushParams();
     engine_.prepare(sampleRate, std::max(64, samplesPerBlock));
     scratch_.setSize(2, std::max(64, samplesPerBlock));
+    sideIn_.setSize(1, std::max(64, samplesPerBlock));
     uiFrameInterval_ = std::max(1, (int)(sampleRate / 60.0));
     uiFrameCountdown_ = 0;
 }
@@ -237,9 +242,23 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
     midi.clear();
 
+    // audio input (side-chain): mono mix, read before the output overwrites the shared channels
+    const int numIn = getTotalNumInputChannels();
+    if (numIn > 0 && n <= sideIn_.getNumSamples()) {
+        float* side = sideIn_.getWritePointer(0);
+        std::memcpy(side, buffer.getReadPointer(0), sizeof(float) * (size_t)n);
+        for (int c = 1; c < numIn; ++c) {
+            const float* src = buffer.getReadPointer(c);
+            for (int i = 0; i < n; ++i) side[i] += src[i];
+        }
+        if (numIn > 1) juce::FloatVectorOperations::multiply(side, 1.f / (float)numIn, n);
+        engine_.setExternalInput(side, n);
+    }
+
     float* L = buffer.getWritePointer(0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : scratch_.getWritePointer(1);
     engine_.process(L, R, n);
+    for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, 0, n);
 
     // MIDI out: the generated sequence, one channel per track
     int count = 0;

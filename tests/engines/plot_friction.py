@@ -80,6 +80,14 @@ def schelleng():
                         xytext=(4, 2 if which == "max" else -10), fontsize=8, color=INK)
             ax.annotate(f"Schelleng ~ β^{int(pt)}", (0.25, At * 0.25 ** pt), textcoords="offset points", xytext=(-40, 4),
                         fontsize=8, color=INK2)
+        if th > 0 and os.path.exists(os.path.join(DOC, "schelleng_existence.csv")):
+            # once established, Helmholtz motion survives a much wider band (slow force sweeps from the band centre)
+            for r in read("schelleng_existence.csv"):
+                if int(r["points"]) != 1 or r["exist_min"] <= 0:
+                    continue
+                ax.plot([r["beta"]] * 2, [r["exist_min"], r["exist_max"]], color=INK, lw=1.6, solid_capstyle="butt")
+                for y in (r["exist_min"], r["exist_max"]):
+                    ax.plot([r["beta"] / 1.04, r["beta"] * 1.04], [y, y], color=INK, lw=1.6)
         ax.set_xlim(edges(betas)[0], edges(betas)[-1])
         ax.set_ylim(edges(forces)[0], edges(forces)[-1])
         ax.set_xlabel("relative bow position β (bridge → fingerboard)")
@@ -87,9 +95,11 @@ def schelleng():
     axes[0].set_ylabel("bow force F_B (N)")
     handles = [plt.Rectangle((0, 0), 1, 1, color=C[i]) for i in range(3)] + [
         plt.Line2D([], [], color=INK, lw=2), plt.Line2D([], [], color=INK2, lw=1.2, ls=(0, (4, 3)))]
-    labels = ["Helmholtz (1 slip / period)", "multiple slip / surface sound", "raucous / aperiodic",
-              "power-law fit of the measured limits (0.03 ≤ β ≤ 0.17)", "Schelleng: F_max ∝ 1/β, F_min ∝ 1/β²"]
-    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.08), fontsize=8)
+    handles.append(plt.Line2D([], [], color=INK, lw=1.6, marker="_", ms=8))
+    labels = ["Helmholtz from rest (cold start)", "multiple slip / surface sound", "raucous / aperiodic",
+              "power-law fit of the cold-start limits (0.03 ≤ β ≤ 0.17)", "Schelleng: F_max ∝ 1/β, F_min ∝ 1/β²",
+              "existence band: Helmholtz once established, force swept ×40 over 3 s"]
+    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.12), fontsize=8)
     fig.suptitle("Schelleng diagram — violin D string (293.7 Hz), v_B = 0.15 m/s, modal string at 96 kHz", x=0.01,
                  ha="left", fontsize=11, fontweight="bold", color=INK)
     save(fig, "schelleng.png")
@@ -229,8 +239,43 @@ def energy():
     save(fig, "energy.png")
 
 
+# ----------------------------------------------------------------------------- wolf note
+def wolf():
+    rows = read("wolf.csv")
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    for k, body in enumerate([0.6, 1.0]):
+        pts = sorted((r["f0"], r["slips_per_period"]) for r in rows if abs(r["body"] - body) < 1e-3)
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], color=C[k], marker="o", ms=5, markeredgecolor="white",
+                markeredgewidth=1.0, label=f"Corps {body:.1f}")
+    ax.axvline(214.0, color=INK2, lw=1.0, ls=(0, (4, 3)))
+    ax.annotate("B1+ body mode (214 Hz)", (214.0, 1.5), textcoords="offset points", xytext=(4, 0), fontsize=8, color=INK2)
+    ax.set_xlabel("note (Hz)")
+    ax.set_ylabel("slips per period")
+    ax.legend(fontsize=8)
+    ax.set_title("Cello wolf: a light, lively body (Corps 1) breaks the note into double slip", loc="left")
+    save(fig, "wolf.png")
+
+
+# ----------------------------------------------------------------------------- sympathetic halo
+def sympathetic():
+    rows = read("sympathetic.csv")
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    labels = [f"Sympathie {r['sympathy']:.2f}\nHalo {r['halo']:.1f}" for r in rows]
+    xs = list(range(len(rows)))
+    ax.bar([x - 0.18 for x in xs], [r["tail_db_0_5s"] for r in rows], width=0.34, color=C[0], label="0.5 s after the bow")
+    ax.bar([x + 0.18 for x in xs], [max(r["tail_db_1_5s"], -100) for r in rows], width=0.34, color=C[1],
+           label="1.5 s after the bow")
+    ax.set_xticks(xs)
+    ax.set_xticklabels(labels, fontsize=7)
+    ax.set_ylim(-100, 0)
+    ax.set_ylabel("tail level vs the note (dB)")
+    ax.legend(fontsize=8)
+    ax.set_title("Sympathetic halo after a short D5 (violin, D-major strings)", loc="left")
+    save(fig, "sympathetic.png")
+
+
 if __name__ == "__main__":
-    for f in (schelleng, guettler, flattening, helmholtz, thermal, energy):
+    for f in (schelleng, guettler, flattening, helmholtz, thermal, energy, wolf, sympathetic):
         try:
             f()
         except FileNotFoundError as e:

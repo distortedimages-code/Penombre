@@ -164,8 +164,10 @@
     const t = S.track;
     if (page === 'bow') {
       const pre = 't' + (t + 1) + '.friction.', isF = choiceName(mi(t, MIX.Engine)) === 'Friction';
-      const items = ['force', 'speed', 'position', 'width', 'rosin', 'thermal', 'grain', 'attack'].map((k) => pid(pre + k)).filter((i) => i >= 0);
-      return isF && items.length ? [{ name: 'BOW', items }, ...banksFor('voix')] : banksFor('voix');
+      const ids = (ks) => ks.map((k) => pid(pre + k)).filter((i) => i >= 0);
+      const items = ids(['force', 'speed', 'position', 'width', 'attack', 'rosin', 'thermal', 'grain']);
+      const touchItems = ids(['exciter', 'hardness', 'harmonic', 'sympathy', 'halo', 'body', 'vibrato', 'glide']);
+      return isF && items.length ? [{ name: 'BOW', items }, { name: 'TOUCH · HALO', items: touchItems }, ...banksFor('voix')] : banksFor('voix');
     }
     if (page === 'voix') {
       const [f, n] = engineRange(t);
@@ -582,10 +584,14 @@
       const notes = range(0, 8).map((k) => base + 12 * Math.floor(k / sc.length) + sc[k % sc.length]);
       const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
       const notePad = (n) => ({ label: NAMES[n % 12] + (Math.floor(n / 12) - 1), down: () => { post({ type: 'noteOn', t, n, v: 0.75 }); }, up: () => { post({ type: 'noteOff', t, n }); } });
+      // Friction exciters (Archet / Pincé / Frappé / Souffle; the audio input is for the plugin side-chain)
+      const ex = choiceName(mi(t, MIX.Engine)) === 'Friction' ? pid('t' + (t + 1) + '.friction.exciter') : -1;
+      const exPads = ex < 0 ? [blank, blank, blank, blank] : ['BOW', 'PLUCK', 'STRIKE', 'BREATH'].map((label, k) => ({
+        label, on: Math.round(plain(ex)) === k, act: () => { setPlain(ex, k); touch(ex); updateSteps(); } }));
       return [{ label: 'DRONE', on: !!droning, act: () => { post({ type: 'drone', t, on: !droning }); setTimeout(updateSteps, 120); } },
         { label: 'OCT −', act: () => { S.bowOct = Math.max(-3, S.bowOct - 1); updateSteps(); } },
         { label: 'OCT +', act: () => { S.bowOct = Math.min(3, S.bowOct + 1); updateSteps(); } },
-        blank, blank, blank, blank, { label: 'ALL OFF', act: () => { post({ type: 'allOff' }); setTimeout(updateSteps, 120); } },
+        ...exPads, { label: 'ALL OFF', act: () => { post({ type: 'allOff' }); setTimeout(updateSteps, 120); } },
         ...notes.map(notePad)];
     }
     return null;  // pattern view
@@ -593,7 +599,7 @@
   function updateSteps() {
     if (!S.steps) return;
     S.stepDefs = stepDefsFor();
-    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', bow: 'DRONE · OCTAVE · SCALE NOTES' }[S.page] : 'STEPS';
+    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', bow: 'DRONE · OCTAVE · EXCITER · SCALE NOTES' }[S.page] : 'STEPS';
     if (S.stepDefs) {
       S.steps.forEach((s, k) => {
         const d = S.stepDefs[k];

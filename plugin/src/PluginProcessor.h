@@ -149,6 +149,7 @@ private:
     int uiFrameInterval_ = 800, uiFrameCountdown_ = 0;
 
     juce::AudioBuffer<float> scratch_;
+    juce::AudioBuffer<float> sideIn_;  // mono mix of the audio input (side-chain)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PenombreProcessor)
 };

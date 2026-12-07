@@ -30,6 +30,8 @@ window.PNB_EN = {
   'Profondeur': 'Depth',
   // friction (modal bowed string)
   'Force': 'Force', 'Colophane': 'Rosin', 'Thermique': 'Thermal', 'Grain': 'Grain', 'Amorti aigu': 'HF damping',
+  'Sympathie': 'Sympathy', 'Halo': 'Halo', 'Flageolet': 'Harmonic', 'Excitation': 'Excitation', 'Contact': 'Contact',
+  'Non': 'Off', 'Frappé': 'Struck', 'Entrée': 'Input',
   // poly 60 / minotaure
   'Scie': 'Saw', 'Pulse': 'Pulse', 'Largeur PW': 'Pulse width', 'Source PWM': 'PWM source', 'Sub': 'Sub', 'HPF': 'HPF',
   'Coupure': 'Cutoff', 'Env VCF': 'VCF env', 'LFO→VCF': 'LFO→VCF', 'Suivi clav.': 'Key track', 'Vél→VCF': 'Vel→VCF',

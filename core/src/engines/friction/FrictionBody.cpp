@@ -32,6 +32,27 @@ constexpr float kRollMid = 1.25f;   // 2nd-order radiation corner, relative to t
 inline float uni(uint32_t seed, uint32_t i) { return (float)(mix(seed * 0x9E3779B1u + i * 0x7F4A7C15u) >> 8) * (1.f / 16777216.f); }
 }  // namespace
 
+BridgeCoupling bridgeCouplingFor(int kind, float amount) {
+    BridgeCoupling b;
+    if (kind < 0 || kind >= kBodyNone) return b;
+    const Family& F = kFam[kind];
+    // effective masses at the bridge (kg) of A0, CBR, B1-, B1+ and the bridge rocking resonance, violin scale;
+    // larger bodies are heavier at the bridge
+    static const float kMass[5] = {1.0f, 0.45f, 0.30f, 0.22f, 0.012f};
+    static const float kScale[kBodyNone] = {1.f, 1.6f, 4.f, 10.f};
+    const float lighten = 1.6f - clampf(amount, 0.f, 1.f);  // Corps 0.6 -> x1, Corps 1 -> x0.6 (wolf-prone)
+    const float fq[5] = {F.a0, F.cbr, F.b1m, F.b1p, F.hill};
+    const float qq[5] = {F.qa0, F.qb, F.qb, F.qb * 1.1f, 1.6f};
+    b.n = 5;
+    for (int i = 0; i < 5; ++i) {
+        b.f[i] = fq[i];
+        b.q[i] = qq[i] * (0.6f + 0.7f * clampf(amount, 0.f, 1.f));
+        b.m[i] = kMass[i] * kScale[kind] * lighten;
+    }
+    b.x = 0.02f;
+    return b;
+}
+
 void FrictionBody::prepare(float fs) {
     fs_ = std::max(fs, 1000.f);
     kind_ = -1;

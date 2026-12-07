@@ -54,7 +54,7 @@ Chaque piste choisit un **algorithme** :
 |---|---|---|
 | **Feutre** | piano feutre (Frahm) | marteau feutré non linéaire, cordes en guides d’onde couplées, table d’harmonie, bruits mécaniques |
 | **Archet** | Friktion | modèle d’archet frottant (courbe de friction) sur guide d’onde, corps résonant |
-| **Friction** | Friktion, Chromaphone, Elements | corde raide en forme modale, couplage archet non itératif à bilan d’énergie garanti, colophane thermique (d’après Woodhouse), corps modal ; voir `docs/friction/` |
+| **Friction** | Friktion, Osmose, Chromaphone, Elements | corde raide en forme modale ; archet à crins souples (1 ou 3 points en *Ultra*), doigt, chevalet couplé dans les deux sens au corps, marteau feutré : tous les contacts sont résolus sans itération avec un bilan d’énergie garanti ; colophane thermique (d’après Woodhouse) ; flageolets, glissés, loup ; cordes sympathiques accordées sur l’accord en cours ; excitateurs **archet, pincé (doigt → plectre), frappé, souffle, entrée audio** ; voir `docs/friction/` |
 | **Matière** | Objekt | excitateurs (maillet, souffle, archet) sur résonateurs modaux (bois, verre, métal, membrane) |
 | **Poly 60** | Juno‑60 | DCO à BLEP, sub, bruit, filtre 4 pôles OTA modélisé, HPF, chorus BBD I/II/I+II |
 | **Minotaure** | Taurus / Sirin | deux oscillateurs, filtre en échelle de transistors, glide, pédalier |
@@ -76,7 +76,8 @@ Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libre
 ### Expression
 
 - **MPE** (plugin et Web MIDI) : pression, glissé (CC74) et pitch bend par note, aftertouch polyphonique, transmis aux voix (`Instrument::noteExpression`).
-- **Page BOW** : frottez l’écran pour archer la piste choisie — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force. Pads : *Drone* (la piste tient l’accord en cours, revoisé à chaque changement), octave, 8 notes de la gamme.
+- **Page BOW** : frottez l’écran pour archer la piste choisie — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force ; main immobile = archet arrêté, reprise du geste = changement d’archet. Pads : *Drone* (la piste tient l’accord en cours, revoisé à chaque changement), octave, excitateur de *Friction* (Bow, Pluck, Strike, Breath), 8 notes de la gamme.
+- **Entrée audio** (plugin) : le bus d’entrée optionnel (side-chain, mono ou stéréo) excite les cordes de *Friction* avec l’excitateur *Entrée* (`Instrument::setExternalInput`).
 - **Harmonie** : chaque voix reçoit l’accord et la gamme en cours (`Instrument::setHarmony`), par exemple pour accorder des cordes sympathiques.
 
 ---

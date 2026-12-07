@@ -85,6 +85,9 @@ public:
     /// Holds the current chord's tones on a track (re-voiced at every chord change), e.g. to bow them by hand.
     void setDrone(int track, bool on);
     bool drone(int track) const;
+    /// Audio input (plugin side-chain) for the coming process() call: mono, host rate, numSamples samples.
+    /// Engines that use it (Friction "Input" exciter) read it as an excitation. Valid for one process() call.
+    void setExternalInput(const float* in, int numSamples) { extIn_ = numSamples > 0 ? in : nullptr; extN_ = numSamples; }
 
     // ---- modulation (S-4 style)
     void setModSlot(int lfo, int slot, int param, float amount);
@@ -223,6 +226,8 @@ private:
     struct ExprEv { int track; float note, pressure, timbre, bend; };
     ExprEv expr_[128];
     int numExpr_ = 0;
+    const float* extIn_ = nullptr;  // audio input of the current process() call (setExternalInput)
+    int extN_ = 0;
 
     // live keys
     struct LiveEv { int track; float note, vel; bool on; };
