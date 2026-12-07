@@ -1,6 +1,6 @@
 # Pénombre
 
-Synthétiseur / séquenceur algorithmique : un séquenceur génératif à six pistes (Euclide façon Torso T1, processus « Glass », jeu « Frahm », basse suiveuse), des voix physiques très organiques (piano feutre, archet, objets résonants, poly analogique, pédalier basse, ondes, chœur), un écho à bande interactif, la réverbération Clouds et quatre LFO assignables façon Torso S4. Il joue dans 34 **accordages microtonaux** (tempéraments historiques, intonation juste, maqamat, makamlar, dastgah, ragas, gamelan, EDO, Bohlen–Pierce…) ou toute gamme **Scala** importée, et sert aussi de **séquenceur MIDI à six pistes** (MPE, MIDI Tuning Standard, horloge, MTS-ESP).
+Synthétiseur / séquenceur algorithmique : un séquenceur génératif à six pistes (Euclide façon Torso T1, processus « Glass », jeu « Frahm », basse suiveuse), des voix physiques très organiques (piano feutre, archet, objets résonants, poly analogique, pédalier basse, ondes, chœur), un écho à bande interactif, la réverbération Clouds, **Espace** (réverbération à convolution sur douze lieux réels mesurés), **Corps** (caisses d’instruments mesurées, en insert sur chaque piste) et quatre LFO assignables façon Torso S4. Il joue dans 34 **accordages microtonaux** (tempéraments historiques, intonation juste, maqamat, makamlar, dastgah, ragas, gamelan, EDO, Bohlen–Pierce…) ou toute gamme **Scala** importée, et sert aussi de **séquenceur MIDI à six pistes** (MPE, MIDI Tuning Standard, horloge, MTS-ESP).
 
 Le même cœur C++17 (aucune dépendance) est compilé :
 
@@ -15,13 +15,16 @@ L’**interface « Instrument »** (HTML/CSS/JS, en anglais) est la même partou
 
 ```
 core/src/
-  dsp/          Dsp.h (filtres, enveloppes, lignes à retard…), Oversampler.h (FIR demi-bande Kaiser, 2×/4×)
+  dsp/          Dsp.h (filtres, enveloppes, lignes à retard…), Oversampler.h (FIR demi-bande Kaiser, 2×/4×),
+                Fft.* (FFT réelle Stockham, radix 4, tableaux séparés re/im)
   seq/          Harmony.*  — gammes, progressions (Glass, Pärt, Frahm, Reznor/Ross, Libre), mutations, en touches
                 Sequencer.* — 4 algorithmes par piste, horloge à l’échantillon près
   tuning/       Tuning.*   — bibliothèque d’accordages, lecteurs Scala .scl/.kbm, touche → hauteur
   midi/         MidiOut.*  — sortie MIDI des pistes : canaux, MPE, MTS SysEx, horloge
   engines/      Instrument.h + un fichier par moteur de voix
-  fx/           TapeEcho, CloudsReverb (adaptée de Mutable Instruments), MasterBus
+  fx/           TapeEcho, CloudsReverb (adaptée de Mutable Instruments), MasterBus,
+                Convolver (convolution partitionnée non uniforme), ImpulseBank / ImpulseShaper (réponses
+                impulsionnelles), Espace (lieu) et Corps (caisse d’instrument), ImpulseLibrary.h (généré)
   mod/          Modulation.h — 4 LFO, 12 destinations chacun
   Params.h      registre unique des paramètres (moteur, APVTS JUCE, JSON web)
   Engine.*      graphe complet : séquenceur → voix suréchantillonnées → mixage → effets → bus master
@@ -29,12 +32,14 @@ core/src/
   UiJson.*      descriptions JSON partagées (paramètres, accords) pour l’interface
 plugin/         processeur JUCE (MTS-ESP client / maître), WebEditor (interface web embarquée), ancienne interface native en secours
 web/            interface (index.html, app.js, style.css, assets/), AudioWorklet, API C exportée (src/)
-tools/          penombre_render (rendu hors-ligne en WAV), test du séquenceur
+tools/          penombre_render (rendu hors-ligne en WAV), tests du séquenceur et de la convolution,
+                ir/prepare.py (téléchargement et préparation reproductibles des réponses impulsionnelles)
+assets/ir/      réponses impulsionnelles (FLAC 16 bits, 48 kHz) et LICENCES.md
 tests/          tests et rendus de chaque moteur, test_tuning (accordages, Scala, harmonie, MIDI)
-third_party/    clouds (MIT), mts-esp (0BSD)
+third_party/    clouds (MIT), mts-esp (0BSD), dr_libs (domaine public / MIT-0)
 ```
 
-Toutes les valeurs passent par un registre unique (`ParamLayout`). Les identifiants sont préfixés : `g.` (global), `t1.` à `t6.` (séquence), `t1.mix.` (mixage), `t1.<moteur>.` (voix), `fx.echo.`, `fx.rev.`, `fx.master.`, `lfo1.` à `lfo4.`. Le plugin JUCE, la version web et l’outil de rendu exposent donc exactement les mêmes réglages.
+Toutes les valeurs passent par un registre unique (`ParamLayout`). Les identifiants sont préfixés : `g.` (global), `t1.` à `t6.` (séquence), `t1.mix.` (mixage, envois, corps), `t1.<moteur>.` (voix), `fx.echo.`, `fx.rev.`, `fx.space.`, `fx.master.`, `lfo1.` à `lfo4.`. Le plugin JUCE, la version web et l’outil de rendu exposent donc exactement les mêmes réglages.
 
 ### Séquenceur
 
@@ -72,6 +77,9 @@ Chaque moteur choisit son facteur de suréchantillonnage (1×, 2× ou 4×) selon
 
 - **Écho à bande** : vitesse de bande avec inertie du cabestan (ralentir, accélérer, arrêter), têtes multiples, réinjection saturante, **boucle** (la bande tourne sans nouvelle écriture), pleurage / scintillement, souffle et usure.
 - **Réverbération Clouds** : la réverbération de Mutable Instruments Clouds (MIT, Émilie Gillet), adaptée en flottant avec modulation et prédélai.
+- **Espace** (envoi, à côté de la réverbe Clouds) : réverbération à convolution sur des lieux réels mesurés — sauna, cage d’escalier, salle de classe, salon de musique (Brahmssaal de Detmold), grotte, tunnel, salle de concert, chapelle, hall de réacteur, cathédrale (York Minster), mausolée (Hamilton), ressort. Pré-délai, *Taille* (rééchantillonnage de la réponse : loi des maquettes, délais × s, modes ÷ s), *Déclin* et *Amortissement* (enveloppes de décroissance par bande, calées sur le T30 mesuré de chaque bande), coupe-bas, coupe-haut, largeur, *Proximité* (balance réflexions précoces / queue), *Air* (le souffle propre du lieu : bruit rose très faible qui respire, passé dans la salle) et *Sympathie* (cordes sympathiques accordées sur l’accord en cours, comme un piano pédale enfoncée). Envoi par piste, retour et « Écho→Espace » dans les retours.
+- **Corps** (insert par piste, latence nulle) : la caisse d’un instrument réel — guitares Torres (1859), Torres en papier mâché (1862), romantique (Pagés, 1806), flamenca (Conde, 1964), ukulélé, rabâb — avec dosage et taille (instrument plus petit ou plus grand).
+- **Convolution** : partitions non uniformes (B = 128 à 48 kHz puis ×8 par niveau), travail des grandes partitions réparti sur les blocs, noyaux reconstruits par petites tranches puis enchaînés en fondu, aucune allocation sur le fil audio. Une salle de 4 s en stéréo coûte environ 0,7 % d’un cœur.
 - **Bus master** : correction douce, saturation légère et limiteur.
 
 ### Modulation (façon Torso S4)
@@ -88,13 +96,13 @@ Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libre
 
 ### Accordages microtonaux
 
-Paramètre **Accordage** (page SEQ, banque *TUNING*) : 12-TET, Pythagoricien, Mésotonique 1/4, Werckmeister III, Vallotti, Kirnberger III, Juste 5 et 7-limite, maqam Rast, Bayati, Hijaz, Saba, Sikah, makam Hicaz et Uşşak (53 commas), dastgah Shur et Segah, ragas Yaman, Bhairav, Bhairavi, 22 shrutis, série harmonique, slendro et pelog (mesures de gamelans), Thaï 7-EDO, 19/22/24/31/53-EDO, Bohlen–Pierce, Carlos Alpha et Beta, ou une gamme **Scala** (.scl + .kbm) importée par fichier ou glisser-déposer (gardée dans l’état du plugin et dans le navigateur). Réglages : *Dosage* (fondu 12-TET → accordage), *Ancrage* (tonique ou Do pour les tempéraments), *Diapason* (La 400–480 Hz), *MTS-ESP* (le plugin suit un maître ou en devient un).
+Paramètre **Accordage** (page SEQ, banque *TUNING* ; le chemin en haut de l’écran, *TUNING ▸ LOAD SCALA ▾*, ouvre le menu d’import) : 12-TET, Pythagoricien, Mésotonique 1/4, Werckmeister III, Vallotti, Kirnberger III, Juste 5 et 7-limite, maqam Rast, Bayati, Hijaz, Saba, Sikah, makam Hicaz et Uşşak (53 commas), dastgah Shur et Segah, ragas Yaman, Bhairav, Bhairavi, 22 shrutis, série harmonique, slendro et pelog (mesures de gamelans), Thaï 7-EDO, 19/22/24/31/53-EDO, Bohlen–Pierce, Carlos Alpha et Beta, ou une gamme **Scala** (.scl + .kbm) importée par fichier ou glisser-déposer (gardée dans l’état du plugin et dans le navigateur). Réglages : *Dosage* (fondu 12-TET → accordage), *Ancrage* (tonique ou Do pour les tempéraments), *Diapason* (La 400–480 Hz), *MTS-ESP* (le plugin suit un maître ou en devient un).
 
 Les séquenceurs pensent en **touches** ; l’accordage les change en hauteurs. Les accordages à 12 cases gardent toute l’harmonie d’origine (bit pour bit en 12-TET) et ne changent que la justesse ; les autres (5, 7, 13, 22, 31, 53 pas…, périodes autres que l’octave) font travailler progressions, accords et quatre algorithmes sur les degrés d’un mode de l’accordage. Détails, sources et limites : `docs/TUNING.md`.
 
 ### Séquenceur MIDI
 
-Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI » la voix n’est plus calculée), un **canal**, une transposition et une tessiture (page MIX). Les hauteurs microtonales passent en **MPE** (un canal par note, pitch bend ±48), en **MIDI Tuning Standard** (accord temps réel de chaque touche par SysEx) ou en touches brutes pour un synthé accordé pareil (ou client MTS-ESP). **Horloge MIDI** (24 par noire, start / continue / stop, position) qui suit l’hôte. Plugin : bus de sortie MIDI (application autonome : *Options*, sortie MIDI) ; navigateur : **Web MIDI** (choix de la sortie, envoi horodaté aligné sur le son). Aucune note bloquée aux changements de canal, de destination ou à l’arrêt. Détails : `docs/MIDI.md`.
+Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI » la voix n’est plus calculée), un **canal**, une transposition et une tessiture (page **MIDI** : un tableau des six pistes, un pad par piste pour passer de *INT* à *MIDI* puis *BOTH*, *CLOCK*, *OUTPUT* pour choisir la sortie, *PANIC*). Les hauteurs microtonales passent en **MPE** (un canal par note, pitch bend ±48), en **MIDI Tuning Standard** (accord temps réel de chaque touche par SysEx) ou en touches brutes pour un synthé accordé pareil (ou client MTS-ESP). **Horloge MIDI** (24 par noire, start / continue / stop, position) qui suit l’hôte. Plugin : bus de sortie MIDI (application autonome : *Options*, sortie MIDI) ; navigateur : **Web MIDI** (choix de la sortie, envoi horodaté aligné sur le son). Aucune note bloquée aux changements de canal, de destination ou à l’arrêt. Détails : `docs/MIDI.md`.
 
 ---
 
@@ -117,7 +125,9 @@ Les binaires sont produits dans `build/plugin/Penombre_artefacts/Release/` : `St
 - **Windows** : `cmake -B build -G "Visual Studio 17 2022"`.
 - **Linux** : installez les dépendances JUCE (`libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwebkit2gtk-4.1-dev libgtk-3-dev`).
 
-Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`.
+Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`. Tests de la convolution (exactitude, latence, fondus, silence, dénormaux, Espace, Corps, coût CPU) : `./build/tools/penombre_test_convolver` (`--quick` sous valgrind).
+
+Les réponses impulsionnelles de `assets/ir/` sont produites par `python3 tools/ir/prepare.py` (numpy, scipy, curl, ffmpeg) : le script retélécharge les sources, vérifie leur SHA-256 et régénère les FLAC, `assets/ir/LICENCES.md` et `core/src/fx/ImpulseLibrary.h`.
 
 ### Version navigateur
 
@@ -126,7 +136,7 @@ source /chemin/vers/emsdk/emsdk_env.sh
 ./web/build.sh
 ```
 
-Le dossier `web/dist/` (index.html, app.js, worklet.js, style.css, penombre.wasm, assets/) se sert tel quel depuis n’importe quel serveur statique, par exemple `python3 -m http.server -d web/dist`. Il faut un navigateur récent avec AudioWorklet et WebAssembly SIMD (Chrome, Edge, Firefox, Safari 16.4+ / iOS 16.4+).
+Le dossier `web/dist/` (index.html, app.js, worklet.js, style.css, penombre.wasm, assets/, ir/ — les réponses impulsionnelles, 1,7 Mo) se sert tel quel depuis n’importe quel serveur statique, par exemple `python3 -m http.server -d web/dist`. Il faut un navigateur récent avec AudioWorklet et WebAssembly SIMD (Chrome, Edge, Firefox, Safari 16.4+ / iOS 16.4+).
 
 Raccourcis : clavier A W S E D F T G Y H U J K, Z/X pour l’octave, Espace pour la lecture. Le MIDI externe (et le MPE) est pris en charge via Web MIDI quand le navigateur l’autorise.
 
@@ -137,6 +147,7 @@ Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à l
 ```bash
 ./build/tools/penombre_render demo.wav 60                     # scène par défaut, 60 s
 ./build/tools/penombre_render demo.wav 30 g.style=1 g.changes=8 t1.mix.engine=2
+./build/tools/penombre_render demo.wav 30 fx.space.ir=9 t1.mix.body=1   # cathédrale, guitare Torres sur T1
 ./build/tools/penombre_render --list                          # tous les identifiants
 ./build/tools/penombre_render rast.wav 30 g.tuning=8          # la scène par défaut en maqam Rast
 ./build/tools/penombre_test_tuning                            # tests accordages, Scala, harmonie, MIDI
@@ -153,6 +164,16 @@ Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à l
 - **Clouds** (Mutable Instruments, Émilie Gillet) est sous licence MIT. La notice d’origine est conservée dans `third_party/clouds/`.
 - **MTS-ESP** (ODDSound) : bibliothèques client et maître sous licence 0BSD, copiées sans modification dans `third_party/mts-esp/` (plugin seulement ; `libMTS` est chargée à l’exécution si elle est installée).
 - **Accordages** : valeurs calculées depuis leur définition ou reprises de publications citées dans `docs/TUNING.md` (Barbour, Werckmeister, Farhat, Arel–Ezgi–Uzdilek, Surjodiningrat et al. via Sethares, Morton, Carlos, Bohlen–Pierce) ; aucun fichier de l’archive Scala n’est copié.
+- **Réponses impulsionnelles** (`assets/ir/`, détail et attribution de chaque fichier dans `assets/ir/LICENCES.md`, préparées par `tools/ir/prepare.py`) :
+  - *OpenAIR* — Open Acoustic Impulse Response Library, Audiolab, University of York, www.openairlib.net, **CC BY 4.0** : Creswell Crags (Francis Stevens, Joe Rees-Jones), Innocent Railway Tunnel, Jack Lyons Concert Hall, R1 Nuclear Reactor Hall (Dr. Damian T. Murphy), York Minster, Hamilton Mausoleum (Dr. Damian T. Murphy), Slinky IR.
+  - *Aachen Impulse Response Database* (IKS, RWTH Aachen University ; M. Jeub, M. Schäfer, H. Krüger, C. M. Nelke, C. Beaugeant, P. Vary), **licence MIT** (© 2011 RWTH Aachen University) : escalier, salle de cours, Aula Carolina.
+  - *Dataset of sauna impulse responses* (K. Prawda, A. Pitkänen, S. J. Schlecht, Aalto University), doi:10.5281/zenodo.14851522, **CC BY 4.0**.
+  - *Open Database of Spatial Room Impulse Responses at Detmold University of Music* (S. V. Amengual Garí, B. Sahin, D. Eddy, M. Kob), doi:10.5281/zenodo.4116247, **CC BY 4.0** : Brahmssaal.
+  - *Archive for the acoustical documentation of classical Spanish guitars…* (Robert Mores, HAW Hamburg), doi:10.5281/zenodo.4604577, **CC BY 4.0** : guitares Torres 1859 et 1862, Pagés 1806, Conde 1964.
+  - *Vibroacoustic reproducibility of 3D-printed PLA+ and wood soundboards for ukuleles — data* (S. Labraña, A. Gajardo, V. Correa, C. Espinoza), doi:10.5281/zenodo.24480321, **CC BY 4.0** : ukulélé.
+  - *Bridge admittance measurements of a Moroccan rabāb* (T. Hirsch, A. Mayer), doi:10.5281/zenodo.10079910, **CC BY 4.0**.
+  - Les fichiers sont des œuvres dérivées (découpe, rééchantillonnage, décodage B-format, fondus, normalisation) ; les auteurs n’approuvent pas Pénombre.
+- **dr_flac** (David Reid, domaine public / MIT-0) lit les FLAC dans les outils hors-ligne (`third_party/dr_libs/`).
 - **Polices** : JetBrains Mono et Space Grotesk, SIL Open Font License (`web/assets/fonts/`).
 - **Images de l’interface** (encodeur, pad, texture d’aluminium) : rendues avec gpt-image-2 (OpenAI) puis détourées.
 - **Friction** est écrit à partir des articles publiés (Russo, Ducceschi, Bilbao ; Woodhouse) ; aucun code GPL ni sans licence n’y est repris.

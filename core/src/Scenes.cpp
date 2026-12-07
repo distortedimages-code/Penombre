@@ -5,6 +5,8 @@ namespace pnb {
 
 namespace {
 
+// Espace rooms (fx.space.ir = index in kImpulses, ImpulseLibrary.h): 3 Salon de musique, 5 Tunnel,
+// 6 Salle de concert, 7 Chapelle, 8 Hall du réacteur, 9 Cathédrale.
 std::vector<Scene> makeScenes() {
     std::vector<Scene> s;
 
@@ -20,7 +22,8 @@ std::vector<Scene> makeScenes() {
                   {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.mix.level", -16.f},
                   {"t5.mix.level", -16.f}, {"t5.mix.reverb", 0.7f},
                   {"t1.feutre.pedal", 0.6f}, {"t1.feutre.felt", 0.75f}, {"t1.feutre.proximity", 0.85f},
-                  {"t1.feutre.mech", 0.6f}, {"t1.mix.reverb", 0.38f}, {"fx.rev.time", 65.f}, {"fx.rev.predelay", 20.f}},
+                  {"t1.feutre.mech", 0.6f}, {"t1.mix.reverb", 0.38f}, {"fx.rev.time", 65.f}, {"fx.rev.predelay", 20.f},
+                  {"fx.space.ir", 3.f}, {"fx.space.sympathy", 30.f}, {"fx.space.air", 25.f}, {"t1.mix.space", 0.4f}},
                  {{0, "t1.fdens", 0.25f}}});
 
     s.push_back({"Processus additif",
@@ -33,7 +36,7 @@ std::vector<Scene> makeScenes() {
                   {"t3.mix.level", -10.f}, {"t2.mix.engine", 2.f}, {"t2.mix.level", -9.f},
                   {"fx.echo.division", 10.f}, {"fx.echo.feedback", 30.f},
                   {"t4.bstyle", 6.f}, {"t4.brhy", 0.f}, {"t4.div", 2.f},
-                  {"t5.mute", 1.f}},
+                  {"t5.mute", 1.f}, {"fx.space.ir", 6.f}},
                  {}});
 
     s.push_back({"Tintinnabuli",
@@ -49,7 +52,8 @@ std::vector<Scene> makeScenes() {
                   {"t4.bstyle", 0.f}, {"t4.brhy", 2.f},
                   {"t5.div", 0.f}, {"t5.harm", 0.f}, {"t5.voicing", 3.f},
                   {"t2.archet.vibrato", 0.3f}, {"t2.archet.proximity", 0.75f}, {"t2.mix.reverb", 0.55f},
-                  {"fx.rev.time", 75.f}, {"fx.rev.damping", 60.f}},
+                  {"fx.rev.time", 75.f}, {"fx.rev.damping", 60.f},
+                  {"fx.space.ir", 9.f}, {"fx.space.predelay", 30.f}, {"t2.mix.space", 0.5f}, {"t1.mix.space", 0.4f}},
                  {}});
 
     s.push_back({"Pulsation sombre",
@@ -63,7 +67,7 @@ std::vector<Scene> makeScenes() {
                   {"t3.style", 0.f}, {"t3.harm", 5.f}, {"t3.gate", 1.f}, {"t3.oct", 3.f}, {"t3.mix.level", -12.f},
                   {"t4.bstyle", 3.f}, {"t4.brhy", 0.f}, {"t4.div", 3.f}, {"t4.bdens", 0.9f}, {"t4.mix.level", -9.f},
                   {"t4.minotaure.drive", 35.f}, {"fx.echo.feedback", 55.f}, {"fx.echo.wow", 45.f}, {"fx.echo.wear", 40.f},
-                  {"t5.mute", 1.f}},
+                  {"t5.mute", 1.f}, {"fx.space.ir", 8.f}, {"fx.space.lowcut", 180.f}},
                  {{0, "t3.mix.level", 0.08f}, {1, "t1.vel", 0.2f}}});
 
     s.push_back({"Ondes & chœur",
@@ -75,7 +79,8 @@ std::vector<Scene> makeScenes() {
                   {"t5.div", 0.f}, {"t5.voicing", 4.f}, {"t5.mix.level", -10.f},
                   {"t6.mute", 0.f}, {"t6.div", 2.f}, {"t6.steps", 8.f}, {"t6.pulses", 3.f}, {"t6.phrase", 3.f},
                   {"t6.melody", 0.5f}, {"t6.gate", 1.8f}, {"t6.mix.level", -9.f},
-                  {"t6.ondes.palme", 0.5f}, {"fx.rev.time", 70.f}, {"fx.rev.shimmer", 15.f}},
+                  {"t6.ondes.palme", 0.5f}, {"fx.rev.time", 70.f}, {"fx.rev.shimmer", 15.f},
+                  {"fx.space.ir", 7.f}, {"t6.mix.space", 0.45f}},
                  {}});
     return s;
 }

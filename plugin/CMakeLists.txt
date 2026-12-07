@@ -87,6 +87,15 @@ inline constexpr const char* servedPaths[] = {
     target_link_libraries(Penombre PRIVATE PenombreWebUi)
 endif()
 
+# Impulse responses of the Espace rooms and Corps bodies (assets/ir/*.flac, ~1.7 MB), decoded at start-up
+# on a loader thread (PluginProcessor.cpp). Sources and licences: assets/ir/LICENCES.md.
+file(GLOB PENOMBRE_IR_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../assets/ir/*.flac")
+juce_add_binary_data(PenombreImpulses
+    NAMESPACE PenombreIr
+    HEADER_NAME PenombreIr.h
+    SOURCES ${PENOMBRE_IR_FILES})
+target_link_libraries(Penombre PRIVATE PenombreImpulses)
+
 target_link_libraries(Penombre
     PRIVATE
         penombre_core

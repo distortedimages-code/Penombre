@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Engine.h"
@@ -196,6 +197,12 @@ private:
         void timerCallback() override { p.mtsTick(); }
     };
     std::unique_ptr<MtsTimer> mtsTimer_;
+
+    // impulse responses (Espace / Corps): decoded from the embedded FLAC files on this thread, handed to
+    // the engine with Engine::setImpulse (safe while the audio thread runs)
+    void loadImpulses(int firstSlot);
+    std::thread irLoader_;
+    std::atomic<bool> irAbort_{false};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PenombreProcessor)
 };

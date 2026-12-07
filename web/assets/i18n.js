@@ -108,6 +108,16 @@ window.PNB_EN = {
   'Bande': 'Tape', 'Bande · Mécanique': 'Tape · Transport', 'Bande · Stéréo': 'Tape · Stereo', 'Bande · Moteur': 'Tape · Motor',
   'Bande · Boucle': 'Tape · Loop', 'Réverbe · Espace': 'Reverb · Space', 'Réverbe · Texture': 'Reverb · Texture',
   'Master': 'Master',
+  // Espace (convolution room) and Corps (instrument body)
+  'Espace': 'Space', 'Lieu': 'Room', 'Espace · Lieu': 'Space · Room', 'Espace · Couleur': 'Space · Colour',
+  'Envoi espace': 'Space send', 'Retour espace': 'Space return', 'Écho→Espace': 'Echo→Space',
+  'Coupe-bas': 'Low cut', 'Coupe-haut': 'High cut', 'Air': 'Air', 'Mix corps': 'Body mix', 'Taille corps': 'Body size',
+  'Aucun': 'None', 'Sauna': 'Sauna', 'Escalier': 'Stairwell', 'Salle de classe': 'Classroom',
+  'Salon de musique': 'Music room', 'Grotte': 'Cave', 'Tunnel': 'Tunnel', 'Salle de concert': 'Concert hall',
+  'Chapelle': 'Chapel', 'Hall du réacteur': 'Reactor hall', 'Cathédrale': 'Cathedral', 'Mausolée': 'Mausoleum',
+  'Ressort': 'Spring', 'Guitare Torres': 'Torres guitar', 'Guitare carton': 'Papier-mâché guitar',
+  'Guitare romantique': 'Romantic guitar', 'Guitare flamenca': 'Flamenco guitar', 'Ukulélé': 'Ukulele',
+  'Rabâb': 'Rabab',
   // scenes
   'Pénombre': 'Pénombre', 'Feutre & houle': 'Felt & swell', 'Processus additif': 'Additive process',
   'Pulsation sombre': 'Dark pulse', 'Ondes & chœur': 'Ondes & choir',

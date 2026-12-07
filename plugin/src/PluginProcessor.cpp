@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "PenombreIr.h"
 #include "PluginEditor.h"
 #include "Scenes.h"
 #include "UiJson.h"
@@ -47,12 +48,41 @@ PenombreProcessor::PenombreProcessor()
         mtsTimer_.reset(new MtsTimer(*this));
         mtsTimer_->startTimerHz(10);
     }
+    // the default room first (read here, before the audio thread can run), then the other IRs
+    const int firstRoom = (int)engine_.paramPlain(engine_.paramIndex("fx.space.ir"));
+    irLoader_ = std::thread([this, firstRoom] { loadImpulses(firstRoom); });
 }
 
 PenombreProcessor::~PenombreProcessor() {
+    irAbort_.store(true);
+    if (irLoader_.joinable()) irLoader_.join();
     if (mtsTimer_) mtsTimer_->stopTimer();
     if (mtsMaster_) MTS_DeregisterMaster();
     if (mtsClient_) MTS_DeregisterClient(mtsClient_);
+}
+
+void PenombreProcessor::loadImpulses(int first) {
+    juce::FlacAudioFormat flac;
+    for (int k = -1; k < pnb::kNumImpulses && !irAbort_.load(); ++k) {
+        const int slot = k < 0 ? first : k;
+        if (k >= 0 && slot == first) continue;
+        const char* file = pnb::kImpulses[slot].file;
+        for (int r = 0; r < PenombreIr::namedResourceListSize; ++r) {
+            if (std::strcmp(PenombreIr::originalFilenames[r], file) != 0) continue;
+            int size = 0;
+            const char* data = PenombreIr::getNamedResource(PenombreIr::namedResourceList[r], size);
+            if (!data || size <= 0) break;
+            std::unique_ptr<juce::AudioFormatReader> reader(
+                flac.createReaderFor(new juce::MemoryInputStream(data, (size_t)size, false), true));
+            if (!reader || reader->lengthInSamples <= 0) break;
+            const int n = (int)reader->lengthInSamples;
+            juce::AudioBuffer<float> buf((int)juce::jmax(1u, reader->numChannels), n);
+            reader->read(&buf, 0, n, 0, true, true);
+            engine_.setImpulse(slot, buf.getReadPointer(0), buf.getNumChannels() > 1 ? buf.getReadPointer(1) : nullptr, n,
+                               reader->sampleRate);
+            break;
+        }
+    }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout PenombreProcessor::createLayout() {

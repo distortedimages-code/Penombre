@@ -5,3 +5,5 @@ renders/*.wav
 *.o
 .DS_Store
 .claude/
+tools/ir/.cache/
+__pycache__/

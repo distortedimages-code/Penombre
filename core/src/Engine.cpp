@@ -22,6 +22,9 @@ const float kDefLevel[kNumTracks] = {-4.f, -2.f, -12.f, -13.f, -11.5f, -13.f};
 const float kDefPan[kNumTracks] = {-0.15f, 0.25f, -0.35f, 0.f, 0.1f, 0.3f};
 const float kDefEcho[kNumTracks] = {0.08f, 0.12f, 0.3f, 0.f, 0.08f, 0.3f};
 const float kDefRev[kNumTracks] = {0.3f, 0.4f, 0.3f, 0.04f, 0.55f, 0.45f};
+const float kDefSpace[kNumTracks] = {0.3f, 0.35f, 0.2f, 0.05f, 0.3f, 0.3f};
+/// Kernel builds (Espace / Corps) spread over the audio blocks: flops allowed per processed sample.
+constexpr double kBuildFlopsPerSample = 4000.0;
 
 inline uint64_t fnv(uint64_t h, float v) {
     uint32_t b;
@@ -46,9 +49,11 @@ Engine::Engine() {
         Track& tr = tracks_[(size_t)t];
         tr.seq.setIndex(t);
         for (int e = 0; e < kNumEngineTypes; ++e) tr.inst[e].reset(engineDesc(e).create());
+        tr.corps.reset(new Corps(bank_));
     }
     echo_.reset(new TapeEcho());
     reverb_.reset(new CloudsReverb());
+    space_.reset(new Espace(bank_));
     master_.reset(new MasterBus());
     for (int k = 0; k < kNumLfos; ++k) lfos_[k].reset(0xA5A5u + 977u * (uint32_t)k);
     modulated_.reserve(64);
@@ -100,8 +105,10 @@ void Engine::buildLayout() {
         b.choice("quality", "Qualité", {"Éco", "Haute", "Ultra"}, 1);
         b.setSection("Retours");
         b.f("echoret", "Retour écho", 0.f, 1.5f, 0.8f);
-        b.f("revret", "Retour réverbe", 0.f, 1.5f, 0.85f);
+        b.f("revret", "Retour réverbe", 0.f, 1.5f, 0.65f);  // the Espace room now carries part of the space
         b.f("echo2rev", "Écho→Réverbe", 0.f, 1.f, 0.3f);
+        b.f("spaceret", "Retour espace", 0.f, 1.5f, 0.9f);
+        b.f("echo2space", "Écho→Espace", 0.f, 1.f, 0.2f);
         b.setSection("Accordage");  // docs/TUNING.md
         std::vector<std::string> tunings;
         for (int k = 0; k < numBuiltinTunings(); ++k) tunings.push_back(builtinTuning(k).name);
@@ -143,6 +150,13 @@ void Engine::buildLayout() {
             b.f("pan", "Pan", -1.f, 1.f, kDefPan[t]);
             b.f("echo", "Envoi écho", 0.f, 1.f, kDefEcho[t]);
             b.f("reverb", "Envoi réverbe", 0.f, 1.f, kDefRev[t]);
+            b.f("space", "Envoi espace", 0.f, 1.f, kDefSpace[t]);
+            b.setSection("Corps");
+            std::vector<std::string> bodies{"Aucun"};
+            for (int i = 0; i < kNumBodyImpulses; ++i) bodies.push_back(kImpulses[kNumSpaceImpulses + i].name);
+            b.choice("body", "Corps", bodies, 0);
+            b.f("bodymix", "Mix corps", 0.f, 100.f, 60.f, 1.f, "%");
+            b.f("bodysize", "Taille corps", 50.f, 160.f, 100.f, 1.f, "%");
             b.setSection("MIDI");  // the track as a MIDI sequencer track (docs/MIDI.md)
             b.choice("dest", "Destination", {"Interne", "MIDI", "Les deux"}, (int)TrackDest::Internal);
             b.i("chan", "Canal MIDI", 1, 16, t + 1);
@@ -151,6 +165,8 @@ void Engine::buildLayout() {
             b.i("hi", "Note max", 0, 127, 127);
             for (int k = MixP::Dest; k < MixP::Count; ++k) layout_.defMutable(tr.mixFirst + k).modulatable = false;
             layout_.defMutable(tr.mixFirst + MixP::Engine).modulatable = false;
+            layout_.defMutable(tr.mixFirst + MixP::Body).modulatable = false;
+            layout_.defMutable(tr.mixFirst + MixP::BodySize).modulatable = false;  // rebuilds the kernel
         }
         for (int e = 0; e < kNumEngineTypes; ++e) {
             const EngineDesc& d = engineDesc(e);
@@ -171,6 +187,14 @@ void Engine::buildLayout() {
         CloudsReverb::addParams(b);
     }
     {
+        ParamBuilder b(layout_, "fx.space.", "FX", Espace::kName);
+        spaceFirst_ = b.first();
+        Espace::addParams(b);
+        // choosing a room, its size, decay or damping rebuilds the kernel: not for LFOs
+        for (int k : {Espace::kIr, Espace::kSize, Espace::kDecay, Espace::kDamping})
+            layout_.defMutable(spaceFirst_ + k).modulatable = false;
+    }
+    {
         ParamBuilder b(layout_, "fx.master.", "FX", MasterBus::kName);
         masterFirst_ = b.first();
         MasterBus::addParams(b);
@@ -178,7 +202,10 @@ void Engine::buildLayout() {
     // Effect sections read "Bande · Temps", "Réverbe · Espace"… so pages stay legible.
     for (int i = echoFirst_; i < layout_.size(); ++i) {
         ParamDef& d = layout_.defMutable(i);
-        const char* fx = i < reverbFirst_ ? TapeEcho::kName : i < masterFirst_ ? CloudsReverb::kName : MasterBus::kName;
+        const char* fx = i < reverbFirst_ ? TapeEcho::kName
+                         : i < spaceFirst_ ? CloudsReverb::kName
+                         : i < masterFirst_ ? Espace::kName
+                                            : MasterBus::kName;
         if (d.section != fx) d.section = std::string(fx) + " · " + d.section;
         if (d.id == "fx.master.volume") d.def = 6.f;  // the mix sits around -20 dBFS rms with headroom under the limiter
     }
@@ -202,11 +229,27 @@ void Engine::prepare(double sampleRate, int maxBlock) {
     }
     echoL_.assign((size_t)maxBlock_, 0.f); echoR_.assign((size_t)maxBlock_, 0.f);
     revL_.assign((size_t)maxBlock_, 0.f); revR_.assign((size_t)maxBlock_, 0.f);
+    spaceL_.assign((size_t)maxBlock_, 0.f); spaceR_.assign((size_t)maxBlock_, 0.f);
     mixL_.assign((size_t)maxBlock_, 0.f); mixR_.assign((size_t)maxBlock_, 0.f);
     echo_->prepare(sr_, maxBlock_);
     reverb_->prepare(sr_, maxBlock_);
+    space_->prepare(sr_, maxBlock_);
     master_->prepare(sr_, maxBlock_);
+    for (auto& tr : tracks_) tr.corps->prepare(sr_, maxBlock_);
+    spaceHarmony_ = 0;  // retune the sympathetic strings at the next block
+    // the IRs already loaded are ready from the first block (not real-time: we are in prepare)
+    finishImpulseBuilds();
     prepared_ = true;
+}
+
+void Engine::finishImpulseBuilds() {
+    space_->setParams(&plain_[(size_t)spaceFirst_]);
+    space_->finishBuilds();
+    for (auto& tr : tracks_) {
+        const float* M = &plain_[(size_t)tr.mixFirst];
+        tr.corps->setParams((int)M[MixP::Body], M[MixP::BodyMix] * 0.01f, M[MixP::BodySize] * 0.01f);
+        tr.corps->finishBuilds();
+    }
 }
 
 void Engine::prepareInstruments() {
@@ -737,6 +780,10 @@ void Engine::process(float* outL, float* outR, int n) {
         if (play) uiChordIndex_ = H.chordIndex;
         updateHarmony(H);
         updateDrones(H);
+        if (spaceHarmony_ != harmVersion_) {
+            space_->setHarmonyPitches(harmPitch_, numHarmPcs_, harmPeriod_);
+            spaceHarmony_ = harmVersion_;
+        }
     }
     wasPlaying_ = play;
     playing_ = play;
@@ -783,6 +830,8 @@ void Engine::process(float* outL, float* outR, int n) {
     std::memset(echoR_.data(), 0, sizeof(float) * (size_t)n);
     std::memset(revL_.data(), 0, sizeof(float) * (size_t)n);
     std::memset(revR_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(spaceL_.data(), 0, sizeof(float) * (size_t)n);
+    std::memset(spaceR_.data(), 0, sizeof(float) * (size_t)n);
     for (int t = 0; t < kNumTracks; ++t) {
         Track& tr = tracks_[(size_t)t];
         const int f = tr.active >= 0 ? tr.os[tr.active] : 1;
@@ -791,11 +840,14 @@ void Engine::process(float* outL, float* outR, int n) {
         tr.down[fk][0].downsample(tr.hiL.data(), tr.outL.data(), n);
         tr.down[fk][1].downsample(tr.hiR.data(), tr.outR.data(), n);
         const float* M = &plain_[(size_t)tr.mixFirst];
+        // instrument body (insert, zero latency)
+        tr.corps->setParams((int)M[MixP::Body], M[MixP::BodyMix] * 0.01f, M[MixP::BodySize] * 0.01f);
+        tr.corps->process(tr.outL.data(), tr.outR.data(), n);
         const float lvl = M[MixP::Level] <= -59.5f ? 0.f : dbToGain(M[MixP::Level]);
         const float pan = M[MixP::Pan];
         const float gl = lvl * (pan <= 0.f ? 1.f : 1.f - pan);
         const float gr = lvl * (pan >= 0.f ? 1.f : 1.f + pan);
-        const float se = M[MixP::SendEcho], sv = M[MixP::SendReverb];
+        const float se = M[MixP::SendEcho], sv = M[MixP::SendReverb], ss = M[MixP::SendSpace];
         float peak = 0.f;
         for (int i = 0; i < n; ++i) {
             const float l = tr.outL[(size_t)i] * tr.gainL.tick(gl);
@@ -803,6 +855,7 @@ void Engine::process(float* outL, float* outR, int n) {
             mixL_[(size_t)i] += l; mixR_[(size_t)i] += r;
             echoL_[(size_t)i] += l * se; echoR_[(size_t)i] += r * se;
             revL_[(size_t)i] += l * sv; revR_[(size_t)i] += r * sv;
+            spaceL_[(size_t)i] += l * ss; spaceR_[(size_t)i] += r * ss;
             peak = std::max(peak, std::max(std::fabs(l), std::fabs(r)));
             tr.scope[(size_t)tr.scopePos] = 0.5f * (l + r);
             tr.scopePos = (tr.scopePos + 1) & (Track::kScope - 1);
@@ -817,6 +870,8 @@ void Engine::process(float* outL, float* outR, int n) {
     const float echoRet = plain_[(size_t)(globFirst_ + GlobP::EchoReturn)];
     const float revRet = plain_[(size_t)(globFirst_ + GlobP::ReverbReturn)];
     const float e2r = plain_[(size_t)(globFirst_ + GlobP::EchoToReverb)];
+    const float spaceRet = plain_[(size_t)(globFirst_ + GlobP::SpaceReturn)];
+    const float e2s = plain_[(size_t)(globFirst_ + GlobP::EchoToSpace)];
     for (int start = 0; start < n; start += kControl) {
         const int len = std::min(kControl, n - start);
         echo_->setParams(&plain_[(size_t)echoFirst_]);
@@ -827,10 +882,16 @@ void Engine::process(float* outL, float* outR, int n) {
         }
         reverb_->setParams(&plain_[(size_t)reverbFirst_]);
         reverb_->process(revL_.data() + start, revR_.data() + start, len);
+        for (int i = start; i < start + len; ++i) {
+            spaceL_[(size_t)i] += echoL_[(size_t)i] * e2s;
+            spaceR_[(size_t)i] += echoR_[(size_t)i] * e2s;
+        }
+        space_->setParams(&plain_[(size_t)spaceFirst_]);
+        space_->process(spaceL_.data() + start, spaceR_.data() + start, len);
     }
     for (int i = 0; i < n; ++i) {
-        outL[i] = mixL_[(size_t)i] + echoL_[(size_t)i] * echoRet + revL_[(size_t)i] * revRet;
-        outR[i] = mixR_[(size_t)i] + echoR_[(size_t)i] * echoRet + revR_[(size_t)i] * revRet;
+        outL[i] = mixL_[(size_t)i] + echoL_[(size_t)i] * echoRet + revL_[(size_t)i] * revRet + spaceL_[(size_t)i] * spaceRet;
+        outR[i] = mixR_[(size_t)i] + echoR_[(size_t)i] * echoRet + revR_[(size_t)i] * revRet + spaceR_[(size_t)i] * spaceRet;
     }
     for (int start = 0; start < n; start += kControl) {
         const int len = std::min(kControl, n - start);
@@ -840,6 +901,11 @@ void Engine::process(float* outL, float* outR, int n) {
     float pk = 0.f;
     for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(outL[i]), std::fabs(outR[i])));
     masterMeter_ = std::max(pk, masterMeter_ * 0.9f);
+
+    // ---- impulse response kernels: a slice of the pending builds (no allocation, bounded cost)
+    const double budget = kBuildFlopsPerSample * n;
+    space_->service(budget);
+    for (auto& tr : tracks_) tr.corps->service(0.5 * budget);
 }
 
 
@@ -886,6 +952,8 @@ void Engine::uiFrame(int scopeTrack, float* out) const {
     int mask = 0;
     for (int t = 0; t < kNumTracks; ++t) if (tracks_[(size_t)t].droneOn) mask |= 1 << t;
     out[60] = (float)mask;
+    out[61] = (float)bank_.loaded();
+    out[62] = space_->building() ? 2.f : (space_->ready() ? 1.f : 0.f);
     if (scopeTrack < 0 || scopeTrack >= kNumTracks || !prepared_) return;
     const Track& tr = tracks_[(size_t)scopeTrack];
     if (tr.scope.empty()) return;

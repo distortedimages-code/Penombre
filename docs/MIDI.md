@@ -9,7 +9,7 @@ pour le navigateur (Web MIDI). Code : `core/src/midi/MidiOut.*`, `Engine::midiTr
 
 ## 1. Paramètres
 
-Par piste (page MIX, banques *MIDI · TRACK n*, *MIDI DESTINATIONS*, *MIDI CHANNELS*) :
+Par piste (page MIDI, banques *TRACK n*, *DESTINATIONS*, *CHANNELS* ; les pads 1 à 6 font passer chaque piste de *INT* à *MIDI* puis *BOTH*) :
 
 | id | nom | valeurs |
 |---|---|---|
@@ -18,7 +18,7 @@ Par piste (page MIX, banques *MIDI · TRACK n*, *MIDI DESTINATIONS*, *MIDI CHANN
 | `tN.mix.transp` | Transpo MIDI | −48..+48 demi-tons (touches en mode *Touches*), sur la sortie MIDI seulement |
 | `tN.mix.lo`, `tN.mix.hi` | Note min, Note max | les notes sont repliées par octaves (par périodes en mode *Touches*) dans cette tessiture |
 
-Globaux (page MIX) :
+Globaux (page MIDI, banque *PITCH · CLOCK* ; le chemin *MIDI OUT ▸ … ▾* ou le pad *OUTPUT* choisit la sortie Web MIDI) :
 
 | id | nom | valeurs |
 |---|---|---|

@@ -16,9 +16,9 @@
   const LFOC = ['#3fd6b4', '#a879ff', '#f2c94c', '#4f8dff'];
   const SEQ = { Algo: 0, Mute: 1, Follow: 2, Division: 3, Octave: 4, Velocity: 5, Gate: 6, Swing: 7, Human: 8, Prob: 9, Seed: 10, Lock: 11, Steps: 12, Pulses: 13, BSource: 43 };
   const ALGO_RANGES = [[12, 28], [28, 34], [34, 43], [43, 48]];
-  const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4 };
-  const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14 };
-  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['mix', 'MIX'], ['effets', 'FX'], ['modulation', 'MOD']];
+  const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4, Space: 5, Body: 6, BodyMix: 7, BodySize: 8 };
+  const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14, SpaceRet: 15, Echo2Space: 16 };
+  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['mix', 'MIX'], ['midi', 'MIDI'], ['effets', 'FX'], ['modulation', 'MOD']];
   // scale intervals, in the engine's ScaleId order (Majeur, Mineur, Dorien, ...)
   const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11],
     [0, 2, 4, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 11], [0, 2, 3, 5, 7, 9, 11], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10]];
@@ -27,7 +27,7 @@
 
   const S = {
     L: null, P: [], norm: [], ids: new Map(), track: 1, page: 'voix',
-    bank: { sequence: 1, voix: 0, mix: 0, effets: 0, modulation: 0 }, banks: [], detail: false,
+    bank: { sequence: 1, voix: 0, mix: 0, midi: 0, effets: 0, modulation: 0 }, banks: [], detail: false,
     vuDb: -90, ledOn: [], clearUndo: null,
     bow: { active: false, x: 0, y: 0.4, t: 0, speed: 0, pos: 0.4, pressure: 0.5, trail: [], sent: 0 }, bowOct: 0,
     lfo: 0, armed: false, mods: [new Map(), new Map(), new Map(), new Map()], modNorm: new Map(), watch: [],
@@ -190,13 +190,15 @@
       const all = (k) => range(0, 6).map((tt) => mi(tt, k));
       return [
         { name: 'TRACK ' + (t + 1), items: [mi(t, MIX.Level), mi(t, MIX.Pan), mi(t, MIX.Echo), mi(t, MIX.Reverb), gi(G.EchoRet), gi(G.RevRet), gi(G.Echo2Rev)] },
+        { name: 'SPACE · BODY ' + (t + 1), items: [mi(t, MIX.Space), gi(G.SpaceRet), gi(G.Echo2Space), mi(t, MIX.Body), mi(t, MIX.BodyMix), mi(t, MIX.BodySize)] },
         { name: 'LEVELS', items: [...all(MIX.Level), gi(G.EchoRet), gi(G.RevRet)] },
         { name: 'PANS', items: all(MIX.Pan) },
         { name: 'ECHO SENDS', items: [...all(MIX.Echo), gi(G.Echo2Rev)] },
         { name: 'REVERB SENDS', items: all(MIX.Reverb) },
-        ...midiBanks(t),
+        { name: 'SPACE SENDS', items: [...all(MIX.Space), gi(G.SpaceRet), gi(G.Echo2Space)] },
       ];
     }
+    if (page === 'midi') return midiBanks(t);
     if (page === 'effets') {
       const ids = (pre, list) => list.map((k) => pid(pre + k)).filter((i) => i >= 0);
       return [
@@ -204,6 +206,8 @@
         { name: 'WOW · WEAR', items: ids('fx.echo.', ['wow', 'flutter', 'wear', 'hiss', 'bias', 'erase', 'degrade', 'width']) },
         { name: 'MOTOR · LOOP', items: ids('fx.echo.', ['motor', 'inertia', 'varispeed', 'loop', 'looplen', 'overdub', 'freeze', 'reverse']) },
         { name: 'REVERB', items: ids('fx.rev.', ['predelay', 'time', 'diffusion', 'damping', 'width', 'mod', 'shimmer', 'color']) },
+        { name: 'SPACE', items: ids('fx.space.', ['ir', 'predelay', 'size', 'decay', 'damping', 'lowcut', 'highcut', 'width']) },
+        { name: 'SPACE · AIR', items: [...ids('fx.space.', ['proximity', 'air']), gi(G.SpaceRet), gi(G.Echo2Space)] },
         { name: 'MASTER', items: ids('fx.master.', ['tone', 'glue', 'warmth', 'ceiling', 'volume']) },
       ].filter((b) => b.items.length);
     }
@@ -612,6 +616,7 @@
       voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + ' ▾',
       sequence: 'T' + (t + 1) + '  ▸  ' + up(s.detail) + (s.muted ? ' · MUTED' : ''),
       mix: 'MIXER  ▸  T' + (t + 1) + ' ' + up(s.eng),
+      midi: 'MIDI',
       effets: 'EFFECTS',
       modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
     }[S.page];
@@ -668,6 +673,19 @@
       const bass = range(0, 6).map((t) => (t === S.track ? blank : { label: 'BASS → ' + (t + 1), act: () => { post({ type: 'bass', src: S.track, dst: t }); flash('BASS FROM T' + (S.track + 1) + ' → T' + (t + 1)); } }));
       return [...mutes, ...bass, blank, blank, blank, { label: 'ALL OFF', act: () => post({ type: 'allOff' }) }];
     }
+    if (S.page === 'midi') {
+      const DEST = ['INT', 'MIDI', 'BOTH'];
+      const dests = range(0, 6).map((t) => {
+        const i = pid('t' + (t + 1) + '.mix.dest'); if (i < 0) return blank;
+        const d = Math.round(plain(i));
+        return { label: 'T' + (t + 1) + ' ' + DEST[d], on: d > 0, act: () => { setPlain(i, (d + 1) % 3); touch(i); updateSteps(); midiHint(); } };
+      });
+      const ck = pid('g.midiclock');
+      return [...dests, blank, blank, blank, blank, blank, blank,
+        ck < 0 ? blank : { label: 'CLOCK', on: plain(ck) > 0.5, act: () => { setPlain(ck, plain(ck) > 0.5 ? 0 : 1); touch(ck); updateSteps(); } },
+        blank, { label: 'OUTPUT', act: () => { const m = curBank().menu; const l = m && m(); if (l) showMenu(l); } },
+        { label: 'PANIC', act: () => { post({ type: 'allOff' }); if (window.PNB_MIDI && MO.out) midiPanic(MO.out); flash('ALL NOTES OFF'); } }];
+    }
     if (S.page === 'voix') {
       const droning = S.frame ? ((S.frame[60] | 0) >> S.track) & 1 : 0;
       const t = S.track, sc = SCALES[plain(gi(G.Scale))] || SCALES[0], tonic = plain(gi(G.Tonic));
@@ -686,7 +704,7 @@
   function updateSteps() {
     if (!S.steps) return;
     S.stepDefs = stepDefsFor();
-    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', voix: 'TRY THE SOUND · HOLD = THE CHORD RINGS · OCTAVE · SCALE NOTES' }[S.page] : 'STEPS';
+    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', midi: 'EACH TRACK: INTERNAL SOUND, MIDI, OR BOTH · CLOCK · OUTPUT', voix: 'TRY THE SOUND · HOLD = THE CHORD RINGS · OCTAVE · SCALE NOTES' }[S.page] : 'STEPS';
     if (S.stepDefs) {
       S.steps.forEach((s, k) => {
         const d = S.stepDefs[k];
@@ -763,6 +781,8 @@
       B.lfo = canvas(body, 0, 20, lw, H - 44);
       B.lArm = abs(body, '', 0, H - 18, lw); B.lArm.style.fontWeight = '700'; B.lArm.style.letterSpacing = '1.5px';
       B.dests = abs(body, 'olist', lw + 26, 0, Math.max(0, W - lw - 26)); if (!wide) B.dests.hidden = true;
+    } else if (S.page === 'midi') {
+      B.midi = canvas(body, 0, 0, W, H);
     } else {
       B.mix = canvas(body, 0, 0, W, H);
     }
@@ -827,6 +847,7 @@
     else if (B.page === 'sequence') { drawOrbit(B.orbit); drawRoll(B.roll, B.rollLbl); }
     else if (B.page === 'effets') drawTape(B);
     else if (B.page === 'modulation') drawLfo(B.lfo);
+    else if (B.page === 'midi') drawMidi(B.midi);
     else drawMix(B.mix);
   }
   function drawWaterfall({ g, w, h }) {
@@ -958,6 +979,41 @@
     hist.forEach((v, k) => { const x = w - (n - 1 - k) * (w / 240), y = h / 2 - v * (h / 2 - 6); k ? g.lineTo(x, y) : g.moveTo(x, y); });
     g.stroke();
     if (n) { g.fillStyle = INK; g.beginPath(); g.arc(w - 3, h / 2 - hist[n - 1] * (h / 2 - 6), 4.5, 0, 7); g.fill(); }
+  }
+  // MIDI page: one row per track — engine, destination, channel, last note, activity
+  const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  function drawMidi({ g, w, h }) {
+    g.clearRect(0, 0, w, h);
+    const f = S.frame, rh = Math.min(26, (h - 22) / 6), wide = w >= 640;
+    const cx = wide ? [8, 60, 250, 370, 450, 560] : [4, 40, 150, 220, 270, 330];
+    g.font = '700 9.5px "JetBrains Mono"'; g.fillStyle = DIM;
+    ['', 'ENGINE', 'TO', 'CH', 'NOTE', wide ? 'ACTIVITY' : ''].forEach((t, k) => g.fillText(t, cx[k], 11));
+    g.font = '700 11.5px "JetBrains Mono"';
+    for (let t = 0; t < 6; t++) {
+      const y = 22 + t * rh + rh * 0.62, pre = 't' + (t + 1) + '.mix.';
+      const di = pid(pre + 'dest'), ci = pid(pre + 'chan');
+      const d = di >= 0 ? Math.round(plain(di)) : 0, sel = t === S.track, muted = plain(si(t, SEQ.Mute)) > 0.5;
+      if (sel) { g.fillStyle = 'rgba(120,200,220,.06)'; g.fillRect(0, 22 + t * rh, w, rh); }
+      g.fillStyle = sel ? LED : INK; g.fillText('T' + (t + 1), cx[0], y);
+      g.fillStyle = muted ? DIM : INK; g.fillText(up(engName(choiceName(mi(t, MIX.Engine)))).slice(0, wide ? 20 : 11), cx[1], y);
+      g.fillStyle = d ? LED : DIM; g.fillText(['INTERNAL', 'MIDI', 'BOTH'][d] || '', cx[2], y);
+      g.fillStyle = d ? INK : DIM; g.fillText(ci >= 0 ? String(Math.round(plain(ci))) : '', cx[3], y);
+      const a = f ? f[8 + t * 8 + 2] : 0, pitch = f ? f[8 + t * 8 + 4] : 0;
+      if (f && pitch > 0) {
+        const n = Math.round(pitch), c = Math.round((pitch - n) * 100);
+        g.fillStyle = a > 0.05 ? INK : DIM; g.fillText(NOTE_NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1) + (c ? (c > 0 ? '+' : '') + c + '¢' : ''), cx[4], y);
+      }
+      if (wide) {
+        const bw = Math.max(40, w - cx[5] - 16);
+        g.fillStyle = GRID; g.fillRect(cx[5], y - 7, bw, 6);
+        g.fillStyle = muted ? DIM : d ? LED : INK; g.fillRect(cx[5], y - 7, bw * clamp(a, 0, 1), 6);
+      }
+    }
+  }
+  function midiHint() {
+    if (isPlugin) return;
+    const used = range(0, 6).some((t) => { const i = pid('t' + (t + 1) + '.mix.dest'); return i >= 0 && plain(i) > 0; });
+    if (used && !MO.out) flash(window.PNB_MIDI && window.PNB_MIDI.supported() ? 'NOW CHOOSE A MIDI OUTPUT: PRESS OUTPUT' : 'NO WEB MIDI IN THIS BROWSER: USE CHROME OR EDGE, OR THE PLUGIN');
   }
   function drawMix({ g, w, h }) {
     g.clearRect(0, 0, w, h);
@@ -1281,9 +1337,11 @@
   }
   function midiBanks(t) {
     const p = 't' + (t + 1) + '.mix.';
-    const items = [p + 'dest', p + 'chan', p + 'transp', p + 'lo', p + 'hi', 'g.midipitch', 'g.bendrange', 'g.midiclock'].map(pid).filter((i) => i >= 0);
-    const dests = range(0, 6).map((tt) => pid('t' + (tt + 1) + '.mix.dest')).filter((i) => i >= 0);
-    const chans = range(0, 6).map((tt) => pid('t' + (tt + 1) + '.mix.chan')).filter((i) => i >= 0);
+    const ids = (l) => l.map(pid).filter((i) => i >= 0);
+    const items = ids([p + 'dest', p + 'chan', p + 'transp', p + 'lo', p + 'hi']);
+    const dests = ids(range(0, 6).map((tt) => 't' + (tt + 1) + '.mix.dest'));
+    const chans = ids(range(0, 6).map((tt) => 't' + (tt + 1) + '.mix.chan'));
+    const out = ids(['g.midipitch', 'g.bendrange', 'g.midiclock']);
     const path = () => {
       if (isPlugin) return 'MIDI OUT  ▸  HOST';
       if (!window.PNB_MIDI.supported()) return 'MIDI OUT  ▸  NO WEB MIDI ▾';
@@ -1294,7 +1352,8 @@
       if (!window.PNB_MIDI.supported()) { flash('NO WEB MIDI HERE: USE CHROME OR EDGE, OR THE PLUGIN'); return null; }
       midiOutMenu(); return null;
     };
-    return items.length ? [{ name: 'MIDI · T' + (t + 1), items, path, menu }, { name: 'MIDI ROUTING', items: dests, path, menu }, { name: 'MIDI CHANNELS', items: chans, path, menu }] : [];
+    return items.length ? [{ name: 'TRACK ' + (t + 1), items, path, menu }, { name: 'DESTINATIONS', items: dests, path, menu },
+      { name: 'CHANNELS', items: chans, path, menu }, { name: 'PITCH · CLOCK', items: out, path, menu }] : [{ name: 'MIDI', items: [] }];
   }
   function shortName(n) { n = String(n).replace(/\.(scl|ascl)$/i, ''); return n.length > 18 ? n.slice(0, 17) + '…' : n; }
   function showMenu(entries) {
@@ -1402,6 +1461,7 @@
     buildEncoders(); buildStrip(); buildChords(); buildTracks(); buildPages(); setupTop();
     buildPage(); updateTop(); updateTracks(); setupMidi(); tuningRestore();
     post({ type: 'view', track: S.track });
+    loadImpulses();  // Espace / Corps (browser only)
   }
   function onMessage(m) {
     if (!m || !m.type) return;
@@ -1429,6 +1489,28 @@
     if (m.type === 'bass') { const ch = parseMaybe(m) || []; ch.forEach(([i, v]) => setPlain(i, v)); flash('BASS EXTRACTED'); }
   }
 
+  // ======================================================================= impulse responses (Espace / Corps)
+  // Browser only: the plugin loads them itself. The engine lists the files (layout "impulses", slot = index);
+  // they are fetched with relative URLs (ir/<file>), decoded on the main thread (decodeAudioData resamples to
+  // the context rate) and transferred to the worklet one by one, the room in use first.
+  let irCtx = null, irNode = null, irStarted = false;
+  async function loadImpulses() {
+    if (irStarted || isPlugin || !irCtx || !irNode || !S.L || !S.L.impulses) return;
+    irStarted = true;
+    const cur = pid('fx.space.ir'), first = cur >= 0 ? plain(cur) : 0;
+    const order = S.L.impulses.map((d, i) => i).sort((a, b) => (a === first ? -1 : b === first ? 1 : a - b));
+    for (const slot of order) {
+      try {
+        const resp = await fetch('ir/' + S.L.impulses[slot].file);
+        if (!resp.ok) continue;
+        const buf = await irCtx.decodeAudioData(await resp.arrayBuffer());
+        const L = buf.getChannelData(0).slice();
+        const R = buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0).slice();
+        irNode.port.postMessage({ type: 'impulse', slot, L, R, sr: buf.sampleRate }, [L.buffer, R.buffer]);
+      } catch (e) { /* a file that cannot be read only leaves its room or body silent */ }
+    }
+  }
+
   fit();
   if (isPlugin) {
     window.__JUCE__.backend.addEventListener('pnb', onMessage);
@@ -1453,6 +1535,7 @@
       node.port.onmessage = (e) => onMessage(e.data);
       node.onprocessorerror = () => { msg.textContent = 'Audio engine error.'; $('#start').hidden = false; };
       node.connect(ctx.destination);
+      irCtx = ctx; irNode = node;  // Espace / Corps: impulse responses are loaded once the layout is known
       await ctx.resume();
       post = (m) => node.port.postMessage(m);
       post({ type: 'hello' });

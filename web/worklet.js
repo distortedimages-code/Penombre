@@ -72,9 +72,25 @@ class PenombreProcessor extends AudioWorkletProcessor {
       case 'watch': this.watch = m.list; break;
       case 'view': this.view = m.track; break;
       case 'bass': this.port.postMessage({ type: 'bass', bytes: this.cstr(ex.pnb_bass_json(m.src, m.dst)) }); break;
+      case 'impulse': this.setImpulse(m); break;
       case 'stop': this.alive = false; break;
       default: break;  // 'gesture' : sans objet dans le navigateur
     }
+  }
+
+  // Impulse response (Espace room / Corps body) decoded by the page: { slot, L, R, sr }. Copied into the wasm
+  // heap and handed to the engine (between two audio blocks, once per file); the convolution kernels are then
+  // built in small slices inside pnb_process, so no block takes long.
+  setImpulse(m) {
+    const ex = this.ex, n = m.L.length;
+    if (!n) return;
+    const p = ex.pnb_malloc(n * 8);
+    if (!p) return;
+    const heap = new Float32Array(ex.memory.buffer, p, n * 2);  // fresh view: the memory may have grown
+    heap.set(m.L, 0);
+    heap.set(m.R || m.L, n);
+    ex.pnb_set_impulse(m.slot, p, p + n * 4, n, m.sr);
+    ex.pnb_free(p);
   }
 
   process(inputs, outputs) {
