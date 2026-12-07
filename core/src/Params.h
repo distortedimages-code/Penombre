@@ -23,7 +23,11 @@ struct ParamDef {
     std::string unit;     // "Hz", "ms", "s", "dB", "%", "st", "ct", ""
     bool modulatable = true;
     bool automatable = true;
+    int primary = -1;     // slot (0..7) in its engine's first layer ("macros" page), -1 = detail only
 };
+
+/// A macro moves a detail parameter by `depth` (normalised units) at +100 %, -depth at -100 %, nothing at 0.
+struct MacroRoute { int macro, target; float depth; };
 
 class ParamLayout {
 public:
@@ -61,6 +65,8 @@ public:
         return n;
     }
     std::string toJson() const;  // implemented in Params.cpp
+
+    std::vector<MacroRoute> macroRoutes;  // every engine's macros (see engines/Macros.cpp)
 
 private:
     std::vector<ParamDef> defs_;
@@ -105,6 +111,7 @@ public:
     }
     /// Global index of the first parameter registered through this builder.
     int first() const { return first_; }
+    const std::string& prefix() const { return prefix_; }
     int count() const { return l_.size() - first_; }
     ParamLayout& layout() { return l_; }
 

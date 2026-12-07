@@ -4,3 +4,4 @@ web/dist/
 renders/*.wav
 *.o
 .DS_Store
+.claude/

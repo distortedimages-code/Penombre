@@ -99,4 +99,13 @@ window.PNB_EN = {
   'Une voix mélodique par degrés conjoints et sa voix-triade, sur une basse qui descend lentement.': 'A stepwise melodic voice and its triad voice over a slowly falling bass.',
   'Basse en croches obstinées, notes de piano isolées dans l\'écho, nappe analogique qui respire.': 'Driving eighth-note bass, lone piano notes in the echo, a breathing analog pad.',
   'Les Ondes chantent une ligne libre en glissandi au-dessus d\'un chœur de voyelles.': 'The Ondes sing a free gliding line above a choir of vowels.',
+  // first-layer macros (core/src/engines/Macros.cpp)
+  'Toucher': 'Touch',
+  'Distance': 'Distance',
+  'Longueur': 'Length',
+  'Frappe': 'Strike',
+  'Épaisseur': 'Thickness',
+  'Poids': 'Weight',
+  'Timbre': 'Timbre',
+  'Macros': 'Macros',
 };

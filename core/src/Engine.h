@@ -5,6 +5,7 @@
 // from the thread that owns the engine). Wrappers keep their own atomics and push values every block.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 #include <utility>
@@ -182,6 +183,14 @@ private:
     ParamLayout layout_;
     std::vector<float> norm_, plain_;
     std::vector<int> modCount_;           // number of slots targeting each param
+    // macros (engines/Macros.cpp): normalised offsets they add to their target parameters
+    void updateMacros();
+    std::vector<float> macroOff_;
+    std::vector<uint8_t> macroFlag_, macroMark_;  // flag: 1 macro, 2 target
+    std::vector<int> macroTouched_, macroPrev_;
+    std::array<std::array<std::vector<int>, kNumEngineTypes>, kNumTracks> macroRoutesOf_;
+    int macroEngine_[kNumTracks];
+    bool macroDirty_ = true, macroModulated_ = false;
     std::vector<int> modulated_;          // params currently modulated
     std::vector<uint8_t> wasModulated_;
     bool modDirty_ = true;

@@ -35,12 +35,19 @@ std::string layoutJson(const Engine& eng) {
                       d.min, d.max, d.def, d.skew, d.modulatable ? 1 : 0);
         g_str += buf;
         g_str += ",\"unit\":"; jsonEscape(g_str, d.unit);
+        if (d.primary >= 0) { std::snprintf(buf, sizeof buf, ",\"primary\":%d", d.primary); g_str += buf; }
         if (!d.choices.empty()) {
             g_str += ",\"choices\":[";
             for (size_t c = 0; c < d.choices.size(); ++c) { if (c) g_str += ','; jsonEscape(g_str, d.choices[c]); }
             g_str += ']';
         }
         g_str += '}';
+    }
+    g_str += "],\"macros\":[";  // [macro, target, depth]
+    for (size_t r = 0; r < L.macroRoutes.size(); ++r) {
+        const MacroRoute& R = L.macroRoutes[r];
+        std::snprintf(buf, sizeof buf, "%s[%d,%d,%g]", r ? "," : "", R.macro, R.target, R.depth);
+        g_str += buf;
     }
     g_str += "],\"tracks\":[";
     for (int t = 0; t < kNumTracks; ++t) {

@@ -1,5 +1,6 @@
 // Penombre — top-level engine (see Engine.h).
 #include "Engine.h"
+#include "engines/Macros.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,6 +52,26 @@ Engine::Engine() {
     master_.reset(new MasterBus());
     for (int k = 0; k < kNumLfos; ++k) lfos_[k].reset(0xA5A5u + 977u * (uint32_t)k);
     modulated_.reserve(64);
+
+    // macros: routes grouped by (track, engine) so only the active engines' macros are evaluated
+    macroOff_.assign((size_t)N, 0.f);
+    macroMark_.assign((size_t)N, 0);
+    macroFlag_.assign((size_t)N, 0);
+    const auto& routes = layout_.macroRoutes;
+    for (int r = 0; r < (int)routes.size(); ++r) {
+        macroFlag_[(size_t)routes[(size_t)r].macro] |= 1;
+        macroFlag_[(size_t)routes[(size_t)r].target] |= 2;
+        for (int t = 0; t < kNumTracks; ++t)
+            for (int e = 0; e < kNumEngineTypes; ++e) {
+                const int lo = tracks_[(size_t)t].engFirst[e];
+                const int hi = e + 1 < kNumEngineTypes ? tracks_[(size_t)t].engFirst[e + 1] : tracks_[(size_t)t].engFirst[e] + 100000;
+                if (routes[(size_t)r].macro >= lo && routes[(size_t)r].macro < hi && (t + 1 == kNumTracks || routes[(size_t)r].macro < tracks_[(size_t)t + 1].seqFirst))
+                    macroRoutesOf_[(size_t)t][(size_t)e].push_back(r);
+            }
+    }
+    macroTouched_.reserve(routes.size());
+    macroPrev_.reserve(routes.size());
+    for (int t = 0; t < kNumTracks; ++t) macroEngine_[t] = -1;
 }
 
 Engine::~Engine() = default;
@@ -113,6 +134,7 @@ void Engine::buildLayout() {
             ParamBuilder b(layout_, pre + d.id + ".", page, d.name);
             tr.engFirst[e] = b.first();
             d.addParams(b);
+            addEngineLayer(b, d.id);  // first layer: primary controls and macros, appended after the engine's own
         }
     }
     {
@@ -189,12 +211,46 @@ void Engine::setParamNorm(int i, float v) {
     if (i < 0 || i >= layout_.size()) return;
     v = clampf(v, 0.f, 1.f);
     norm_[(size_t)i] = v;
-    if (modCount_[(size_t)i] == 0) plain_[(size_t)i] = layout_.toPlain(i, v);
+    if (modCount_[(size_t)i] == 0) plain_[(size_t)i] = layout_.toPlain(i, clampf(v + macroOff_[(size_t)i], 0.f, 1.f));
+    if (macroFlag_[(size_t)i]) macroDirty_ = true;
 }
 
 float Engine::paramModulatedNorm(int i) const {
-    if (modCount_[(size_t)i] == 0) return norm_[(size_t)i];
+    if (modCount_[(size_t)i] == 0 && macroOff_[(size_t)i] == 0.f) return norm_[(size_t)i];
     return layout_.toNorm(i, plain_[(size_t)i]);
+}
+
+void Engine::updateMacros() {
+    bool need = macroDirty_ || macroModulated_;
+    int act[kNumTracks];
+    for (int t = 0; t < kNumTracks; ++t) {
+        act[t] = std::clamp((int)plain_[(size_t)(tracks_[(size_t)t].mixFirst + MixP::Engine)], 0, kNumEngineTypes - 1);
+        if (act[t] != macroEngine_[t]) need = true;
+    }
+    if (!need) return;
+    macroDirty_ = false;
+    // offsets of the previous evaluation are cleared; every parameter touched before or now is recomputed
+    macroPrev_.swap(macroTouched_);
+    macroTouched_.clear();
+    for (int i : macroPrev_) macroOff_[(size_t)i] = 0.f;
+    const auto& routes = layout_.macroRoutes;
+    for (int t = 0; t < kNumTracks; ++t) {
+        macroEngine_[t] = act[t];
+        for (int r : macroRoutesOf_[(size_t)t][(size_t)act[t]]) {
+            const MacroRoute& R = routes[(size_t)r];
+            const float m = plain_[(size_t)R.macro] * 0.01f;
+            if (m == 0.f) continue;
+            if (!macroMark_[(size_t)R.target]) { macroMark_[(size_t)R.target] = 1; macroTouched_.push_back(R.target); }
+            macroOff_[(size_t)R.target] += m * R.depth;
+        }
+    }
+    for (int i : macroTouched_) macroMark_[(size_t)i] = 0;
+    auto apply = [&](int i) {
+        if (modCount_[(size_t)i] == 0)
+            plain_[(size_t)i] = layout_.toPlain(i, clampf(norm_[(size_t)i] + macroOff_[(size_t)i], 0.f, 1.f));
+    };
+    for (int i : macroPrev_) apply(i);
+    for (int i : macroTouched_) apply(i);
 }
 
 void Engine::setHostTransport(bool hostPlaying, double bpm, double ppq, int numerator) {
@@ -329,21 +385,37 @@ void Engine::updateModulation(double dt) {
                 if (slots_[k][s].param >= 0) ++modCount_[(size_t)slots_[k][s].param];
         // restore params that are no longer modulated
         for (int i : modulated_)
-            if (modCount_[(size_t)i] == 0) plain_[(size_t)i] = layout_.toPlain(i, norm_[(size_t)i]);
+            if (modCount_[(size_t)i] == 0) plain_[(size_t)i] = layout_.toPlain(i, clampf(norm_[(size_t)i] + macroOff_[(size_t)i], 0.f, 1.f));
         modulated_.clear();
+        macroModulated_ = false;
         for (int i = 0; i < layout_.size(); ++i)
-            if (modCount_[(size_t)i] > 0) modulated_.push_back(i);
+            if (modCount_[(size_t)i] > 0) {
+                modulated_.push_back(i);
+                if (macroFlag_[(size_t)i] & 1) macroModulated_ = true;  // an LFO moves a macro: re-evaluate every block
+            }
+        macroDirty_ = true;
     }
     const int bpb = beatsPerBar();
     for (int k = 0; k < kNumLfos; ++k)
         lfoOut_[k] = lfos_[k].tick(&plain_[(size_t)lfoFirst_[k]], dt, beat_, playing_, bpb);
+    // LFO-modulated macros first (their plain value feeds the macro offsets), then the macros, then the rest
+    if (macroModulated_)
+        for (int i : modulated_) {
+            if (!(macroFlag_[(size_t)i] & 1)) continue;
+            float sum = 0.f;
+            for (int k = 0; k < kNumLfos; ++k)
+                for (int s = 0; s < kMaxModSlots; ++s)
+                    if (slots_[k][s].param == i) sum += lfoOut_[k] * slots_[k][s].amount;
+            plain_[(size_t)i] = layout_.toPlain(i, clampf(norm_[(size_t)i] + sum, 0.f, 1.f));
+        }
+    updateMacros();
     if (modulated_.empty()) return;
     for (int i : modulated_) {
         float sum = 0.f;
         for (int k = 0; k < kNumLfos; ++k)
             for (int s = 0; s < kMaxModSlots; ++s)
                 if (slots_[k][s].param == i) sum += lfoOut_[k] * slots_[k][s].amount;
-        plain_[(size_t)i] = layout_.toPlain(i, clampf(norm_[(size_t)i] + sum, 0.f, 1.f));
+        plain_[(size_t)i] = layout_.toPlain(i, clampf(norm_[(size_t)i] + sum + macroOff_[(size_t)i], 0.f, 1.f));
     }
 }
 
