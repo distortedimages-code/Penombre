@@ -1,6 +1,6 @@
 # Réponses impulsionnelles — sources et licences
 
-Every file in this folder is derived from a measured impulse response published under a licence that allows commercial use and redistribution: **CC BY 4.0** (attribution required) or the **MIT License** (notice reproduced below). The derived files are distributed under the same licence as their source. Processing (reproducible with `tools/ir/prepare.py`, which downloads every source and checks its SHA-256): channel selection or B-format decoding to two virtual cardioids at ±55°, resampling to 48 kHz, onset trim, end at the noise floor, tails longer than the cap shortened with a decaying gain envelope, fade-out, high-pass, loudness normalisation, 16-bit TPDF-dithered FLAC. Instrument bodies are force-to-pressure or force-to-acceleration transfer functions converted to impulse responses (see each entry). Changes were made; the authors and publishers do not endorse Pénombre.
+Every file in this folder is derived from a measured impulse response published under a licence that allows commercial use and redistribution: **CC BY 4.0** (attribution required) or the **MIT License** (notice reproduced below). The derived files are distributed under the same licence as their source. Processing (reproducible with `tools/ir/prepare.py`, which downloads every source and checks its SHA-256): channel selection or B-format decoding to two virtual supercardioids at ±60°, resampling to 48 kHz, onset trim, end at the noise floor, tails longer than the cap shortened with a decaying gain envelope, fade-out, high-pass, loudness normalisation, 16-bit TPDF-dithered FLAC. Instrument bodies are force-to-pressure or force-to-acceleration transfer functions converted to impulse responses (see each entry). Changes were made; the authors and publishers do not endorse Pénombre.
 
 | File | Name | Length | Source | Licence |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ Every file in this folder is derived from a measured impulse response published 
 
 ### `sauna.flac` — Sauna
 
-- **What**: Finnish sauna lined with wood, Aalto University (Espoo), near microphone, first measurement of the session.
+- **What**: Finnish sauna lined with wood, Aalto University (Espoo): near and far microphones as left and right, first measurement of the session.
 - **Collection**: Dataset of sauna impulse responses (Zenodo 10.5281/zenodo.14851522)
 - **Source page**: <https://zenodo.org/records/14851522>
 - **Authors**: Karolina Prawda, Arttu Pitkänen, Sebastian J. Schlecht (Aalto University)
@@ -36,7 +36,7 @@ Every file in this folder is derived from a measured impulse response published 
 
 ### `escalier.flac` — Escalier
 
-- **What**: Stone stairwell, RWTH Aachen, binaural (dummy head), 1 m, 90 degrees.
+- **What**: Stairwell, RWTH Aachen, binaural (dummy head), position 1, azimuth 90 degrees.
 - **Collection**: Aachen Impulse Response (AIR) database v1.4 (IKS, RWTH Aachen University)
 - **Source page**: <https://www.iks.rwth-aachen.de/en/research/tools-downloads/databases/aachen-impulse-response-database/>
 - **Authors**: Marco Jeub, Magnus Schäfer, Hauke Krüger, Christoph M. Nelke, Christophe Beaugeant, Peter Vary
@@ -63,7 +63,7 @@ Every file in this folder is derived from a measured impulse response published 
 
 ### `grotte.flac` — Grotte
 
-- **What**: Robin Hood's Cave, Creswell Crags (limestone gorge, Derbyshire / Nottinghamshire), inside the cave, B-format decoded to two virtual cardioids.
+- **What**: Robin Hood's Cave, Creswell Crags (limestone gorge, Derbyshire / Nottinghamshire), inside the cave, B-format decoded to two virtual supercardioids.
 - **Collection**: OpenAIR — Open Acoustic Impulse Response Library (Audiolab, University of York)
 - **Source page**: <https://www.openair.hosted.york.ac.uk/?page_id=441>
 - **Authors**: Francis Stevens, Joe Rees-Jones
@@ -72,7 +72,7 @@ Every file in this folder is derived from a measured impulse response published 
 
 ### `tunnel.flac` — Tunnel
 
-- **What**: Innocent Railway Tunnel, Edinburgh (517 m, 1831), middle of the tunnel, B-format decoded to two virtual cardioids.
+- **What**: Innocent Railway Tunnel, Edinburgh (517 m, 1831), middle of the tunnel, B-format decoded to two virtual supercardioids.
 - **Collection**: OpenAIR — Open Acoustic Impulse Response Library (Audiolab, University of York)
 - **Source page**: <https://www.openair.hosted.york.ac.uk/?page_id=525>
 - **Authors**: Audiolab, University of York
@@ -81,7 +81,7 @@ Every file in this folder is derived from a measured impulse response published 
 
 ### `concert.flac` — Salle de concert
 
-- **What**: Jack Lyons Concert Hall, University of York, listener position 1, B-format decoded to two virtual cardioids.
+- **What**: Jack Lyons Concert Hall, University of York, listener position 1, B-format decoded to two virtual supercardioids.
 - **Collection**: OpenAIR — Open Acoustic Impulse Response Library (Audiolab, University of York)
 - **Source page**: <https://www.openair.hosted.york.ac.uk/?page_id=571>
 - **Authors**: Audiolab, University of York
@@ -90,7 +90,7 @@ Every file in this folder is derived from a measured impulse response published 
 
 ### `chapelle.flac` — Chapelle
 
-- **What**: Aula Carolina, Aachen (former church, 570 m2, high ceiling), binaural (dummy head), 3 m.
+- **What**: Aula Carolina, Aachen (former church, 570 m2, high ceiling), binaural (dummy head), position 3.
 - **Collection**: Aachen Impulse Response (AIR) database v1.4 (IKS, RWTH Aachen University)
 - **Source page**: <https://www.iks.rwth-aachen.de/en/research/tools-downloads/databases/aachen-impulse-response-database/>
 - **Authors**: Marco Jeub, Magnus Schäfer, Hauke Krüger, Christoph M. Nelke, Christophe Beaugeant, Peter Vary

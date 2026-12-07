@@ -366,7 +366,7 @@ void Convolver::runLevelStep(Level& L, int lvIndex) {
             if (idx >= numOut_) { idx -= numOut_; continue; }
             const int c = idx;
             float* dst = L.outBuf[s][c][(L.period + 1) & 1];
-            if (slot_[s] && L.runGen[s] == gen_[s]) {
+            if (slot_[s] && L.runGen[s] == gen_[s] && L.partsRun[s] > 0) {  // (a short IR leaves late levels empty)
                 L.fft->inverse(L.acc[s][c], L.acc[s][c] + P, fftOut_.data(), work_.data());
                 std::memcpy(dst, fftOut_.data() + P, sizeof(float) * (size_t)P);
             } else {

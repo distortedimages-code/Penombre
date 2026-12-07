@@ -4,7 +4,7 @@
 Reproducible: every source is downloaded from its original publisher (whole files, or single members of
 large zip archives through HTTP range requests), checked against a SHA-256, then processed the same way:
 
-  spaces : channel selection / B-format decoding to a stereo pair of virtual cardioids (+-55 deg),
+  spaces : channel selection / B-format decoding to a stereo pair of virtual supercardioids (+-60 deg),
            resampling to 48 kHz, onset trim (0.5 ms kept before the direct sound), end of the IR at the
            measurement noise floor, faster decay where the natural tail is longer than the cap (gain envelope
            exp(-k t) after the first 80 ms), cap (5 s), half-cosine fade-out, 20 Hz high-pass.
@@ -443,7 +443,8 @@ UKE_META = dict(collection="Data and code for: Vibroacoustic reproducibility of 
 CATALOGUE = [
     # ---------------------------------------------------------------- spaces (order = "Espace" choices)
     dict(id="sauna", name="Sauna", kind=0, load=lambda c: read_wav(fetch("sauna", c)), cap=1.0,
-         desc="Finnish sauna lined with wood, Aalto University (Espoo), near microphone, first measurement of the session.",
+         desc="Finnish sauna lined with wood, Aalto University (Espoo): near and far microphones as left and right, "
+              "first measurement of the session.",
          meta=dict(collection="Dataset of sauna impulse responses (Zenodo 10.5281/zenodo.14851522)",
                    page="https://zenodo.org/records/14851522",
                    authors="Karolina Prawda, Arttu Pitkänen, Sebastian J. Schlecht (Aalto University)",
@@ -451,7 +452,7 @@ CATALOGUE = [
                    attribution="K. Prawda, A. Pitkänen, S. J. Schlecht, Dataset of sauna impulse responses, Zenodo, "
                                "2024/2025, doi:10.5281/zenodo.14851522, CC BY 4.0.")),
     dict(id="escalier", name="Escalier", kind=0, load=ld_air_pair("stair_l", "stair_r"), cap=2.0,
-         desc="Stone stairwell, RWTH Aachen, binaural (dummy head), 1 m, 90 degrees.", meta=AIR_META),
+         desc="Stairwell, RWTH Aachen, binaural (dummy head), position 1, azimuth 90 degrees.", meta=AIR_META),
     dict(id="classe", name="Salle de classe", kind=0, load=ld_air_pair("lecture_l", "lecture_r"), cap=2.0,
          desc="Lecture room with parquet floor and wooden tables (10.8 x 10.9 x 3.15 m), RWTH Aachen, two omni "
               "microphones 17 cm apart.", meta=AIR_META),
@@ -468,21 +469,21 @@ CATALOGUE = [
                                "Zenodo doi:10.5281/zenodo.4116247, CC BY 4.0.")),
     dict(id="grotte", name="Grotte", kind=0, load=ld_openair_bformat("creswell"), cap=3.0,
          desc="Robin Hood's Cave, Creswell Crags (limestone gorge, Derbyshire / Nottinghamshire), inside the cave, "
-              "B-format decoded to two virtual cardioids.",
+              "B-format decoded to two virtual supercardioids.",
          meta=openair(441, "Creswell Crags", "Francis Stevens, Joe Rees-Jones",
                       "www.openairlib.net — Audiolab, University of York — Francis Stevens, Joe Rees-Jones")),
     dict(id="tunnel", name="Tunnel", kind=0, load=ld_openair_bformat("tunnel"), cap=4.0,
          desc="Innocent Railway Tunnel, Edinburgh (517 m, 1831), middle of the tunnel, B-format decoded to two "
-              "virtual cardioids.",
+              "virtual supercardioids.",
          meta=openair(525, "Innocent Railway Tunnel", "Audiolab, University of York",
                       "www.openairlib.net — Audiolab, University of York")),
     dict(id="concert", name="Salle de concert", kind=0, load=ld_openair_bformat("jacklyons"), cap=3.5,
          desc="Jack Lyons Concert Hall, University of York, listener position 1, B-format decoded to two virtual "
-              "cardioids.",
+              "supercardioids.",
          meta=openair(571, "Jack Lyons Concert Hall", "Audiolab, University of York",
                       "www.openairlib.net — Audiolab, University of York")),
     dict(id="chapelle", name="Chapelle", kind=0, load=ld_air_pair("aula_l", "aula_r"), cap=5.0,
-         desc="Aula Carolina, Aachen (former church, 570 m2, high ceiling), binaural (dummy head), 3 m.",
+         desc="Aula Carolina, Aachen (former church, 570 m2, high ceiling), binaural (dummy head), position 3.",
          meta=AIR_META),
     dict(id="reacteur", name="Hall du réacteur", kind=0, load=ld_openair_stereo("r1"), cap=5.0,
          desc="R1 nuclear reactor hall, KTH Stockholm (concrete hall 25 m underground), ORTF pair.",
@@ -613,7 +614,7 @@ def write_licences(manifest, cache):
          "allows commercial use and redistribution: **CC BY 4.0** (attribution required) or the **MIT License** "
          "(notice reproduced below). The derived files are distributed under the same licence as their source. "
          "Processing (reproducible with `tools/ir/prepare.py`, which downloads every source and checks its "
-         "SHA-256): channel selection or B-format decoding to two virtual cardioids at ±55°, resampling to "
+         "SHA-256): channel selection or B-format decoding to two virtual supercardioids at ±60°, resampling to "
          "48 kHz, onset trim, end at the noise floor, tails longer than the cap shortened with a decaying gain "
          "envelope, fade-out, high-pass, loudness normalisation, 16-bit TPDF-dithered FLAC. Instrument bodies are "
          "force-to-pressure or force-to-acceleration transfer functions converted to impulse responses (see each "

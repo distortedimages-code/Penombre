@@ -109,7 +109,9 @@ Les binaires sont produits dans `build/plugin/Penombre_artefacts/Release/` : `St
 - **Windows** : `cmake -B build -G "Visual Studio 17 2022"`.
 - **Linux** : installez les dépendances JUCE (`libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwebkit2gtk-4.1-dev libgtk-3-dev`).
 
-Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`.
+Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`. Tests de la convolution (exactitude, latence, fondus, silence, dénormaux, Espace, Corps, coût CPU) : `./build/tools/penombre_test_convolver` (`--quick` sous valgrind).
+
+Les réponses impulsionnelles de `assets/ir/` sont produites par `python3 tools/ir/prepare.py` (numpy, scipy, curl, ffmpeg) : le script retélécharge les sources, vérifie leur SHA-256 et régénère les FLAC, `assets/ir/LICENCES.md` et `core/src/fx/ImpulseLibrary.h`.
 
 ### Version navigateur
 
@@ -118,7 +120,7 @@ source /chemin/vers/emsdk/emsdk_env.sh
 ./web/build.sh
 ```
 
-Le dossier `web/dist/` (index.html, app.js, worklet.js, style.css, penombre.wasm, assets/) se sert tel quel depuis n’importe quel serveur statique, par exemple `python3 -m http.server -d web/dist`. Il faut un navigateur récent avec AudioWorklet et WebAssembly SIMD (Chrome, Edge, Firefox, Safari 16.4+ / iOS 16.4+).
+Le dossier `web/dist/` (index.html, app.js, worklet.js, style.css, penombre.wasm, assets/, ir/ — les réponses impulsionnelles, 1,7 Mo) se sert tel quel depuis n’importe quel serveur statique, par exemple `python3 -m http.server -d web/dist`. Il faut un navigateur récent avec AudioWorklet et WebAssembly SIMD (Chrome, Edge, Firefox, Safari 16.4+ / iOS 16.4+).
 
 Raccourcis : clavier A W S E D F T G Y H U J K, Z/X pour l’octave, Espace pour la lecture. Le MIDI externe (et le MPE) est pris en charge via Web MIDI quand le navigateur l’autorise.
 
