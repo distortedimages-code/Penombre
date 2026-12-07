@@ -1501,7 +1501,10 @@
     const order = S.L.impulses.map((d, i) => i).sort((a, b) => (a === first ? -1 : b === first ? 1 : a - b));
     for (const slot of order) {
       try {
-        const resp = await fetch('ir/' + S.L.impulses[slot].file);
+        // <meta name="pnb-ir-ext" content="wav">: hosts that do not serve .flac get WAV copies of the same files
+        const ext = (document.querySelector('meta[name="pnb-ir-ext"]') || {}).content;
+        const file = ext ? S.L.impulses[slot].file.replace(/\.flac$/i, '.' + ext) : S.L.impulses[slot].file;
+        const resp = await fetch('ir/' + file);
         if (!resp.ok) continue;
         const buf = await irCtx.decodeAudioData(await resp.arrayBuffer());
         const L = buf.getChannelData(0).slice();
