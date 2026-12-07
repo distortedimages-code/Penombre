@@ -229,6 +229,16 @@ void WebEditor::onMessage(const juce::var& m) {
         reply.getDynamicObject()->setProperty(
             "json", juce::String::fromUTF8(proc_.bassChangesJson(toInt(m["src"]), toInt(m["dst"])).c_str()));
         send(reply);
+    } else if (type == "tuningImport") {  // Scala text read by the page (file input, drag and drop)
+        proc_.importScala(m["scl"].toString(), m["kbm"].toString(), m["name"].toString());
+        sendTuning();
+    } else if (type == "tuningOpen") {  // native file chooser (.scl, optional .kbm)
+        openTuningFiles();
+    } else if (type == "tuningClear") {
+        proc_.clearImportedTuning();
+        sendTuning();
+    } else if (type == "midiResync") {
+        proc_.requestMidiResync();
     } else if (type == "hello") {
         // first load or reload of the page: nothing from a previous page survives
         releaseHeldNotes();
@@ -237,7 +247,33 @@ void WebEditor::onMessage(const juce::var& m) {
         ready_ = true;
         sendLayout();
         sendState();
+        sendTuning();
     }
+}
+
+void WebEditor::openTuningFiles() {
+    chooser_ = std::make_unique<juce::FileChooser>("Scala (.scl, .kbm)", juce::File(), "*.scl;*.kbm");
+    const int flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles |
+                      juce::FileBrowserComponent::canSelectMultipleItems;
+    juce::Component::SafePointer<WebEditor> self(this);
+    chooser_->launchAsync(flags, [self](const juce::FileChooser& fc) {
+        if (self == nullptr) return;
+        juce::String scl, kbm, name;
+        for (const auto& f : fc.getResults()) {
+            if (f.getSize() > (1 << 20)) continue;  // not a scale
+            if (f.hasFileExtension("kbm")) kbm = f.loadFileAsString();
+            else { scl = f.loadFileAsString(); name = f.getFileName(); }
+        }
+        if (scl.isNotEmpty()) self->proc_.importScala(scl, kbm, name);
+        self->sendTuning();
+    });
+}
+
+void WebEditor::sendTuning() {
+    tuningSerial_ = proc_.tuningSerial();
+    auto msg = message("tuning");
+    msg.getDynamicObject()->setProperty("json", juce::String::fromUTF8(proc_.tuningJson().c_str()));
+    send(msg);
 }
 
 void WebEditor::setParam(const juce::var& index, const juce::var& value) {
@@ -346,6 +382,7 @@ void WebEditor::timerCallback() {
     if (!ready_) return;
     if (proc_.stateSerial.load() != stateSerial_) sendState();  // setStateInformation (preset, undo, session)
     else sendParamChanges();                                    // automation, host generic editor, ...
+    if (proc_.tuningSerial() != tuningSerial_) sendTuning();
     if (isShowing()) sendFrame();
 }
 

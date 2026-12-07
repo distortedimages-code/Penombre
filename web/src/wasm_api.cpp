@@ -1,4 +1,5 @@
 // Penombre — C API exported to WebAssembly (used by web/worklet.js).
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -13,6 +14,8 @@ float* g_outL = nullptr;
 float* g_outR = nullptr;
 std::string g_str;
 float g_frame[pnb::Engine::kUiFrameSize];
+char g_tuningError[160] = {};
+uint8_t g_midi[1 << 16];
 }  // namespace
 
 PNB_EXPORT int pnb_create(double sampleRate, int maxBlock) {
@@ -69,6 +72,35 @@ PNB_EXPORT const char* pnb_bass_json(int src, int dst) {
     g_str = pnb::changesJson(g_engine->bassExtractionChanges(src, dst));
     return g_str.c_str();
 }
+
+// ---- tuning (docs/TUNING.md)
+/// Imports Scala text (.scl, optional .kbm, UTF-8, not NUL-terminated). 1 = ok, 0 = error (see pnb_tuning_json).
+PNB_EXPORT int pnb_tuning_import(const char* scl, int sclLen, const char* kbm, int kbmLen) {
+    g_tuningError[0] = 0;
+    return g_engine->importScala(scl, sclLen, kbm, kbmLen, g_tuningError, (int)sizeof g_tuningError) ? 1 : 0;
+}
+PNB_EXPORT void pnb_tuning_clear() { g_engine->clearImportedTuning(); g_tuningError[0] = 0; }
+PNB_EXPORT int pnb_tuning_version() { return (int)g_engine->tuningVersion(); }
+PNB_EXPORT const char* pnb_tuning_json() { g_str = pnb::tuningJson(*g_engine, g_tuningError); return g_str.c_str(); }
+PNB_EXPORT float pnb_key_pitch(float key) { return g_engine->keyPitch(key); }
+
+// ---- MIDI output of the last pnb_process() call (docs/MIDI.md): packed as [offset u16][length u16][bytes]...
+PNB_EXPORT int pnb_midi_pack() {
+    int count = 0, n = 0;
+    const pnb::MidiOutEvent* ev = g_engine->midiOut(count);
+    for (int i = 0; i < count; ++i) {
+        if (n + 4 + ev[i].len > (int)sizeof g_midi) break;
+        g_midi[n++] = (uint8_t)(ev[i].offset & 0xFF);
+        g_midi[n++] = (uint8_t)(ev[i].offset >> 8);
+        g_midi[n++] = (uint8_t)(ev[i].len & 0xFF);
+        g_midi[n++] = (uint8_t)(ev[i].len >> 8);
+        std::memcpy(g_midi + n, ev[i].data, (size_t)ev[i].len);
+        n += ev[i].len;
+    }
+    return n;
+}
+PNB_EXPORT uint8_t* pnb_midi_buf() { return g_midi; }
+PNB_EXPORT void pnb_midi_resync() { g_engine->midiResync(); }
 
 PNB_EXPORT void* pnb_malloc(int n) { return new char[(size_t)n]; }
 PNB_EXPORT void pnb_free(void* p) { delete[] static_cast<char*>(p); }

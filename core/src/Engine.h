@@ -14,9 +14,11 @@
 #include "dsp/Oversampler.h"
 #include "engines/Instrument.h"
 #include "fx/Effect.h"
+#include "midi/MidiOut.h"
 #include "mod/Modulation.h"
 #include "seq/Harmony.h"
 #include "seq/Sequencer.h"
+#include "tuning/Tuning.h"
 
 namespace pnb {
 
@@ -31,27 +33,28 @@ struct EngineDesc {
 };
 const EngineDesc& engineDesc(int type);  // EngineRegistry.cpp
 
-struct MidiOutEvent {
-    int offset;
-    uint8_t status, data1, data2;
-};
-
-/// Local indices of the per-track mixer parameters.
+/// Local indices of the per-track mixer parameters (then the track's MIDI output, docs/MIDI.md).
 struct MixP {
-    enum : int { Engine, Level, Pan, SendEcho, SendReverb, Count };
+    enum : int { Engine, Level, Pan, SendEcho, SendReverb, Dest, Channel, Transpose, NoteLo, NoteHi, Count };
 };
+/// MixP::Dest choices.
+enum class TrackDest : int { Internal = 0, Midi, Both };
 /// Local indices of the global parameters.
 struct GlobP {
     enum : int {
         Tempo, Play, Tonic, Scale, BeatsPerBar, ProgStyle, Changes, BarsPerChord, Variation, Mutation, KeyChord,
-        Quality, EchoReturn, ReverbReturn, EchoToReverb, Count
+        Quality, EchoReturn, ReverbReturn, EchoToReverb,
+        Tuning, TuningAmount, Anchor, Diapason, Mts,   // docs/TUNING.md
+        MidiPitch, BendRange, MidiClock,               // docs/MIDI.md
+        Count
     };
 };
+/// GlobP::Mts choices (plugin only: MTS-ESP client / master).
+enum class MtsMode : int { Off = 0, Client, Master };
 
 class Engine : public HarmonyProvider {
 public:
     static constexpr int kControl = 32;  // control-rate block (host samples)
-    static constexpr int kMaxMidiOut = 1024;
 
     Engine();
     ~Engine() override;
@@ -104,7 +107,32 @@ public:
 
     // ---- audio
     void process(float* outL, float* outR, int numSamples);
-    const MidiOutEvent* midiOut(int& count) const { count = midiCount_; return midi_; }
+    /// MIDI produced by the last process() call (notes of the tracks sent to MIDI, clock), sorted by offset.
+    const MidiOutEvent* midiOut(int& count) const { count = midiGen_.count(); return midiGen_.events(); }
+    /// The MIDI receiver changed (new output device): MPE configuration and tunings are sent again.
+    void midiResync() { midiResync_ = true; }
+
+    // ---- tuning (docs/TUNING.md)
+    /// Index of the "Importé (Scala)" entry of the Accordage parameter.
+    static int importedTuningIndex() { return numBuiltinTunings(); }
+    /// Parses Scala text (.scl, optional .kbm) and installs it as the imported tuning. False + message on error.
+    bool importScala(const char* scl, int sclLen, const char* kbm, int kbmLen, char* err, int errLen);
+    /// Installs an already parsed tuning (plugin: parsed on the message thread).
+    void setImportedTuning(const Tuning& t);
+    void clearImportedTuning();
+    bool hasImportedTuning() const { return hasImported_; }
+    const Tuning& importedTuning() const { return imported_; }
+    /// The tuning in use (built-in, imported, or 12-TET).
+    const Tuning& activeTuning() const;
+    const TuningMap& tuningMap() const { return tmap_; }
+    /// Incremented whenever the key -> pitch mapping or the mode changes.
+    uint32_t tuningVersion() const { return tunVersion_; }
+    /// Pitch (fractional MIDI note) of a key with the active tuning.
+    float keyPitch(float key) const { return tmap_.pitch(key); }
+    /// MTS-ESP client: pitch of MIDI notes 0..127 given by a master (nullptr = none). Used only while the
+    /// Accordage parameter is 12-TET (a local tuning overrides MTS-ESP). The array must stay valid.
+    void setExternalTuning(const float* pitches128) { extTable_ = pitches128; }
+    bool externalTuningActive() const { return tmap_.ext != nullptr; }
 
     // ---- UI feedback
     struct TrackUi { int step, cycleLen; uint64_t pattern; float activity, lastNote, meter; };
@@ -157,7 +185,7 @@ private:
         static constexpr int kScope = 2048;
         std::vector<float> scope;  // ring of post-fader mono samples
         int scopePos = 0;
-        struct NoteRec { double start, end; float note, vel; };
+        struct NoteRec { double start, end; float note, vel, key; };
         static constexpr int kNoteRecs = 64;
         NoteRec notes[kNoteRecs];
         int noteHead = 0, noteCount = 0;
@@ -168,7 +196,19 @@ private:
         float droneNotes[4] = {0.f, 0.f, 0.f, 0.f};
         int numDrone = 0;
         uint32_t harmonySent = 0;  // harmony version last given to the active instrument
+        // keys sounding on the instrument and the pitch they started with (note-offs and expression match it)
+        struct Sounding { float key, pitch; };
+        static constexpr int kSounding = 64;
+        Sounding sounding[kSounding];
+        int numSounding = 0;
+        // MIDI output settings the sounding MIDI notes were started with
+        int midiDest = 0, midiChan = 0, midiTransp = 0, midiLo = 0, midiHi = 127;
     };
+    float startPitch(Track& tr, float key);
+    float endPitch(Track& tr, float key);
+    float soundingPitch(const Track& tr, float key) const;
+    void updateTuning();
+    void midiTracks(int n, bool play, bool started, bool stopped, double b0, double samplesPerBeat);
     void updateHarmony(const HarmonyContext& H);
     void updateDrones(const HarmonyContext& H);
     void recordNotes(Track& tr, double b0, double beatsPerSample);
@@ -218,8 +258,9 @@ private:
     uint64_t progHash_ = 0;
     int uiChordIndex_ = 0;
 
-    // current harmony, as absolute pitch classes, for Instrument::setHarmony
-    int harmPcs_[6] = {0}, numHarmPcs_ = 0, harmScale_[8] = {0}, numHarmScale_ = 0;
+    // current harmony, as pitches, for Instrument::setHarmonyPitches
+    float harmPitch_[6] = {0}, harmScalePitch_[kMaxModeSize] = {0}, harmPeriod_ = 12.f;
+    int numHarmPcs_ = 0, numHarmScale_ = 0;
     uint64_t harmHash_ = 0;
     uint32_t harmVersion_ = 1;
     // per-note expression queue
@@ -235,9 +276,24 @@ private:
     int numLive_ = 0;
     float held_[16];
     int numHeld_ = 0;
+    struct LiveMap { int track; float note, key; };  // input note -> key (Scala .kbm), for the note-off
+    LiveMap liveMap_[64];
+    int numLiveMap_ = 0;
 
-    MidiOutEvent midi_[kMaxMidiOut];
-    int midiCount_ = 0;
+    // tuning
+    Tuning imported_;
+    bool hasImported_ = false;
+    uint32_t importSerial_ = 0;
+    TuningMap tmap_;
+    uint64_t tunHash_ = 0;
+    uint32_t tunVersion_ = 1;
+    const float* extTable_ = nullptr;
+
+    // MIDI output
+    MidiOutGen midiGen_;
+    bool midiResync_ = false, midiPanic_ = false, midiSplit_ = false;
+    bool clockOn_ = false, clockRunning_ = false;
+    long long nextTick_ = 0;
     float masterMeter_ = 0.f;
 };
 

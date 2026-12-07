@@ -1,6 +1,8 @@
 // Penombre — tonality, chords and progressions (see Harmony.h).
 #include "Harmony.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -234,6 +236,7 @@ bool parseChord(const char* s, Chord& c) {
         const size_t L = std::strlen(nums[k]);
         bool up = true, lo = true;
         for (size_t i = 0; i < L; ++i) {
+            if (!s[i]) { up = lo = false; break; }  // never read past the end of the symbol
             if (s[i] != nums[k][i]) up = false;
             if (s[i] != (char)(nums[k][i] - 'A' + 'a')) lo = false;
         }
@@ -241,6 +244,7 @@ bool parseChord(const char* s, Chord& c) {
     }
     if (deg < 0) { setTriad(c, false); return false; }
     c.root = ((kMajorDeg[deg] + acc) % 12 + 12) % 12;
+    c.deg = deg;
     setTriad(c, lower);
     // suffixes
     while (*s && *s != '/') {
@@ -262,7 +266,7 @@ bool parseChord(const char* s, Chord& c) {
         int bacc = 0;
         while (*s == 'b' || *s == '#') { bacc += (*s == 'b') ? -1 : 1; ++s; }
         const int d = std::atoi(s);
-        if (d >= 1 && d <= 7) { c.bass = ((kMajorDeg[d - 1] + bacc) % 12 + 12) % 12; c.slash = true; }
+        if (d >= 1 && d <= 7) { c.bass = ((kMajorDeg[d - 1] + bacc) % 12 + 12) % 12; c.slash = true; c.bassDeg = d - 1; }
     }
     return true;
 }
@@ -270,15 +274,26 @@ bool parseChord(const char* s, Chord& c) {
 int chordScale(int scaleId, const Chord& c, int* out) {
     int pcs[8];
     const int n = scalePcs(scaleId, pcs);
+    int tmp[kMaxModeSize];
+    chordScaleKeys(pcs, n, 12, c, tmp);
+    for (int i = 0; i < n; ++i) out[i] = tmp[i];
+    return n;
+}
+
+int chordScaleKeys(const int* mode, int n, int P, const Chord& c, int* out) {
+    if (n > kMaxModeSize) n = kMaxModeSize;
+    int pcs[kMaxModeSize];
+    for (int i = 0; i < n; ++i) pcs[i] = mode[i];
+    const int half = P / 2;
     for (int k = 0; k < c.n; ++k) {
-        const int t = (c.root + c.iv[k]) % 12;
+        const int t = (c.root + c.iv[k]) % P;
         bool present = false;
         for (int i = 0; i < n; ++i) if (pcs[i] == t) present = true;
         if (present) continue;
         // replace nearest degree (cyclic distance) that is not itself a chord tone
-        int best = -1, bestD = 99;
+        int best = -1, bestD = 1 << 30;
         for (int i = 0; i < n; ++i) {
-            int d = std::abs(pcs[i] - t); d = d > 6 ? 12 - d : d;
+            int d = std::abs(pcs[i] - t); d = d > half ? P - d : d;
             if (d < bestD && !c.contains(pcs[i])) { bestD = d; best = i; }
         }
         if (best >= 0) pcs[best] = t;
@@ -289,11 +304,10 @@ int chordScale(int scaleId, const Chord& c, int* out) {
     return n;
 }
 
-void buildProgression(int style, int changes, int variation, int scaleId, float mutation, uint32_t cycle,
-                      uint32_t seed, Progression& out) {
-    if (changes < 1) changes = 1;
-    if (changes > kMaxChanges) changes = kMaxChanges;
-    const bool minor = scaleIsMinor(scaleId);
+namespace {
+
+/// The template chords (12-TET, roman numerals) of a progression, without mutations.
+void templateChords(int style, int changes, int variation, bool minor, uint32_t seed, Progression& out) {
     out.count = changes;
     if (style == (int)ProgStyle::Libre || style < 0 || style >= (int)ProgStyle::Count) {
         buildLibre(changes, seed * 7919u + (uint32_t)variation * 104729u, minor, out.chords);
@@ -313,6 +327,167 @@ void buildProgression(int style, int changes, int variation, int scaleId, float 
         }
         for (; k < changes; ++k) out.chords[k] = out.chords[0];
     }
+}
+
+// ---- degree tunings: chords as stacks of mode degrees ------------------------------------------
+/// A chord in mode degrees: root degree r, offsets d[] (d[0] = 0), optional bass degree.
+struct DegChord {
+    int r = 0, n = 3, d[6] = {0, 2, 4, 0, 0, 0}, bass = -1;
+};
+
+/// Heptatonic number (0 unison, 1 second, 2 third, 3 fourth, 4 fifth, 5 sixth, 6 seventh, 8 ninth) of an
+/// interval of the 12-TET templates.
+int heptaNumber(int semis) {
+    static const int kH[15] = {0, 1, 1, 2, 2, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8};
+    return semis >= 0 && semis < 15 ? kH[semis] : 0;
+}
+
+/// Mode-degree offset of a heptatonic number for a mode of M degrees stacked by s (M = 7, s = 2: identity).
+int degreeOffset(int h, int M, int s) {
+    const int sec = std::max(1, s - 1);
+    switch (h) {
+        case 0: return 0;
+        case 1: return sec;
+        case 2: return s;
+        case 3: return s + 1;
+        case 4: return 2 * s;
+        case 5: return 2 * s + 1;
+        case 6: return 3 * s;
+        case 7: return M;
+        default: return M + sec;
+    }
+}
+
+int keyOfDegree(const TuningMap& tm, int x) {
+    const int M = std::max(1, tm.modeSize);
+    const int o = floorDiv(x, M);
+    return tm.mode[x - o * M] + tm.P * o;
+}
+
+double keyOffsetCents(const TuningMap& tm, int key) {
+    const int o = floorDiv(key, tm.P);
+    return o * tm.period + tm.keyCents[key - o * tm.P];
+}
+
+double degreeCents(const TuningMap& tm, int r, int x) {
+    return keyOffsetCents(tm, keyOfDegree(tm, r + x)) - keyOffsetCents(tm, keyOfDegree(tm, r));
+}
+
+/// Nearest mode degree to an interval above the tonic (cents, 12-TET reference scaled to the period).
+int nearestDegree(const TuningMap& tm, double cents) {
+    const double target = cents * ((tm.period > 1100.0 && tm.period < 1300.0) ? 1.0 : tm.period / 1200.0);
+    int best = 0;
+    double bestD = 1e18;
+    const int M = std::max(1, tm.modeSize);
+    for (int i = 0; i <= M; ++i) {
+        const double c = i < M ? tm.keyCents[tm.mode[i]] : tm.period;
+        const double d = std::fabs(c - target);
+        if (d < bestD - 1e-9) { bestD = d; best = i % M; }
+    }
+    return best;
+}
+
+/// Thirds and fifths of modes of 6 or more than 7 degrees: a neighbour degree when the stacked one is far from
+/// any third (230..470 c) or fifth (620..790 c; up to 1000 c in non-octave tunings).
+void guardDegree(const TuningMap& tm, int r, int& d, int h) {
+    // heptatonic modes keep diatonic thirds (and diminished fifths); pentatonic modes keep their open stacks
+    // (slendro: kempyung, ~480 c); larger or non-octave modes are checked
+    if (tm.modeSize == 7 || tm.modeSize <= 5 || (h != 2 && h != 4)) return;
+    const bool octave = tm.period > 1100.0 && tm.period < 1300.0;
+    const double lo = h == 2 ? 230.0 : 620.0, hi = h == 2 ? 470.0 : (octave ? 790.0 : 1000.0);
+    const double mid = h == 2 ? 350.0 : (octave ? 702.0 : 0.5 * (lo + hi));
+    const double c0 = degreeCents(tm, r, d);
+    if (c0 >= lo && c0 <= hi) return;
+    int best = d;
+    double bestD = 1e18;
+    for (int x = d - 1; x <= d + 1; x += 2) {
+        if (x <= 0) continue;
+        const double c = degreeCents(tm, r, x);
+        if (c >= lo && c <= hi && std::fabs(c - mid) < bestD) { bestD = std::fabs(c - mid); best = x; }
+    }
+    d = best;
+}
+
+DegChord toDegChord(const Chord& tpl, const TuningMap& tm) {
+    DegChord dc;
+    const int M = std::max(1, tm.modeSize), s = tm.stack;
+    dc.r = (M == 7 && tpl.deg >= 0) ? tpl.deg : nearestDegree(tm, 100.0 * tpl.root);
+    dc.n = 0;
+    for (int k = 0; k < tpl.n && dc.n < 6; ++k) {
+        const int h = heptaNumber(tpl.iv[k]);
+        int d = degreeOffset(h, M, s);
+        guardDegree(tm, dc.r, d, h);
+        bool dup = false;
+        for (int j = 0; j < dc.n; ++j) dup |= dc.d[j] == d;
+        if (!dup) dc.d[dc.n++] = d;
+    }
+    if (tpl.slash) dc.bass = (M == 7 && tpl.bassDeg >= 0) ? tpl.bassDeg : nearestDegree(tm, 100.0 * tpl.bass);
+    return dc;
+}
+
+void degToKeys(const DegChord& dc, const TuningMap& tm, Chord& c) {
+    const int M = std::max(1, tm.modeSize);
+    c = Chord();
+    c.P = tm.P;
+    const int r = floorMod(dc.r, M);
+    c.deg = r;
+    c.root = tm.mode[r];
+    const int k0 = keyOfDegree(tm, r);
+    c.n = 0;
+    for (int i = 0; i < dc.n && c.n < 6; ++i) {
+        const int iv = keyOfDegree(tm, r + dc.d[i]) - k0;
+        bool dup = false;
+        for (int j = 0; j < c.n; ++j) dup |= c.iv[j] == iv;
+        if (!dup) c.iv[c.n++] = iv;
+    }
+    for (int i = 1; i < c.n; ++i) { int v = c.iv[i], j = i - 1; while (j >= 0 && c.iv[j] > v) { c.iv[j + 1] = c.iv[j]; --j; } c.iv[j + 1] = v; }
+    if (c.n == 0) { c.n = 1; c.iv[0] = 0; }
+    c.bass = c.root;
+    if (dc.bass >= 0) {
+        const int b = floorMod(dc.bass, M);
+        c.bass = tm.mode[b];
+        c.bassDeg = b;
+        c.slash = b != r;
+    }
+}
+
+void mutateDegree(DegChord& dc, uint32_t h, const TuningMap& tm) {
+    const int M = std::max(1, tm.modeSize), s = tm.stack;
+    switch ((int)(h % 5u)) {
+        case 0: {  // relative: a third up (minor chord) or down (major chord), diatonic triad
+            const bool isMinor = degreeCents(tm, dc.r, s) < 340.0;
+            dc.r = floorMod(dc.r + (isMinor ? s : -s), M);
+            dc.n = 3; dc.d[0] = 0; dc.d[1] = s; dc.d[2] = 2 * s; dc.bass = -1;
+            guardDegree(tm, dc.r, dc.d[1], 2);
+            guardDegree(tm, dc.r, dc.d[2], 4);
+        } break;
+        case 1:  // suspension
+            for (int k = 0; k < dc.n; ++k) if (dc.d[k] == s) dc.d[k] = (h & 32u) ? std::max(1, s - 1) : s + 1;
+            break;
+        case 2:  // add9
+            if (dc.n < 6) dc.d[dc.n++] = M + std::max(1, s - 1);
+            break;
+        case 3:  // inversion: third or fifth in the bass
+            dc.bass = dc.r + ((h & 64u) ? (dc.n > 1 ? dc.d[1] : s) : 2 * s);
+            break;
+        default:  // colour: the seventh
+            if (dc.n < 6) {
+                bool has = false;
+                for (int k = 0; k < dc.n; ++k) has |= dc.d[k] == 3 * s;
+                if (!has) dc.d[dc.n++] = 3 * s;
+            }
+            break;
+    }
+}
+
+}  // namespace
+
+void buildProgression(int style, int changes, int variation, int scaleId, float mutation, uint32_t cycle,
+                      uint32_t seed, Progression& out) {
+    if (changes < 1) changes = 1;
+    if (changes > kMaxChanges) changes = kMaxChanges;
+    const bool minor = scaleIsMinor(scaleId);
+    templateChords(style, changes, variation, minor, seed, out);
     // per-cycle mutations (never on the first chord: keeps the tonal anchor)
     if (mutation > 0.f) {
         for (int k = 1; k < changes; ++k) {
@@ -322,12 +497,130 @@ void buildProgression(int style, int changes, int variation, int scaleId, float 
     }
 }
 
+void buildProgression(int style, int changes, int variation, const TuningMap& tm, float mutation, uint32_t cycle,
+                      uint32_t seed, Progression& out) {
+    if (changes < 1) changes = 1;
+    if (changes > kMaxChanges) changes = kMaxChanges;
+    const bool minor = tm.minor;
+    templateChords(style, changes, variation, minor, seed, out);
+    if (!tm.degree) {
+        if (mutation > 0.f) {
+            for (int k = 1; k < changes; ++k) {
+                const uint32_t h = hash3(seed + 13u, cycle, (uint32_t)k);
+                if ((float)(h >> 8) * (1.f / 16777216.f) < mutation) mutateChord(out.chords[k], hash3(h, 5u, 9u), minor);
+            }
+        }
+        return;
+    }
+    for (int k = 0; k < changes; ++k) {
+        DegChord dc = toDegChord(out.chords[k], tm);
+        if (mutation > 0.f && k > 0) {
+            const uint32_t h = hash3(seed + 13u, cycle, (uint32_t)k);
+            if ((float)(h >> 8) * (1.f / 16777216.f) < mutation) mutateDegree(dc, hash3(h, 5u, 9u), tm);
+        }
+        degToKeys(dc, tm, out.chords[k]);
+    }
+}
+
+void degreeChord(const Chord& tpl, const TuningMap& tm, Chord& out) {
+    if (!tm.degree) { out = tpl; return; }
+    degToKeys(toDegChord(tpl, tm), tm, out);
+}
+
+void degreeChordName(const Chord& c, const TuningMap& tm, char* out, int cap) {
+    static const char* const kRoman[16] = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII",
+                                           "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI"};
+    if (cap <= 0) return;
+    out[0] = 0;
+    const int M = std::max(1, tm.modeSize);
+    int r = c.deg;
+    if (r < 0)
+        for (int i = 0; i < M; ++i) if (tm.mode[i] == floorMod(c.root, tm.P)) r = i;
+    if (r < 0 || r >= 16) return;
+    const double base = keyOffsetCents(tm, c.root);
+    const double third = c.n > 1 ? keyOffsetCents(tm, c.root + c.iv[1]) - base : 400.0;
+    double fifth = 700.0;
+    for (int k = 1; k < c.n; ++k) {
+        const double x = keyOffsetCents(tm, c.root + c.iv[k]) - base;
+        if (x > 550.0 && x < 1000.0) { fifth = x; break; }
+    }
+    const bool minor = third < 340.0, sus = third < 230.0 || third > 470.0;
+    const bool octave = tm.period > 1100.0 && tm.period < 1300.0;
+    char buf[48];
+    int n = 0;
+    for (const char* p = kRoman[r]; *p; ++p) buf[n++] = (minor && !sus) ? (char)(*p - 'A' + 'a') : *p;
+    if (octave && minor && !sus && fifth < 660.0) { buf[n++] = (char)0xC2; buf[n++] = (char)0xB0; }  // degree sign
+    else if (octave && !minor && !sus && fifth > 750.0) buf[n++] = '+';
+    if (sus) for (const char* t = "sus"; *t; ++t) buf[n++] = *t;
+    // added tones: seventh (900..1150 c above the root, "maj7" from 1050 c) and ninth (beyond the period)
+    bool sev = false, maj7 = false, add9 = false;
+    for (int k = 1; k < c.n; ++k) {
+        const double x = keyOffsetCents(tm, c.root + c.iv[k]) - base;
+        if (x >= tm.period - 1e-6) add9 = true;
+        else if (octave && x > 900.0) { sev = true; maj7 |= x >= 1050.0; }
+    }
+    if (c.n >= 4 && !sev && !add9) sev = true;  // non-octave tunings: a fourth tone
+    if (maj7) for (const char* t = "maj7"; *t; ++t) buf[n++] = *t;
+    else if (sev) buf[n++] = '7';
+    if (add9) for (const char* t = "add9"; *t && n < 40; ++t) buf[n++] = *t;
+    if (c.slash && c.bassDeg >= 0 && c.bassDeg < 16) {
+        buf[n++] = '/';
+        for (const char* p = kRoman[c.bassDeg]; *p && n < 46; ++p) buf[n++] = *p;
+    }
+    buf[n] = 0;
+    int i = 0;
+    for (; i < cap - 1 && buf[i]; ++i) out[i] = buf[i];
+    out[i] = 0;
+}
+
 // ----------------------------------------------------------------------------------------------
+int HarmonyContext::registerTonicKey(int oct) const {
+    if (degreeTuning()) return tm->K0 + tm->P * tm->registerPeriods(oct);
+    return 12 * (oct + 1) + tonic;
+}
+
+int HarmonyContext::registerBaseKey(int oct) const {
+    if (degreeTuning()) return registerTonicKey(oct) - tm->tonicOff;
+    return 12 * (oct + 1);
+}
+
+int HarmonyContext::pcKey(int off, int base) const {
+    if (degreeTuning()) return base + floorMod(tm->tonicOff + off, tm->P);
+    return base + floorMod(tonic + off, 12);
+}
+
+int HarmonyContext::semis(int x) const {
+    if (!degreeTuning()) return x;
+    int k = (int)std::lround(x * 100.0 * tm->P / tm->period);
+    if (k == 0 && x != 0) k = x > 0 ? 1 : -1;
+    return k;
+}
+
+double HarmonyContext::intervalCents(int a, int b) const {
+    if (!degreeTuning()) return 100.0 * (b - a);
+    return tm->keyHarmonyCents(b) - tm->keyHarmonyCents(a);
+}
+
+void HarmonyContext::useKeyScale() {
+    if (tm && (tm->degree || tm->fixedMode)) {
+        chordScaleSize = std::min(tm->modeSize, kMaxModeSize);
+        for (int i = 0; i < chordScaleSize; ++i) chordScale[i] = tm->mode[i];
+        Chord tpl;
+        parseChord(tm->minor ? "i" : "I", tpl);
+        if (tm->degree) degreeChord(tpl, *tm, chord);
+        else chord = tpl;
+        return;
+    }
+    parseChord(scaleIsMinor(scaleId) ? "i" : "I", chord);
+    chordScaleSize = scalePcs(scaleId, chordScale);
+}
+
 int HarmonyContext::rootDegree() const {
-    const int r = chord.root % 12;
-    int best = 0, bestD = 99;
+    const int P = keysPerPeriod(), half = P / 2;
+    const int r = chord.root % P;
+    int best = 0, bestD = 1 << 30;
     for (int i = 0; i < chordScaleSize; ++i) {
-        int d = std::abs(chordScale[i] - r); d = d > 6 ? 12 - d : d;
+        int d = std::abs(chordScale[i] - r); d = d > half ? P - d : d;
         if (d < bestD) { bestD = d; best = i; }
     }
     return best;
@@ -335,28 +628,30 @@ int HarmonyContext::rootDegree() const {
 
 int HarmonyContext::degreeToMidi(int deg, int baseOctave) const {
     const int n = chordScaleSize > 0 ? chordScaleSize : 7;
-    int oct = deg >= 0 ? deg / n : -((-deg + n - 1) / n);
-    int idx = deg - oct * n;
-    return 12 * (baseOctave + 1) + tonic + chordScale[idx] + 12 * oct;
+    const int oct = floorDiv(deg, n);
+    const int idx = deg - oct * n;
+    return registerTonicKey(baseOctave) + chordScale[idx] + keysPerPeriod() * oct;
 }
 
 int HarmonyContext::chordToneMidi(int k, int baseOctave) const {
-    // ladder of chord pitch classes inside one octave above the root (a 9th becomes a 2nd), ascending
+    // ladder of chord pitch classes inside one period above the root (a 9th becomes a 2nd), ascending
+    const int P = keysPerPeriod();
     const int n = chord.n > 0 ? chord.n : 1;
     int lad[6];
-    for (int i = 0; i < n; ++i) lad[i] = chord.iv[i] % 12;
+    for (int i = 0; i < n; ++i) lad[i] = chord.iv[i] % P;
     for (int i = 1; i < n; ++i) { int v = lad[i], j = i - 1; while (j >= 0 && lad[j] > v) { lad[j + 1] = lad[j]; --j; } lad[j + 1] = v; }
-    int oct = k >= 0 ? k / n : -((-k + n - 1) / n);
-    int idx = k - oct * n;
-    return 12 * (baseOctave + 1) + tonic + chord.root + lad[idx] + 12 * oct;
+    const int oct = floorDiv(k, n);
+    const int idx = k - oct * n;
+    return registerTonicKey(baseOctave) + chord.root + lad[idx] + P * oct;
 }
 
 int HarmonyContext::snapToScale(int midi) const {
-    int best = midi, bestD = 99;
+    const int P = keysPerPeriod();
+    const int base = midi - floorMod(midi - tonicRef(), P);  // tonic of the key's period
+    int best = midi, bestD = 1 << 30;
     for (int o = -1; o <= 1; ++o)
         for (int i = 0; i < chordScaleSize; ++i) {
-            const int base = midi - ((midi - tonic) % 12 + 12) % 12;  // C-of-octave relative to tonic
-            const int cand = base + chordScale[i] + 12 * o;
+            const int cand = base + chordScale[i] + P * o;
             const int d = std::abs(cand - midi);
             if (d < bestD || (d == bestD && cand < best)) { bestD = d; best = cand; }
         }
@@ -364,11 +659,12 @@ int HarmonyContext::snapToScale(int midi) const {
 }
 
 int HarmonyContext::nearestChordTone(int midi) const {
-    int best = midi, bestD = 99;
-    const int base = midi - ((midi - tonic) % 12 + 12) % 12;
+    const int P = keysPerPeriod();
+    int best = midi, bestD = 1 << 30;
+    const int base = midi - floorMod(midi - tonicRef(), P);
     for (int o = -1; o <= 1; ++o)
         for (int k = 0; k < chord.n; ++k) {
-            const int cand = base + (chord.root + chord.iv[k]) % 12 + 12 * o;
+            const int cand = base + (chord.root + chord.iv[k]) % P + P * o;
             const int d = std::abs(cand - midi);
             if (d < bestD) { bestD = d; best = cand; }
         }

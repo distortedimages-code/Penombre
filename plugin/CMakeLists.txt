@@ -36,7 +36,13 @@ target_sources(Penombre PRIVATE
     src/PluginEditor.cpp
     src/Widgets.cpp
     src/Theme.cpp
-    src/WebEditor.cpp)
+    src/WebEditor.cpp
+    ../third_party/mts-esp/libMTSClient.cpp     # MTS-ESP client and master (0BSD, ODDSound)
+    ../third_party/mts-esp/libMTSMaster.cpp)
+target_include_directories(Penombre PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/mts-esp")
+if(UNIX AND NOT APPLE)
+    target_link_libraries(Penombre PRIVATE ${CMAKE_DL_LIBS})  # libMTS is loaded with dlopen
+endif()
 
 target_compile_definitions(Penombre PUBLIC
     JUCE_WEB_BROWSER=${PENOMBRE_WEB_BROWSER}

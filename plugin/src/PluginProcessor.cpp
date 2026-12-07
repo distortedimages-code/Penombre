@@ -7,6 +7,8 @@
 #include "Scenes.h"
 #include "UiJson.h"
 #include "WebEditor.h"
+#include "libMTSClient.h"  // third_party/mts-esp (0BSD)
+#include "libMTSMaster.h"
 
 namespace {
 juce::String utf8(const std::string& s) { return juce::String::fromUTF8(s.c_str()); }
@@ -39,9 +41,19 @@ PenombreProcessor::PenombreProcessor()
         }
     }
     for (auto& w : uiWatch_) w.store(-1);
+    for (int k = 0; k < 128; ++k) keyPitch_[(size_t)k].store((float)k);
+    mtsClient_ = MTS_RegisterClient();  // follows an MTS-ESP master when one is present (Accordage 12-TET)
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr) {
+        mtsTimer_.reset(new MtsTimer(*this));
+        mtsTimer_->startTimerHz(10);
+    }
 }
 
-PenombreProcessor::~PenombreProcessor() = default;
+PenombreProcessor::~PenombreProcessor() {
+    if (mtsTimer_) mtsTimer_->stopTimer();
+    if (mtsMaster_) MTS_DeregisterMaster();
+    if (mtsClient_) MTS_DeregisterClient(mtsClient_);
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout PenombreProcessor::createLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
@@ -170,6 +182,22 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();
     pushParams();
     pushModSlots();
+    applyPendingTuning();
+    if (midiResyncRequest_.exchange(false)) engine_.midiResync();
+    {   // MTS-ESP client: a master's tuning replaces 12-TET (a local Accordage wins)
+        const int mode = (int)engine_.paramPlain(engine_.globalParam(pnb::GlobP::Mts));
+        const int idx = (int)engine_.paramPlain(engine_.globalParam(pnb::GlobP::Tuning));
+        bool follow = false;
+        if (mtsClient_ != nullptr && mode == (int)pnb::MtsMode::Client && idx == 0 && MTS_HasMaster(mtsClient_)) {
+            for (int k = 0; k < 128; ++k) {
+                const double f = MTS_NoteToFrequency(mtsClient_, (char)k, -1);
+                mtsTable_[k] = f > 0.0 ? (float)(69.0 + 12.0 * std::log2(f / 440.0)) : (float)k;
+            }
+            follow = true;
+        }
+        engine_.setExternalTuning(follow ? mtsTable_ : nullptr);
+        mtsFollow_.store(follow, std::memory_order_relaxed);
+    }
 
     // transport
     if (auto* ph = getPlayHead()) {
@@ -260,13 +288,16 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     engine_.process(L, R, n);
     for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, 0, n);
 
-    // MIDI out: the generated sequence, one channel per track
+    // MIDI out: the tracks sent to MIDI (channel, MPE / MTS tuning), clock (docs/MIDI.md)
     int count = 0;
     const pnb::MidiOutEvent* ev = engine_.midiOut(count);
-    for (int i = 0; i < count; ++i) {
-        const int ch = (ev[i].status & 0x0F) + 1;
-        if ((ev[i].status & 0xF0) == 0x90) midi.addEvent(juce::MidiMessage::noteOn(ch, ev[i].data1, (juce::uint8)ev[i].data2), ev[i].offset);
-        else midi.addEvent(juce::MidiMessage::noteOff(ch, ev[i].data1), ev[i].offset);
+    for (int i = 0; i < count; ++i) midi.addEvent(ev[i].data, ev[i].len, juce::jlimit(0, std::max(0, n - 1), ev[i].offset));
+    // tuned pitch of keys 0..127 for the MTS-ESP master (message thread)
+    if (engine_.tuningVersion() != publishedTuning_) {
+        publishedTuning_ = engine_.tuningVersion();
+        for (int k = 0; k < 128; ++k) keyPitch_[(size_t)k].store(engine_.keyPitch((float)k), std::memory_order_relaxed);
+        keyPitchSerial_.fetch_add(1);
+        engineTuningVersion_.store(publishedTuning_);
     }
 
     // UI snapshot
@@ -425,6 +456,12 @@ void PenombreProcessor::getStateInformation(juce::MemoryBlock& destData) {
             e->setAttribute("amount", (double)modAmt_[(size_t)k][(size_t)s].load());
         }
     xml->setAttribute("selectedTrack", selectedTrack.load());
+    if (hasImported_) {  // the imported Scala scale travels with the session
+        auto* t = xml->createNewChildElement("TUNING");
+        t->setAttribute("name", importedName_);
+        t->setAttribute("scl", importedScl_);
+        if (importedKbm_.isNotEmpty()) t->setAttribute("kbm", importedKbm_);
+    }
     copyXmlToBinary(*xml, destData);
 }
 
@@ -440,8 +477,111 @@ void PenombreProcessor::setStateInformation(const void* data, int sizeInBytes) {
         xml->removeChildElement(mods, true);
     }
     selectedTrack.store(juce::jlimit(0, pnb::kNumTracks - 1, xml->getIntAttribute("selectedTrack", 0)));
+    if (auto* t = xml->getChildByName("TUNING")) {
+        importScala(t->getStringAttribute("scl"), t->getStringAttribute("kbm"), t->getStringAttribute("name"), false);
+        xml->removeChildElement(t, true);
+    } else if (hasImported_) {
+        clearImportedTuning();
+    }
     if (xml->hasTagName(apvts_.state.getType())) apvts_.replaceState(juce::ValueTree::fromXml(*xml));
     stateSerial.fetch_add(1);
+}
+
+// ------------------------------------------------------------------------------------------------ tuning
+void PenombreProcessor::applyPendingTuning() {
+    const juce::SpinLock::ScopedTryLockType lock(pendingLock_);
+    if (!lock.isLocked() || pendingState_ == 0) return;
+    if (pendingState_ == 1) engine_.setImportedTuning(pending_);
+    else engine_.clearImportedTuning();
+    pendingState_ = 0;
+}
+
+bool PenombreProcessor::importScala(const juce::String& scl, const juce::String& kbm, const juce::String& fileName, bool selectIt) {
+    const std::string a = scl.toStdString(), b = kbm.toStdString();
+    pnb::Tuning t;
+    importError_[0] = 0;
+    bool ok = pnb::parseScl(a.data(), (int)a.size(), t, importError_, (int)sizeof importError_);
+    if (ok && !b.empty()) {
+        ok = pnb::parseKbm(b.data(), (int)b.size(), t.kbm, importError_, (int)sizeof importError_);
+        t.hasKbm = ok;
+    }
+    if (ok) {
+        imported_ = t;
+        hasImported_ = true;
+        importedScl_ = scl;
+        importedKbm_ = kbm;
+        importedName_ = fileName;
+        {
+            const juce::SpinLock::ScopedLockType lock(pendingLock_);
+            pending_ = t;
+            pendingState_ = 1;
+        }
+        if (selectIt) {
+            setPlainValue(globalParam(pnb::GlobP::Tuning), (float)pnb::Engine::importedTuningIndex());
+            int tonic = 0;
+            double hz = 440.0;
+            if (pnb::kbmReference(t, tonic, hz)) {
+                setPlainValue(globalParam(pnb::GlobP::Tonic), (float)tonic);
+                setPlainValue(globalParam(pnb::GlobP::Diapason), (float)juce::jlimit(400.0, 480.0, hz));
+            }
+        }
+    }
+    importSerial_.fetch_add(1);
+    return ok;
+}
+
+void PenombreProcessor::clearImportedTuning() {
+    hasImported_ = false;
+    importedScl_.clear();
+    importedKbm_.clear();
+    importedName_.clear();
+    importError_[0] = 0;
+    {
+        const juce::SpinLock::ScopedLockType lock(pendingLock_);
+        pendingState_ = 2;
+    }
+    if ((int)plainValue(globalParam(pnb::GlobP::Tuning)) == pnb::Engine::importedTuningIndex())
+        setPlainValue(globalParam(pnb::GlobP::Tuning), 0.f);
+    importSerial_.fetch_add(1);
+}
+
+std::string PenombreProcessor::tuningJson() {
+    auto pv = [this](int g) { return plainValue(globalParam(g)); };
+    const int idx = (int)pv(pnb::GlobP::Tuning);
+    const pnb::Tuning& t = idx == pnb::Engine::importedTuningIndex() ? (hasImported_ ? imported_ : pnb::builtinTuning(0))
+                                                                     : pnb::builtinTuning(idx);
+    pnb::TuningMap tm;
+    tm.build(t, (int)pv(pnb::GlobP::Tonic), (int)pv(pnb::GlobP::Scale), (int)pv(pnb::GlobP::Anchor), pv(pnb::GlobP::TuningAmount),
+             pv(pnb::GlobP::Diapason));
+    const int state = mtsFollow_.load() ? 1 : (mtsMasterOn_.load() ? 2 : 0);
+    return pnb::tuningJson(tm, idx, hasImported_, &imported_, importError_, state, tuningSerial());
+}
+
+void PenombreProcessor::mtsTick() {
+    const int mode = (int)plainValue(globalParam(pnb::GlobP::Mts));
+    if (mode == (int)pnb::MtsMode::Master) {
+        if (!mtsMaster_ && MTS_CanRegisterMaster()) {
+            MTS_RegisterMaster();
+            mtsMaster_ = true;
+            mtsPushed_ = false;
+        }
+        const uint32_t serial = keyPitchSerial_.load();
+        if (mtsMaster_ && (!mtsPushed_ || serial != mtsMasterSerial_)) {
+            double freqs[128];
+            for (int k = 0; k < 128; ++k) freqs[k] = 440.0 * std::pow(2.0, ((double)keyPitch_[(size_t)k].load() - 69.0) / 12.0);
+            MTS_SetNoteTunings(freqs);
+            const int idx = (int)plainValue(globalParam(pnb::GlobP::Tuning));
+            const char* name = idx == pnb::Engine::importedTuningIndex() ? (hasImported_ ? imported_.name : "12-TET")
+                                                                         : pnb::builtinTuning(idx).name;
+            MTS_SetScaleName(name);
+            mtsMasterSerial_ = serial;
+            mtsPushed_ = true;
+        }
+    } else if (mtsMaster_) {
+        MTS_DeregisterMaster();
+        mtsMaster_ = false;
+    }
+    mtsMasterOn_.store(mtsMaster_);
 }
 
 juce::AudioProcessorEditor* PenombreProcessor::createEditor() {

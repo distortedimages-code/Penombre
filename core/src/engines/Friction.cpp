@@ -300,27 +300,43 @@ void Friction::harmonicFinger(float Z0, float f0, float& K, float& R) {
 }
 
 int Friction::sympatheticTunings(int model, const int* chord, int nChord, const int* scale, int nScale, float* hz) {
+    float c[12], sc[12];
+    nChord = std::max(0, std::min(nChord, 12));
+    nScale = std::max(0, std::min(nScale, 12));
+    for (int i = 0; i < nChord; ++i) c[i] = (float)chord[i];
+    for (int i = 0; i < nScale; ++i) sc[i] = (float)scale[i];
+    return sympatheticTunings(model, c, nChord, sc, nScale, 12.f, hz);
+}
+
+int Friction::sympatheticTunings(int model, const float* chord, int nChord, const float* scale, int nScale, float period,
+                                 float* hz) {
     const ModelSpec& md = modelSpec(model);
-    int midi[SympatheticBank::kMaxStrings];
+    float midi[SympatheticBank::kMaxStrings];
     int n = 0;
-    auto add = [&](int m) {
-        for (int i = 0; i < n; ++i) if (midi[i] == m) return;
+    auto add = [&](float m) {
+        for (int i = 0; i < n; ++i) if (std::fabs(midi[i] - m) < 1e-3f) return;
         if (n < SympatheticBank::kMaxStrings) midi[n++] = m;
     };
-    auto toMidi = [](float f) { return (int)std::lround(69.f + 12.f * std::log2(f / 440.f)); };
+    auto toMidi = [](float f) { return (float)std::lround(69.f + 12.f * std::log2(f / 440.f)); };
     // the instrument's own open strings, which ring along with every note they share partials with
     if (!md.tuned) for (int s = 0; s < kStrings; ++s) add(toMidi(md.str[s].f));
-    // extra sympathetic strings (viola d'amore): chord tones over two octaves from the lowest open string, then
-    // the other scale tones in the upper octave (the bass and the bare string get them an octave higher / at C3)
-    int base = md.tuned ? 48 : toMidi(md.str[0].f);
-    if (model == Friction::kBass) base += 12;
-    auto place = [base](int pc, int oct) { return base + ((((pc % 12) + 12) % 12 - base % 12 + 12) % 12) + 12 * oct; };
+    // extra sympathetic strings (viola d'amore): chord tones over two periods (octaves) from the lowest open string,
+    // then the other scale tones in the upper period (the bass and the bare string get them an octave higher / at C3).
+    // Pitches are those of the tuning in use (microtonal), folded by its period (12 semitones = octave).
+    float base = md.tuned ? 48.f : toMidi(md.str[0].f);
+    if (model == Friction::kBass) base += 12.f;
+    const float P = period > 0.5f ? period : 12.f;
+    auto place = [base, P](float pitch, int oct) {
+        float r = std::fmod(pitch - base, P);
+        if (r < 0.f) r += P;
+        return base + r + P * (float)oct;
+    };
     if (nChord > 0) {
         for (int oct = 0; oct < 2; ++oct)
             for (int i = 0; i < nChord; ++i) add(place(chord[i], oct));
         for (int i = 0; i < nScale; ++i) add(place(scale[i], 1));
     }
-    for (int i = 0; i < n; ++i) hz[i] = midiToHz((float)midi[i]);
+    for (int i = 0; i < n; ++i) hz[i] = midiToHz(midi[i]);
     return n;
 }
 
@@ -1178,16 +1194,25 @@ void Friction::noteExpression(float note, float pressure, float timbre, float be
 }
 
 void Friction::setHarmony(const int* chordPcs, int numChordPcs, const int* scalePcs, int numScalePcs) {
-    nChord_ = std::max(0, std::min(numChordPcs, 12));
-    nScale_ = std::max(0, std::min(numScalePcs, 12));
-    for (int i = 0; i < nChord_; ++i) harmChord_[i] = chordPcs[i];
-    for (int i = 0; i < nScale_; ++i) harmScale_[i] = scalePcs[i];
+    float c[12], sc[12];
+    const int nc = std::max(0, std::min(numChordPcs, 12)), ns = std::max(0, std::min(numScalePcs, 12));
+    for (int i = 0; i < nc; ++i) c[i] = (float)chordPcs[i];
+    for (int i = 0; i < ns; ++i) sc[i] = (float)scalePcs[i];
+    setHarmonyPitches(c, nc, sc, ns, 12.f);
+}
+
+void Friction::setHarmonyPitches(const float* chord, int numChord, const float* scale, int numScale, float period) {
+    nChord_ = std::max(0, std::min(numChord, 12));
+    nScale_ = std::max(0, std::min(numScale, 12));
+    for (int i = 0; i < nChord_; ++i) harmChord_[i] = chord[i];
+    for (int i = 0; i < nScale_; ++i) harmScale_[i] = scale[i];
+    harmPeriod_ = period;
     symDirty_ = true;
 }
 
 void Friction::retuneSympathetic() {
     float hz[SympatheticBank::kMaxStrings];
-    const int n = sympatheticTunings(model_, harmChord_, nChord_, harmScale_, nScale_, hz);
+    const int n = sympatheticTunings(model_, harmChord_, nChord_, harmScale_, nScale_, harmPeriod_, hz);
     sym_.setTuning(hz, n);
     symModel_ = model_;
     symDirty_ = false;

@@ -59,7 +59,7 @@ public:
 
 struct SeqNoteEvent {
     int offset;   // sample offset in the current block
-    float note;   // MIDI note
+    float note;   // key (a MIDI note in 12-key tunings; see tuning/Tuning.h)
     float vel;    // 0..1 (0 for note-off)
     bool on;
 };
@@ -124,6 +124,7 @@ private:
 
     int index_ = 0;
     bool synced_ = false;
+    int keyLo_ = 0, keyHi_ = 127;  // keys whose pitch lies in MIDI 0..127 (from the harmony context)
     long long nextStep_ = 0;
     double lastStepDur_ = 0.0;
     double lastB1_ = -1.0;
