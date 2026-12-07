@@ -87,7 +87,7 @@ std::vector<Scene> makeScenes() {
                   {"t1.mix.engine", 8.f}, {"t1.lames.model", 3.f}, {"t1.lames.sympathy", 0.45f}, {"t1.mix.level", -3.f},
                   {"t1.mix.pan", 0.2f}, {"t1.mix.reverb", 0.45f}, {"t1.mix.echo", 0.12f},
                   {"t2.algo", 2.f}, {"t2.fost", 1.f}, {"t2.fmel", 0.5f}, {"t2.div", 3.f}, {"t2.oct", 4.f}, {"t2.frub", 0.25f},
-                  {"t2.mix.engine", 8.f}, {"t2.lames.model", 4.f}, {"t2.lames.buzz", 0.4f}, {"t2.mix.level", -6.f},
+                  {"t2.mix.engine", 8.f}, {"t2.lames.model", 4.f}, {"t2.lames.buzz", 0.15f}, {"t2.mix.level", -6.f},
                   {"t2.mix.pan", -0.3f}, {"t2.mix.reverb", 0.35f},
                   {"t3.mute", 1.f},
                   {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.oct", 3.f}, {"t4.mix.engine", 8.f}, {"t4.lames.model", 6.f},

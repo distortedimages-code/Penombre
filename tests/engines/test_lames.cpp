@@ -290,7 +290,7 @@ void testContactCore() {
             if (lam == 0.f) {
                 // the measured time counts whole samples with a force: +-1.5 samples
                 const double tol = std::max(0.03, 1.5 / (fs * T));
-                worst = std::max(worst, std::fabs(Tm / T - 1.0));
+                if (fs * T > 6.0) worst = std::max(worst, std::fabs(Tm / T - 1.0));
                 CHECK(std::fabs(Tm / T - 1.0) < tol, "contact time %.1f us vs Hertz %.1f us (fs %.0f)", Tm * 1e6, T * 1e6, fs);
                 // resolved contacts are elastic; a contact of 2 .. 3 samples loses energy (never gains any)
                 if (fs * T > 6.0) CHECK(std::fabs(e - 1.0) < 0.02, "elastic collision restitution %.3f", e);
@@ -303,7 +303,7 @@ void testContactCore() {
         }
     }
     if (f) std::fclose(f);
-    std::printf("  worst contact-time error (elastic): %.1f %%\n", 100.0 * worst);
+    std::printf("  worst contact-time error of the resolved elastic contacts (> 6 samples): %.1f %%\n", 100.0 * worst);
 }
 
 // ---------------------------------------------------------------------------
@@ -860,7 +860,7 @@ void testClicks() {
             rig.P[LA::kMech] = 0.f;
             const int n0 = kRange[m][1];
             if (withOld) rig.on(0.0, (float)n0, 1.f);
-            rig.on(0.5, (float)(n0 + 5), 0.8f);   // steals the ringing voice
+            rig.on(0.15, (float)(n0 + 5), 0.8f);  // steals the voice while it still rings loud
             std::vector<float> L, R;
             rig.render(1.0, L, R);
             out = mono(L, R);
@@ -870,9 +870,14 @@ void testClicks() {
         render(false, b);
         std::vector<float> d(a.size());
         for (size_t i = 0; i < a.size(); ++i) d[i] = a[i] - b[i];
-        const double ci = clickIndexDb(d, 0.4);
-        std::printf("  %-16s stolen tail click index %.1f dB\n", modelSpec(m).name, ci);
+        const double ci = clickIndexDb(d, 0.1);
+        // control: the same tail cut dead at the steal (what a voice reset would do): the detector must see it
+        std::vector<float> cut = d;
+        for (size_t i = (size_t)(0.15 * 48000) + 7; i < cut.size(); ++i) cut[i] = 0.f;
+        const double cc = clickIndexDb(cut, 0.1);
+        std::printf("  %-16s stolen tail click index %.1f dB (the same tail cut dead: %.1f dB)\n", modelSpec(m).name, ci, cc);
         CHECK(ci < 12.0, "%s steal click %.1f dB", modelSpec(m).name, ci);
+        CHECK(cc > 20.0, "%s click detector control %.1f dB", modelSpec(m).name, cc);
     }
     for (int m : {(int)kCelesta, (int)kGender}) {
         Rig rig(1);
@@ -1008,6 +1013,68 @@ void testCpu() {
         std::printf("  %-30s q%d: %5.2f %% of a core (%.2f %% per voice), active %d\n", c.name, c.quality, pct, pct / 8.0, active);
         if (f) std::fprintf(f, "%s,%d,%.3f,%.3f\n", c.name, c.quality, pct, pct / 8.0);
         if (c.quality == 1) CHECK(pct / 8.0 < 1.5, "%s: %.2f %% per voice", c.name, pct / 8.0);
+    }
+    if (f) std::fclose(f);
+}
+
+// ---------------------------------------------------------------------------
+/// In-place radix-2 FFT (n a power of two).
+void fft(std::vector<std::complex<double>>& a) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const std::complex<double> w = std::polar(1.0, -2.0 * kPiD / (double)len);
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> wk = 1.0;
+            for (size_t k = 0; k < len / 2; ++k) {
+                const auto u = a[i + k], v = a[i + k + len / 2] * wk;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+                wk *= w;
+            }
+        }
+    }
+}
+
+/// Spectrum of one note per model (middle of its range, velocity 0.8): power averaged over 4096-point Hann frames from
+/// 0.02 to 0.5 s, amplitude of the strongest component in each 1/24-octave band (dBFS): docs/lames/spectres.csv.
+void testSpectra() {
+    std::printf("\n== Spectra (docs/lames/spectres.csv)\n");
+    FILE* f = csv("spectres.csv", "modele,note,frequence_hz,niveau_dbfs");
+    const size_t N = 4096;
+    for (int m = 0; m < kNumModels; ++m) {
+        std::vector<float> L, R;
+        const float note = (float)kRange[m][1];
+        playOne(m, note, 0.8f, 0.6, &L, &R);
+        const auto mo = mono(L, R);
+        std::vector<double> pw(N / 2, 0.0);
+        int frames = 0;
+        double wsum = 0.0;
+        for (size_t i = 0; i < N; ++i) wsum += 0.5 - 0.5 * std::cos(2.0 * kPiD * (double)i / (double)(N - 1));
+        for (size_t a = 960; a + N <= (size_t)(0.5 * 48000); a += N / 2, ++frames) {
+            std::vector<std::complex<double>> x(N);
+            for (size_t i = 0; i < N; ++i) x[i] = mo[a + i] * (0.5 - 0.5 * std::cos(2.0 * kPiD * (double)i / (double)(N - 1)));
+            fft(x);
+            for (size_t k = 0; k < N / 2; ++k) pw[k] += std::norm(x[k]);
+        }
+        double best = -200.0, fb = 0.0;
+        for (int band = 0; band < 24 * 9; ++band) {
+            const double f0 = 50.0 * std::pow(2.0, band / 24.0), f1 = 50.0 * std::pow(2.0, (band + 1) / 24.0);
+            if (f0 > 20000.0) break;
+            double mx = 0.0;
+            for (size_t k = (size_t)(f0 * N / 48000.0); k <= (size_t)(f1 * N / 48000.0) && k < N / 2; ++k) mx = std::max(mx, pw[k]);
+            const double d = db(2.0 * std::sqrt(mx / std::max(frames, 1)) / wsum);
+            const double fc = std::sqrt(f0 * f1);
+            if (d > best) { best = d; fb = fc; }
+            if (f) std::fprintf(f, "%s,%.0f,%.1f,%.2f\n", kShort[m], note, fc, d);
+        }
+        std::printf("  %-18s strongest component %.0f Hz (%.1f dBFS), fundamental %.0f Hz\n", modelSpec(m).name, fb, best,
+                    midiToHz(note));
     }
     if (f) std::fclose(f);
 }
@@ -1163,7 +1230,7 @@ int main(int argc, char** argv) {
         {"levels", [] { testLevels(false); }}, {"calib", [] { testLevels(true); }}, {"decay", testDecay},
         {"sweep", testContactSweep}, {"energy", testEnergy}, {"blends", testBlends}, {"ombak", testOmbak}, {"buzz", testBuzz},
         {"nonlinear", testNonlinear}, {"damper", testDamper}, {"clicks", testClicks}, {"fuzz", testFuzz}, {"cpu", testCpu},
-        {"renders", renders}};
+        {"renders", renders}, {"spectra", testSpectra}};
     if (argc > 2 && std::strcmp(argv[1], "only") == 0) {  // ./test_lames only <test> [<test>...]
         for (int a = 2; a < argc; ++a)
             for (const auto& t : tests)
@@ -1194,6 +1261,7 @@ int main(int argc, char** argv) {
     testNonlinear();
     testDamper();
     testClicks();
+    testSpectra();
     renders();
     testFuzz();
     testCpu();

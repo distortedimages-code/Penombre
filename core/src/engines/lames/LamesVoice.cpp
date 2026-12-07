@@ -63,6 +63,7 @@ void LamesVoice::addLayer(const ModalSet& s, float weight, float gain, float dri
     const float g = gain * (twin ? 0.72f : 1.f);
     const int L = layers_++;
     layerStart_[L] = n_;
+    layerPan_[L] = clampf(s.pan, -1.f, 1.f);
     int map[kMaxSet];
     // the air resonator under the object is driven by its fundamental's volume velocity: orient the drive so that it
     // reinforces the fundamental (the open end faces the listener with the object)
@@ -135,7 +136,8 @@ void LamesVoice::endDesign(bool keepState) {
     for (int j = 0; j < np_; ++j) w_[j] = w0_[j] * bend_;
     dampApplied_ = -1.f;
     computeCoefs(0, np_);
-    setStereo(width_, panKey_);
+    stereoDirty_ = true;
+    setStereo(width_);
     tubeAppliedTune_ = -99.f;
     setTubeLevel(tubeLevel_, tubeTune_);
     active_ = true;
@@ -185,19 +187,25 @@ void LamesVoice::setLosses(float decay, float hfDamp) {
     if (active_) computeCoefs(0, np_);
 }
 
-void LamesVoice::setStereo(float width, float pan) {
+void LamesVoice::setStereo(float width) {
+    if (!stereoDirty_ && std::fabs(width - width_) < 1e-4f) return;
+    stereoDirty_ = false;
     width_ = width;
-    panKey_ = pan;
-    float gl, gr;
-    panGains(pan, gl, gr);
-    gl *= 1.41421356f;
-    gr *= 1.41421356f;
-    for (int j = 0; j < np_; ++j) {
-        const float s = side_[j] * width;
-        cL_[j] = rad_[j] * (1.f + s) * gl * fs_;
-        cR_[j] = rad_[j] * (1.f - s) * gr * fs_;
-        cB_[j] = bodyW_[j];
-        cV_[j] = volW_[j] * fs_;
+    for (int L = 0; L < std::max(layers_, 1); ++L) {
+        // the keys spread across the instrument with the width; the modes' own radiation adds the rest
+        float gl, gr;
+        panGains(layerPan_[L] * (0.3f + 0.7f * width), gl, gr);
+        gl *= 1.41421356f;
+        gr *= 1.41421356f;
+        const int from = L == 0 ? 0 : layerStart_[L];
+        const int to = L + 1 < layers_ ? layerStart_[L + 1] : np_;
+        for (int j = from; j < to; ++j) {
+            const float s = side_[j] * width;
+            cL_[j] = rad_[j] * (1.f + s) * gl * fs_;
+            cR_[j] = rad_[j] * (1.f - s) * gr * fs_;
+            cB_[j] = bodyW_[j];
+            cV_[j] = volW_[j] * fs_;
+        }
     }
 }
 
@@ -381,7 +389,7 @@ void LamesVoice::contactStep(float un, float uf, float& F) {
     if (C.count > C.maxCount) C.active = false;
 }
 
-void LamesVoice::renderContact(int n, float* lanes, const VoiceBus& bus, Rng& rng, int& done) {
+void LamesVoice::renderContact(int n, float* lanes, Rng& rng, int& done) {
     float* aL = lanes;
     float* aR = lanes + kMaxBlock * kLanes;
     float* aB = lanes + 2 * kMaxBlock * kLanes;
@@ -435,7 +443,6 @@ void LamesVoice::renderContact(int n, float* lanes, const VoiceBus& bus, Rng& rn
             r[0] += nz;
         }
     }
-    (void)bus;
     done = t;
 }
 
@@ -503,7 +510,7 @@ void LamesVoice::render(int n, const VoiceBus& bus, Rng& rng) {
     float* lanes = lanes_;
     std::memset(lanes, 0, sizeof(float) * 4 * kMaxBlock * kLanes);
     int done = 0;
-    if (c_.active || pendingPluck_) renderContact(n, lanes, bus, rng, done);
+    if (c_.active || pendingPluck_) renderContact(n, lanes, rng, done);
     if (useB_) {
         if (useV_) renderFree<true, true>(done, n, lanes);
         else renderFree<true, false>(done, n, lanes);
@@ -518,7 +525,7 @@ void LamesVoice::render(int n, const VoiceBus& bus, Rng& rng) {
     const float* aV = lanes + 3 * kMaxBlock * kLanes;
     float gl = 1.f, gr = 1.f;
     if (nTube_ > 0) {
-        panGains(panKey_, gl, gr);
+        panGains(layerPan_[0] * (0.3f + 0.7f * width_), gl, gr);
         gl *= 1.41421356f * fs_;
         gr *= 1.41421356f * fs_;
     }

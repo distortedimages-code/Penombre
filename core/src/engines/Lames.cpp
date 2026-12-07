@@ -173,8 +173,7 @@ SharedSettings Lames::sharedSettings(float weight) const {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-void Lames::design(LamesVoice& v, float note, float vel, bool keep, float posOffset, Rng& r) {
-    (void)vel;
+void Lames::design(LamesVoice& v, float note, bool keep, float posOffset, Rng& r) {
     const float f1 = midiToHz(note);
     DesignParams dp;
     const float var = clampf(p_[kVariation], 0.f, 1.f);
@@ -222,7 +221,7 @@ void Lames::design(LamesVoice& v, float note, float vel, bool keep, float posOff
     v.endDesign(keep);
 }
 
-void Lames::excite(LamesVoice& v, float note, float vel, float posOffset, bool ringing, Rng& r) {
+void Lames::excite(LamesVoice& v, float note, float vel, bool ringing, Rng& r) {
     const float beta = clampf(p_[kBlend], 0.f, 1.f);
     const int mode = (int)(p_[kBlendMode] + 0.5f);
     float scale = 1.f;
@@ -243,7 +242,6 @@ void Lames::excite(LamesVoice& v, float note, float vel, float posOffset, bool r
     }
     const float var = clampf(p_[kVariation], 0.f, 1.f);
     scale *= 1.f + 0.12f * var * r.bi();
-    (void)posOffset;
     v.setNoiseScale(kNoiseCal * modelGain(model_, f1) * scale);
     if (ringing && model_ == kMusicBox && c.kind == kPluck) {
         // the comb's damper touches the ringing tooth just before the pin plucks it again (the "damper buzz")
@@ -306,11 +304,11 @@ void Lames::noteOn(float note, float velocity) {
     s.expr = false;
     s.xP = 0.f; s.xT = 0.5f; s.xB = 0.f;
     s.roll = 0.f;
-    design(*v, note, velocity, keep, 0.f, rng_);
+    design(*v, note, keep, 0.f, rng_);
     v->setBend(0.f);
     applyLive(si);
     v->setDamping(0.f, 0.f);
-    excite(*v, note, velocity, 0.f, ringing, rng_);
+    excite(*v, note, velocity, ringing, rng_);
 }
 
 void Lames::noteOff(float note) {
@@ -342,7 +340,7 @@ void Lames::applyLive(int si) {
     LamesVoice& v = pool_[s.phys];
     if (!v.active()) return;
     v.setLosses(sDecay_, sHf_);
-    v.setStereo(sWidth_, v.fading() ? 0.f : 0.f);
+    v.setStereo(sWidth_);
     // damping: released keys get the damper (Étouffoir); a held note under hand pressure gets a hand mute
     float d = s.held ? 0.f : clampf(p_[kDamper], 0.f, 1.f);
     if (s.expr && model_ != kKalimba) d = std::max(d, 0.8f * s.xP * s.xP);
@@ -423,9 +421,9 @@ void Lames::process(float* outL, float* outR, int numSamples) {
                     s.roll -= 1.f;
                     const float vel = 0.2f + 0.75f * clampf(gest_.pressure, 0.f, 1.f);
                     const float off = clampf(gest_.position, 0.f, 1.f) - p_[kPosition];
-                    design(pool_[s.phys], s.note, vel, true, off, rng_);
+                    design(pool_[s.phys], s.note, true, off, rng_);
                     applyLive(i);
-                    excite(pool_[s.phys], s.note, vel, off, true, rng_);
+                    excite(pool_[s.phys], s.note, vel, true, rng_);
                 }
             }
         }
@@ -434,7 +432,7 @@ void Lames::process(float* outL, float* outR, int numSamples) {
             LamesVoice& v = pool_[s.phys];
             if (!v.active()) continue;
             v.setLosses(sDecay_, sHf_);
-            v.setStereo(sWidth_, 0.f);
+            v.setStereo(sWidth_);
             v.setTubeLevel(2.f * sReso_, sTune_ + (s.expr ? (s.xT - 0.5f) * 10.f : 0.f));
         }
         float* L = mixL_.data();

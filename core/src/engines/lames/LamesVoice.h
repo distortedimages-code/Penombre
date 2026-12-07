@@ -69,9 +69,10 @@ public:
     void addLayer(const ModalSet& s, float weight, float gain, float drive, float beatHz, float damperR, int tube, float tubeQ,
                   float tubeGain);
     void endDesign(bool keepState);
-    /// Live settings: losses (Résonance / Amorti aigu), stereo width, pan, output gains.
+    /// Live settings: losses (Résonance / Amorti aigu), stereo width (the modes' two virtual microphones and the spread of
+    /// the keys across the instrument).
     void setLosses(float decay, float hfDamp);
-    void setStereo(float width, float pan);
+    void setStereo(float width);
     void setTubeLevel(float level, float tune);
     void setDamping(float amount, float timeConstant);   // damper / hand: 0 .. 1 (x damperR), smoothed
     void setBend(float semitones);
@@ -109,7 +110,7 @@ public:
 
 private:
     void computeCoefs(int from, int to);
-    void renderContact(int n, float* lanes, const VoiceBus& bus, Rng& rng, int& done);
+    void renderContact(int n, float* lanes, Rng& rng, int& done);
     template <bool kB, bool kV>
     void renderFree(int from, int n, float* lanes);
     void contactStep(float un, float uf, float& F);
@@ -145,14 +146,16 @@ private:
     float noiseScale_ = 0.f;
     bool useB_ = false, useV_ = false;
     // settings
-    float decay_ = 0.5f, hfDamp_ = 0.5f, width_ = 0.6f, pan_ = 0.f, panKey_ = 0.f, bend_ = 1.f;
+    float decay_ = 0.5f, hfDamp_ = 0.5f, width_ = 0.6f, bend_ = 1.f;
+    float layerPan_[2] = {0.f, 0.f};  // position of the key across the instrument (-1..1), per layer
+    bool stereoDirty_ = true;
     float damp_ = 0.f, dampTarget_ = 0.f, dampApplied_ = -1.f, dampCoef_ = 1.f;
     float tubeLevel_ = 1.f, tubeTune_ = 0.f;
     // per-voice air resonators (tubes / boxes)
     int nTube_ = 0;
     float tubeF0_[kMaxTubes] = {}, tubeQ_[kMaxTubes] = {}, tubeG_[kMaxTubes] = {};
     float tq_[kMaxTubes] = {}, tp_[kMaxTubes] = {}, ta2_[kMaxTubes] = {}, tA_[kMaxTubes] = {}, tb_[kMaxTubes] = {};
-    float tubeAppliedTune_ = -99.f, tubeAppliedLevel_ = -1.f;
+    float tubeAppliedTune_ = -99.f;
 
     // contact
     struct Contact {
@@ -168,7 +171,6 @@ private:
     bool pendingPluck_ = false;
     ContactDesign pend_;
     float pendVel_ = 0.f;
-    int pendCount_ = 0;
     float cTime_ = 0.f, cPeak_ = 0.f, eIn_ = 0.f, eBal_ = 0.f;
     int cCount_ = 0;
 

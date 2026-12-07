@@ -83,8 +83,8 @@ private:
         float xP = 0.f, xT = 0.5f, xB = 0.f;
         float roll = 0.f;
     };
-    void design(lames::LamesVoice& v, float note, float vel, bool keep, float posOffset, Rng& r);
-    void excite(lames::LamesVoice& v, float note, float vel, float posOffset, bool ringing, Rng& r);
+    void design(lames::LamesVoice& v, float note, bool keep, float posOffset, Rng& r);
+    void excite(lames::LamesVoice& v, float note, float vel, bool ringing, Rng& r);
     int freePhys() const;
     void applyLive(int slot);
     float beatFor(int m) const;
@@ -93,7 +93,7 @@ private:
     float fs_ = 96000.f;
     bool prepared_ = false;
     float p_[kNumParams] = {};
-    int model_ = 1, modelB_ = 0, maxVoices_ = kMaxVoices, modes_ = 28;
+    int model_ = 1, maxVoices_ = kMaxVoices, modes_ = 28;
     lames::LamesVoice pool_[kPool];
     Slot slot_[kMaxVoices];
     VoiceAllocator<kMaxVoices> alloc_;
