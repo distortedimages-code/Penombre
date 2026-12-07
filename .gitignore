@@ -4,3 +4,5 @@ web/dist/
 renders/*.wav
 *.o
 .DS_Store
+tools/ir/.cache/
+__pycache__/

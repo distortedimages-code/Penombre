@@ -1,7 +1,9 @@
 // Penombre — offline renderer: plays the generative song through the full engine and writes a WAV.
 //   penombre_render out.wav [seconds] [key=value ...]
 //   scene=<n> loads a factory scene (1-based) before the other keys.
-//   keys are parameter ids (e.g. g.style=0 g.tonic=2 t1.algo=1 t2.mix.engine=3) with PLAIN values.
+//   irdir=<dir> reads the impulse responses from <dir> (default: assets/ir of the source tree; irdir=none: no IR).
+//   keys are parameter ids (e.g. g.style=0 g.tonic=2 t1.algo=1 t2.mix.engine=3) with PLAIN values,
+//   e.g. fx.space.ir=8 (Espace room, 0-based) t1.mix.body=1 (Corps: 0 = none) t1.mix.bodymix=70.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +12,7 @@
 #include <vector>
 
 #include "Engine.h"
+#include "IrFiles.h"
 #include "Scenes.h"
 #include "../tests/TestUtil.h"
 
@@ -33,6 +36,12 @@ int main(int argc, char** argv) {
     const double seconds = argc > 2 ? std::atof(argv[2]) : 60.0;
     const int sr = 48000;
     const int block = 256;
+    std::string irdir = pnbtools::defaultImpulseDir();
+    for (int a = 3; a < argc; ++a)
+        if (!std::strncmp(argv[a], "irdir=", 6)) irdir = argv[a] + 6;
+    if (!irdir.empty() && irdir != "none")
+        std::printf("impulse responses: %d / %d loaded from %s\n", pnbtools::loadImpulses(engine, irdir), pnb::kNumImpulses,
+                    irdir.c_str());
     engine.prepare(sr, block);
     auto setPlain = [&](const std::string& id, float v) {
         const int i = engine.paramIndex(id);
@@ -41,7 +50,7 @@ int main(int argc, char** argv) {
     };
     for (int a = 3; a < argc; ++a) {
         const char* eq = std::strchr(argv[a], '=');
-        if (!eq) continue;
+        if (!eq || !std::strncmp(argv[a], "irdir=", 6)) continue;
         if (!std::strncmp(argv[a], "scene=", 6)) {  // scene=<n> (1-based) applies a factory scene first
             const pnb::Scene& sc = pnb::scene(std::atoi(eq + 1) - 1);
             std::printf("scene: %s\n", sc.name.c_str());
@@ -60,6 +69,7 @@ int main(int argc, char** argv) {
         setPlain(std::string((const char*)argv[a], eq), (float)std::atof(eq + 1));
     }
     setPlain("g.play", 1.f);
+    engine.finishImpulseBuilds();  // offline: the chosen rooms / bodies are ready from the first sample
 
     const size_t total = (size_t)(seconds * sr);
     std::vector<float> outL(total), outR(total);
