@@ -1,43 +1,40 @@
-// Penombre — "Friction" engine core: a bowed stiff string in modal form.
+// Penombre — "Friction" engine core: a stiff string in modal form with closed-form, energy-stable contacts.
 //
-// String (simply supported at the bridge x = 0 and at the finger/nut x = L), transverse displacement
-//   u(x,t) = sum_n q_n(t) sin(n pi x / L),   n = 1..N
-//   (M/2) [q_n'' + 2 sigma_n q_n' + w_n^2 q_n] = -Phi_n f(t)
-// with  w_n = 2 pi f0 n sqrt(1 + B n^2)                       (stiff string, inharmonicity B)
-//       sigma_n = (sigma0 + sigma1 w_n^2 + eta w_n / 2)(1 + jitter_n)   (two-parameter loss + material term)
-//       M = Z0 / (2 f0)  total string mass (Z0 = sqrt(T rho A) characteristic impedance)
-//       Phi_n = sin(n pi beta) W_n   bow coupling, W_n = spectrum of a Hann-shaped hair ribbon of width w
-// Torsion (optional): the bow grips the string's surface, so the contact also moves with the torsional modes
-//   xi_m (surface displacement), frequencies m kt f0, constant Q, equivalent mass M_t = M / (rho kt) so that the
-//   torsional impedance at the surface is Z0 / rho (Woodhouse et al.: torsion eases Helmholtz motion).
-//   They take part in the contact (same rank-1 coupling) but not in the bridge force.
-// Bow: friction force f = F_B mu(...) sgn(v_rel), v_rel = sum_i Phi_i dq_i/dt - v_B (rank-1 coupling).
+// Modal state (structure of arrays):
+//   transverse partials  q_n, n = 1..N:  w_n = 2 pi f0 n sqrt(1 + B n^2),
+//       sigma_n = (sigma0 + sigma1 w_n^2 + eta w_n / 2)(1 + jitter_n), shape sin(n pi x / L), modal mass M/2,
+//       M = Z0 / (2 f0)   (Z0 = sqrt(T rho A))
+//   torsional modes (optional): frequencies m kt f0, constant Q, mass M / (rho kt) (contact impedance Z0 / rho);
+//       the bow grips the surface, so they share the bow contacts but not the bridge force
+//   body modes (optional, two-way bridge coupling): a few low modes of the instrument body (A0, CBR, B1-, B1+,
+//       bridge hill) with their modal masses at the bridge
 //
-// Time stepping (one sample, k = 1/fs): each mode uses the exact (impulse-invariant) two-step recursion, which is
-// the centred scheme  delta_tt q + 2 s~ delta_t. q + w~^2 q = -(2/M) Phi f  with  s~ k = tanh(sigma k) and
-// w~^2 k^2 = 2 - 2 cos(w k)/cosh(sigma k) < 4: unconditionally stable, exact frequencies and decay rates.
-// It is written in the well-conditioned (q, p = q^n - q^{n-1}) form (low modes at high rates stay in tune in float).
-// The friction is linearly implicit: f = F_B psi^ v_rel with psi^ >= 0 evaluated EXPLICITLY (predictor below)
-// and v_rel at the centred time. The update is a diagonal system plus a rank-1 term, solved in closed form
-// (Sherman-Morrison reduces it to a scalar division): v_rel = v_free / (1 + Y F_B psi^).
-// Discrete energy H = sum_i (M_i/2)[ (p_i/k)^2/2 + w~_i^2 q_i^{n+1} q_i^n / 2 ] >= 0 obeys
-//   (H^{n+1/2} - H^{n-1/2})/k = -sum_i M_i s~_i (delta_t. q_i)^2 - F_B psi^ v_rel^2 - F_B psi^ v_rel v_B
-// so with the bow at rest or lifted the energy never grows, and with a moving bow it grows at most by the bounded
-// bow work F_B psi^ v_B^2 / 4: stability holds for ANY psi^ >= 0, whatever the predictor.
+// Contacts (all rank-1 couplings over that state, solved together every sample):
+//   * up to 5 BOW POINTS across the hair ribbon (each with its own friction state: differential slipping), each in
+//     series with the bow-hair compliance (massless spring K_h + damper R_h between the contact and the bow stick)
+//   * an optional FINGER: spring-damper (K_f, R_f) to the fingerboard at x_f (light touch = harmonics)
+//   * an optional BRIDGE: spring (K_c, R_c) between the string near the bridge (x_c) and the body's bridge point
+//   Every contact law is linear once its slope is chosen explicitly: f_c = Z_c v_c + f0_c with Z_c >= 0, where v_c is
+//   the centred contact velocity. Friction: Z = F psi^ / (1 + F psi^ a_h) (friction in series with the hair, a_h =
+//   1 / (K_h k + R_h)); springs: Z = K k + R, f0 = K u^{n-1} (trapezoidal average (u^{n+1} + u^{n-1}) / 2).
+//   With v = v_free - Y f (Y_cd = sum_i Phi_ci Phi_di k^2 (1 + r_i^2) / (2 k M_i)), the forces solve
+//       (Y + diag(1 / Z)) f = v_free + f0 / Z           (symmetric positive definite, LDL^T, C <= 7)
+//   in closed form: no iteration. Contacts with Z = 0 (bow lifted) drop out.
 //
-// Predictor (non-iterative, closed form): stick/slip decided with the hysteresis rule from the exactly known free
-// velocity (stick while the force needed to stick, v_free / Y, stays under the static limit F_B mu_s, tested on a
-// two-sample average: the centred stick constraint leaves an undamped (-1)^n component in the constraint force);
-// in slip the sliding speed s solves s + Y F_B mu(s) = |v_free| on the slip branch, predicted by ONE tangent
-// correction from the dynamic-friction bound (the curve is convex, so this lands on the branch from above);
-// psi^ = mu(s)/s. In stick psi^ = mu_s / eps (regularised stick: creep speed ~ eps).
+// Time stepping: each mode uses the exact (impulse-invariant) two-step recursion = the centred scheme with
+// s~ k = tanh(sigma k), w~^2 k^2 = 2 - 2 cos(w k) / cosh(sigma k) < 4, written in the well-conditioned (q, q^n - q^{n-1})
+// form. Discrete energy (modes + hair + finger + bridge springs) obeys
+//   dH/dt = -mode losses - sum_bow F psi^ v_rel^2 - R_h w^2 - R_f v_f^2 - R_c v_c^2 - sum_bow f v_B
+// for ANY psi^ >= 0: with the bow at rest or lifted the energy never grows, with a moving bow it grows at most by
+// the bounded bow work. The predictor only decides psi^, never stability.
 //
-// Friction law: mu(s, theta) = h(theta) nu [mu_d + (mu_s - mu_d) exp(-s / v0)]  (steady-sliding curve of the
-// Smith & Woodhouse type), nu = 1 + rosin noise, h(theta) = 1 - lambda theta / (1 + theta) the softening of the
-// rosin with the contact temperature theta. Simplified Woodhouse (2003) thermal model: instead of solving heat
-// diffusion in the rosin layer, a fast contact-spot temperature and a slow bulk temperature are first-order
-// systems driven by the frictional power |f v_rel|; the softened rosin lowers both static and sliding friction
-// (temperature memory -> friction / velocity hysteresis loops, softer stick->slip transitions).
+// Predictor (per bow point, closed form): hysteresis rule (stick while the force needed to stick stays under
+// F mu_s, tested on a two-sample average: the centred stick constraint leaves an undamped (-1)^n component), other
+// contacts' influence estimated from their previous forces, the hair seen as a series admittance; in slip the
+// sliding speed is the exact root of the quadratic  s + c mu(s) = |v|  for the hyperbolic friction law
+//   mu(s, theta) = h(theta) nu [mu_d + (mu_s - mu_d) v0 / (v0 + s)]
+// (h: thermal softening of the rosin, simplified Woodhouse 2003 model with a fast contact-spot and a slow bulk
+// temperature driven by the frictional power; nu = 1 + rosin noise).
 #pragma once
 
 #include <cstdint>
@@ -48,36 +45,26 @@
 namespace pnb {
 namespace friction {
 
-constexpr int kMaxModes = 96;   // transverse partials (user limit)
-constexpr int kMaxTors = 16;    // torsional modes
-constexpr int kMaxAll = kMaxModes + kMaxTors;  // multiple of 8 (SIMD-friendly padding)
+constexpr int kMaxModes = 96;      // transverse partials (user limit)
+constexpr int kMaxTors = 16;       // torsional modes
+constexpr int kMaxBodyCoupled = 8; // body modes coupled through the bridge
+constexpr int kMaxAll = kMaxModes + kMaxTors + kMaxBodyCoupled;  // 120, multiple of 8
+constexpr int kMaxBowPoints = 5;
+constexpr int kMaxContacts = kMaxBowPoints + 2;
 
 // ---------------------------------------------------------------------------
-// Fast, branch-free transcendental helpers (per-sample scalar path and per-block mode updates).
 /// e^x, |relative error| < 2e-7 for x in [-80, 80].
 inline float fastExp(float x) {
     x = clampf(x, -80.f, 80.f);
     const float t = x * 1.44269504f;
     const float fi = std::floor(t + 0.5f);
-    const float y = (t - fi) * 0.693147181f;  // |y| <= ln2 / 2
+    const float y = (t - fi) * 0.693147181f;
     const float p =
         1.f + y * (1.f + y * (0.5f + y * (0.166666667f + y * (0.0416666667f + y * (0.00833333333f + y * 0.00138888889f)))));
     const uint32_t bits = (uint32_t)((int32_t)fi + 127) << 23;
     float s;
     std::memcpy(&s, &bits, 4);
     return p * s;
-}
-/// ln x for x > 0 (normal floats), |error| < 1e-7.
-inline float fastLog(float x) {
-    uint32_t bits;
-    std::memcpy(&bits, &x, 4);
-    int e = (int)((bits >> 23) & 0xFF) - 127;
-    bits = (bits & 0x007FFFFFu) | 0x3F800000u;  // mantissa in [1, 2)
-    float m;
-    std::memcpy(&m, &bits, 4);
-    if (m > 1.41421356f) { m *= 0.5f; ++e; }
-    const float z = (m - 1.f) / (m + 1.f), z2 = z * z;
-    return 2.f * z * (1.f + z2 * (0.333333333f + z2 * (0.2f + z2 * 0.142857143f))) + (float)e * 0.693147181f;
 }
 /// sin x for x in [0, pi/2] (absolute error < 6e-8, relative accuracy kept for small x).
 inline float sinHalfPi(float x) {
@@ -89,122 +76,162 @@ inline float sinHalfPi(float x) {
 /// Physical description of one string (SI units).
 struct StringDesign {
     float f0 = 440.f;      // fundamental of the flexible string (Hz): partial n sits at n f0 sqrt(1 + B n^2)
-    float Z0 = 0.2f;       // characteristic impedance sqrt(T rho A) (kg/s)
+    float Z0 = 0.2f;       // characteristic impedance (kg/s)
     float B = 1e-4f;       // inharmonicity coefficient
     float t60Lo = 1.f;     // T60 (s) of the fundamental
     float t60Hi = 0.15f;   // T60 (s) at fHi
     float fHi = 4000.f;
-    float eta = 5e-4f;     // material loss factor (viscoelastic, adds eta w / 2 to sigma)
-    float jitter = 0.f;    // relative per-mode spread of the losses (bridge / body irregularities)
+    float eta = 5e-4f;     // material loss factor (adds eta w / 2 to sigma)
+    float jitter = 0.f;    // relative per-mode spread of the losses
     uint32_t seed = 1;
-    int maxModes = kMaxModes;  // user limit (transverse partials)
+    int maxModes = kMaxModes;
     float fMax = 20000.f;      // highest mode allowed (Hz); also limited to 0.45 fs
-    float torsion = 0.f;       // torsional / transverse fundamental ratio kt (0 = no torsion)
-    float torsionRho = 0.25f;  // transverse / torsional impedance at the contact (Z0 / Z_t)
-    float torsionQ = 45.f;     // Q of the torsional modes
+    float torsion = 0.f;       // torsional / transverse fundamental ratio (0 = none)
+    float torsionRho = 0.25f;  // Z0 / Z_torsion at the contact
+    float torsionQ = 45.f;
 };
 
-/// Friction law and thermal rosin model.
+/// Friction law, thermal rosin model and bow hair.
 struct FrictionDesign {
-    float muS = 0.8f, muD = 0.35f, v0 = 0.15f;  // mu(s) = muD + (muS - muD) exp(-s / v0)
+    float muS = 0.8f, muD = 0.35f, v0 = 0.1f;  // mu(s) = muD + (muS - muD) v0 / (v0 + s)
     float eps = 1e-4f;      // stick regularisation (m/s)
-    float soften = 0.f;     // lambda: relative friction drop of hot rosin (0 = thermal model off)
-    float tauFast = 1e-3f;  // contact-spot thermal time constant (s)
-    float tauSlow = 0.3f;   // bulk (string / hair) thermal time constant (s)
-    float slowShare = 0.5f; // steady-state share of the bulk temperature
+    float soften = 0.f;     // relative friction drop of hot rosin (0 = thermal model off)
+    float tauFast = 7e-4f, tauSlow = 0.25f, slowShare = 0.4f;
     float pRef = 0.05f;     // frictional power giving a unit steady contact temperature (W)
+    float hairK = 4e4f;     // bow-hair stiffness per contact point (N/m); <= 0: rigid hair
+    float hairR = 1.f;      // bow-hair damping per contact point (N s/m)
+};
+
+/// Body modes coupled to the string through the bridge (two-way).
+struct BridgeCoupling {
+    int n = 0;                    // number of body modes (0 = no coupling)
+    float f[kMaxBodyCoupled] = {};   // frequencies (Hz)
+    float q[kMaxBodyCoupled] = {};   // quality factors
+    float m[kMaxBodyCoupled] = {};   // effective masses at the bridge (kg)
+    float x = 0.02f;              // string point coupled to the bridge (relative to L)
+    float K = 0.f;                // coupling stiffness (N/m); <= 0: derived from the string tension (stiff link)
+    float R = 0.f;                // coupling damping (N s/m)
 };
 
 // ---------------------------------------------------------------------------
 class ModalBowedString {
 public:
     void prepare(float fs);
-    /// Zero motion and temperature (does not change the design).
+    /// Changes the sample rate (keeps the design, resets the motion).
+    void setSampleRate(float fs);
     void reset();
-    /// Full design: modes, losses, output weights. The motion of the remaining transverse modes is kept.
+    /// Full design. The motion of the transverse partials that remain is kept.
     void design(const StringDesign& d);
-    /// Fast retune to a new flexible fundamental (vibrato / glides): mode frequencies, coupling and bridge
-    /// weights follow; losses keep their design values. Redesigns when the pitch leaves +-3 semitones.
+    /// Fast retune (vibrato, glides, bends); redesigns beyond +-3 semitones.
     void setPitch(float f0);
-    /// Bow contact: beta = distance to the bridge / L, widthRel = hair-ribbon width / L.
-    void setBow(float beta, float widthRel);
-    /// Velocity pickup position (relative to the bridge).
+    /// Bow: centre beta (distance to the bridge / L), hair-ribbon width / L, number of contact points (1..5).
+    void setBow(float beta, float widthRel, int points = 3);
     void setPickup(float xRel);
     void setFriction(const FrictionDesign& f);
-    /// Multiplies every mode's decay rate (finger lifted, string muted). 1 = design value.
+    /// Finger: on/off, position (relative to the bridge), stiffness (N/m) and damping (N s/m).
+    void setFinger(bool on, float xRel, float K, float R);
+    /// Two-way bridge coupling to body modes (n = 0 removes it).
+    void setBridge(const BridgeCoupling& b);
+    /// Multiplies every string mode's decay rate (finger lifted, string muted). 1 = design value.
     void setExtraDamping(float factor);
 
-    /// n samples: vB bow velocity (m/s), fB bow force (N, >= 0), nz relative rosin perturbation of mu (may be null).
-    /// Writes the force on the bridge (N) and, if `pickup` is not null, the string velocity at the pickup (m/s).
-    void process(const float* vB, const float* fB, const float* nz, float* bridge, float* pickup, int n);
+    /// n samples: vB bow velocity (m/s), fB bow force (N, >= 0), nz relative rosin perturbation (may be null),
+    /// ext external force applied at the bow centre (N, may be null). Writes the force on the bridge (N) and, if
+    /// `pickup` is not null, the string velocity at the pickup (m/s).
+    void process(const float* vB, const float* fB, const float* nz, float* bridge, float* pickup, int n,
+                 const float* ext = nullptr);
 
     // ---- state / analysis
-    double energy() const;  // discrete energy (J), non-negative
-    bool sticking() const { return stick_; }
+    double energy() const;  // discrete energy (J): modes + hair + finger + bridge springs, >= 0
+    bool sticking() const { return bow_[centre()].stick; }
     unsigned slipCount() const { return slips_; }
     static constexpr int kSlipRing = 8;
-    /// Interval (samples, sub-sample accurate) between the onsets of slip number slipCount()-i and the one before,
-    /// i = 0..kSlipRing-1 (0 = most recent). Onsets are interpolated on the static-limit crossing.
+    /// Interval (samples, sub-sample accurate) between slip onsets of the central bow point (0 = most recent).
     float slipInterval(int i) const { return slipIv_[(slips_ - (unsigned)i) & (kSlipRing - 1)]; }
-    float relativeVelocity() const { return vRel_; }
-    float frictionForce() const { return fLast_; }
-    float temperature() const { return thF_ + thS_; }
-    float softening() const { return 1.f - fr_.soften * (thF_ + thS_) / (1.f + thF_ + thS_); }
-    int numModes() const { return nT_; }       // transverse partials
+    float relativeVelocity() const { return bow_[centre()].vrel; }
+    float frictionForce() const;  // total over the bow points
+    float temperature() const { const Bow& b = bow_[centre()]; return b.thF + b.thS; }
+    int bowPoints() const { return nBow_; }
+    bool pointSticking(int i) const { return bow_[i].stick; }
+    int numModes() const { return nT_; }
     int numTorsional() const { return nR_; }
-    float modeFrequency(int i) const { return f0_ * ratio_[i]; }  // i < numModes(): transverse
+    int numBodyModes() const { return nBd_; }
+    float modeFrequency(int i) const { return f0_ * ratio_[i]; }
     float modeDecay(int i) const { return sig_[i] * extraDamp_; }
-    float admittance() const { return Y_; }   // bow-point admittance of the discrete string (m/s per N)
-    float admittanceTransverse() const { return Yt_; }
+    /// Bow admittance of the string alone (m/s per N): distributed over the bow points, without the hair.
+    float admittance() const { return Ybow_; }
     float pitch() const { return f0_; }
     const StringDesign& stringDesign() const { return d_; }
     const FrictionDesign& frictionDesign() const { return fr_; }
     float beta() const { return beta_; }
-    /// Peak bridge force of the last block (decaying), for voice management.
+    float sampleRate() const { return fs_; }
     float level() const { return level_; }
     bool finite() const;
 
 private:
+    struct Bow {
+        float w = 1.f;              // share of the bow force
+        float y0 = 0.f, y1 = 0.f;   // hair deflection y^{n-1}, y^n
+        float fPrev = 0.f, vrel = 0.f, margin = -1.f;
+        float thF = 0.f, thS = 0.f;
+        bool stick = true;
+    };
+    struct Spring {
+        bool on = false;
+        float K = 0.f, R = 0.f, u0 = 0.f, u1 = 0.f, fPrev = 0.f;  // u0 = u^{n-1}, u1 = u^n
+    };
+
+    int centre() const { return nBow_ / 2; }
     void updateModeCoefs(bool lossesToo);
     void updateCoupling();
+    void updateY();
     void updateThermalCoefs();
     void refreshFree();
-    template <bool kPick>
-    float modalStep(int np, float f, float& dot, float& pickOut);
+    void refreshSprings();
+    template <int C, bool kPick>
+    float modalStep(int np, const float* f, float* dot, float& pickOut);
 
     float fs_ = 48000.f, k_ = 1.f / 48000.f;
     StringDesign d_;
     FrictionDesign fr_;
-    float f0_ = 440.f, M_ = 1e-3f, Y_ = 0.f, Yt_ = 0.f;
+    BridgeCoupling br_;
+    float f0_ = 440.f, M_ = 1e-3f, Ybow_ = 0.f;
     float beta_ = 0.1f, width_ = 0.f, pickX_ = 0.03f, extraDamp_ = 1.f;
-    int nT_ = 0, nR_ = 0, n_ = 0, np_ = 0;  // transverse, torsional, total, padded (multiple of 8)
+    int nT_ = 0, nR_ = 0, nBd_ = 0, n_ = 0, np_ = 0;  // transverse, torsional, body, total, padded (multiple of 4)
+    int nBow_ = 1, nC_ = 1;                          // bow points, contacts
+    int fingerIdx_ = -1, bridgeIdx_ = -1;             // contact indices
+    float fingerX_ = 0.5f;
 
-    // per-mode data (structure of arrays): transverse modes [0, nT), torsional [nT, nT + nR)
+    // per-mode data
     alignas(32) float q_[kMaxAll] = {};    // q^n
     alignas(32) float p_[kMaxAll] = {};    // q^n - q^{n-1}
     alignas(32) float a_[kMaxAll] = {};    // free part of q^{n+1} - q^{n-1}
-    alignas(32) float A_[kMaxAll] = {};    // c1 + c2 - 1 = -(1-r)^2 - 4 r sin^2(w k / 2)
+    alignas(32) float A_[kMaxAll] = {};    // -(1-r)^2 - 4 r sin^2(w k / 2)
     alignas(32) float D1_[kMaxAll] = {};   // 1 + r^2
-    alignas(32) float phi_[kMaxAll] = {};  // bow coupling (mode shape averaged over the hair width)
-    alignas(32) float h_[kMaxAll] = {};    // k^2 (1 + r^2) Phi / M_i  (response of q^{n+1} to a unit force)
+    alignas(32) float cf_[kMaxAll] = {};   // k^2 (1 + r^2) / M_i : response of q^{n+1} to a unit generalised force
     alignas(32) float brg_[kMaxAll] = {};  // bridge force per unit modal amplitude (transverse only)
-    alignas(32) float pk_[kMaxAll] = {};   // pickup weight / (2k) (transverse only)
-    alignas(32) float ratio_[kMaxAll] = {};  // frequency / f0
-    alignas(32) float order_[kMaxAll] = {};  // mode number (shape sin(order pi x / L))
-    alignas(32) float minv_[kMaxAll] = {};   // M / M_i (1 for transverse modes)
-    alignas(32) float sig_[kMaxAll] = {};    // design decay rates (1/s)
-    alignas(32) float r_[kMaxAll] = {};      // exp(-sigma k)
-    bool off_[kMaxAll] = {};                 // switched off (pushed above the safe limit by a pitch rise)
+    alignas(32) float pk_[kMaxAll] = {};   // pickup weight / (2k)
+    alignas(32) float ratio_[kMaxAll] = {};  // frequency / f0 (body modes: absolute frequency / f0)
+    alignas(32) float order_[kMaxAll] = {};  // string mode number
+    alignas(32) float minv_[kMaxAll] = {};   // M / M_i
+    alignas(32) float sig_[kMaxAll] = {};
+    alignas(32) float r_[kMaxAll] = {};
+    alignas(32) float phiC_[kMaxContacts][kMaxAll] = {};  // contact coupling vectors
+    alignas(32) float phiExt_[kMaxAll] = {};              // external force coupling (bow centre)
+    bool off_[kMaxAll] = {};
 
-    float dot_ = 0.f;  // sum Phi a (free bow-point velocity * 2k)
+    float Y_[kMaxContacts][kMaxContacts] = {};
+    float dot_[kMaxContacts] = {};  // sum_i phiC_ci a_i
+    float dotExt_ = 0.f;
     bool freeValid_ = false;
-    bool stick_ = true;
+    Bow bow_[kMaxBowPoints];
+    Spring finger_, bridge_;
+    float hairA_ = 0.f;  // series admittance of the hair (s/kg)
+
     unsigned slips_ = 0;
-    double clock_ = 0.0, lastOnset_ = -1.0;  // sample clock, previous slip onset
-    float margin_ = -1.f;                     // stick margin of the previous sample (needed - available force)
+    double clock_ = 0.0, lastOnset_ = -1.0;
     float slipIv_[kSlipRing] = {};
-    float vRel_ = 0.f, fLast_ = 0.f;
-    float thF_ = 0.f, thS_ = 0.f, aF_ = 0.f, aS_ = 0.f;
+    float aF_ = 0.f, aS_ = 0.f;
     float level_ = 0.f;
 };
 
