@@ -96,6 +96,16 @@ const Layer kLayers[] = {
         {"m_halo", "Halo", {{"sympathy", 0.45f}, {"halo", 0.4f}}},
         {"m_expr", "Expression", {{"vibrato", 0.45f}, {"glide", 0.15f}}},
     }},
+    {"lames", {
+        {"model", nullptr, {}},
+        {"blend", nullptr, {}},
+        {"m_strike", "Frappe", {{"hardness", 0.4f}, {"dynamics", 0.1f}, {"proximity", 0.15f}}},
+        {"position", nullptr, {}},
+        {"m_ring", "Tenue", {{"decay", 0.4f}, {"hfdamp", -0.3f}, {"damper", -0.35f}, {"sympathy", 0.2f}}},
+        {"m_body", "Caisse", {{"body", 0.4f}, {"resonator", 0.4f}, {"mech", 0.25f}}},
+        {"m_char", "Caractère", {{"buzz", 0.45f}, {"beat", 0.3f}, {"detune", 0.25f}, {"nonlin", 0.3f}}},
+        {"m_space", "Espace", {{"width", 0.4f}, {"proximity", -0.35f}}},
+    }},
 };
 }  // namespace
 

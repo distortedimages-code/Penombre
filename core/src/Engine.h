@@ -21,7 +21,7 @@
 
 namespace pnb {
 
-enum class EngineType : int { Feutre = 0, Archet, Matiere, Poly60, Minotaure, Ondes, Choeur, Friction, Count };
+enum class EngineType : int { Feutre = 0, Archet, Matiere, Poly60, Minotaure, Ondes, Choeur, Friction, Lames, Count };
 constexpr int kNumEngineTypes = (int)EngineType::Count;
 
 struct EngineDesc {

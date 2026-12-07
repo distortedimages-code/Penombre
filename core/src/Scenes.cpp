@@ -77,6 +77,48 @@ std::vector<Scene> makeScenes() {
                   {"t6.melody", 0.5f}, {"t6.gate", 1.8f}, {"t6.mix.level", -9.f},
                   {"t6.ondes.palme", 0.5f}, {"fx.rev.time", 70.f}, {"fx.rev.shimmer", 15.f}},
                  {}});
+
+    // "Lames" engine (index 8): physical models of uncommon tuned percussion
+    s.push_back({"Berceuse mécanique",
+                 "Boîte à musique en arpèges qui grandissent, kalimba qui berce, tambour à langues en basse, chœur lointain.",
+                 {{"g.tempo", 70.f}, {"g.tonic", 5.f}, {"g.scale", 0.f}, {"g.style", 2.f}, {"g.changes", 4.f},
+                  {"g.bars", 2.f}, {"g.mutation", 0.15f},
+                  {"t1.algo", 1.f}, {"t1.gfig", 0.f}, {"t1.gproc", 1.f}, {"t1.greps", 2.f}, {"t1.div", 3.f}, {"t1.oct", 5.f},
+                  {"t1.mix.engine", 8.f}, {"t1.lames.model", 3.f}, {"t1.lames.sympathy", 0.45f}, {"t1.mix.level", -3.f},
+                  {"t1.mix.pan", 0.2f}, {"t1.mix.reverb", 0.45f}, {"t1.mix.echo", 0.12f},
+                  {"t2.algo", 2.f}, {"t2.fost", 1.f}, {"t2.fmel", 0.5f}, {"t2.div", 3.f}, {"t2.oct", 4.f}, {"t2.frub", 0.25f},
+                  {"t2.mix.engine", 8.f}, {"t2.lames.model", 4.f}, {"t2.lames.buzz", 0.4f}, {"t2.mix.level", -6.f},
+                  {"t2.mix.pan", -0.3f}, {"t2.mix.reverb", 0.35f},
+                  {"t3.mute", 1.f},
+                  {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.oct", 3.f}, {"t4.mix.engine", 8.f}, {"t4.lames.model", 6.f},
+                  {"t4.mix.level", -8.f}, {"t4.mix.reverb", 0.3f},
+                  {"t5.mix.level", -20.f}, {"t5.mix.reverb", 0.8f},
+                  {"fx.rev.time", 70.f}, {"fx.rev.predelay", 25.f}},
+                 {{0, "t1.lames.m_ring", 0.25f}}});
+
+    s.push_back({"Ombak",
+                 "Deux gendèr qui s'imbriquent et battent ensemble, handpan en boucle, crotales rares au-dessus.",
+                 {{"g.tempo", 100.f}, {"g.tonic", 2.f}, {"g.scale", 9.f}, {"g.style", 4.f}, {"g.changes", 2.f},
+                  {"g.bars", 3.f}, {"g.mutation", 0.1f},
+                  {"t1.algo", 0.f}, {"t1.div", 4.f}, {"t1.steps", 16.f}, {"t1.pulses", 9.f}, {"t1.rotate", 0.f},
+                  {"t1.oct", 5.f}, {"t1.melody", 0.6f}, {"t1.phrase", 6.f},
+                  {"t1.mix.engine", 8.f}, {"t1.lames.model", 7.f}, {"t1.lames.damper", 0.7f}, {"t1.mix.pan", -0.45f},
+                  {"t1.mix.level", -6.f}, {"t1.mix.reverb", 0.3f},
+                  {"t2.algo", 0.f}, {"t2.div", 4.f}, {"t2.steps", 16.f}, {"t2.pulses", 7.f}, {"t2.rotate", 1.f},
+                  {"t2.oct", 5.f}, {"t2.melody", 0.6f}, {"t2.phrase", 5.f}, {"t2.gate", 0.6f},
+                  {"t2.mix.engine", 8.f}, {"t2.lames.model", 7.f}, {"t2.lames.damper", 0.7f}, {"t2.mix.pan", 0.45f},
+                  {"t2.mix.level", -6.f}, {"t2.mix.reverb", 0.3f},
+                  {"t3.algo", 0.f}, {"t3.div", 3.f}, {"t3.steps", 8.f}, {"t3.pulses", 5.f}, {"t3.oct", 4.f},
+                  {"t3.voicing", 1.f}, {"t3.phrase", 3.f}, {"t3.mix.engine", 8.f}, {"t3.lames.model", 5.f},
+                  {"t3.mix.level", -7.f}, {"t3.mix.reverb", 0.35f},
+                  {"t4.bstyle", 1.f}, {"t4.brhy", 2.f}, {"t4.oct", 3.f}, {"t4.mix.engine", 8.f}, {"t4.lames.model", 7.f},
+                  {"t4.lames.damper", 0.2f}, {"t4.mix.level", -9.f},
+                  {"t5.mute", 1.f},
+                  {"t6.mute", 0.f}, {"t6.algo", 0.f}, {"t6.div", 2.f}, {"t6.steps", 16.f}, {"t6.pulses", 2.f},
+                  {"t6.rotate", 3.f}, {"t6.oct", 6.f}, {"t6.mix.engine", 8.f}, {"t6.lames.model", 8.f},
+                  {"t6.mix.level", -16.f}, {"t6.mix.reverb", 0.6f},
+                  {"fx.rev.time", 55.f}},
+                 {{0, "t3.lames.position", 0.2f}}});
     return s;
 }
 

@@ -108,4 +108,16 @@ window.PNB_EN = {
   'Poids': 'Weight',
   'Timbre': 'Timbre',
   'Macros': 'Macros',
+  // "Lames" (physical models of uncommon tuned percussion)
+  'Lames': 'Bars & Tines', 'Piano jouet': 'Toy piano', 'Glockenspiel': 'Glockenspiel', 'Célesta': 'Celesta',
+  'Boîte à musique': 'Music box', 'Kalimba': 'Kalimba', 'Handpan': 'Handpan', 'Tambour à langues': 'Tongue drum',
+  'Gendèr': 'Gendèr', 'Crotales': 'Crotales', 'Verres': 'Glasses', 'Modèle B': 'Model B', 'Mélange': 'Blend',
+  'Type mélange': 'Blend type', 'Parallèle': 'Parallel', 'Morphose': 'Morph', 'Laiton': 'Brass', 'Plastique': 'Plastic',
+  'Caoutchouc': 'Rubber', 'Laine': 'Yarn', 'Bois': 'Wood', 'Doigt': 'Finger', 'Pouce': 'Thumb', 'Ergot': 'Pin',
+  'Dynamique': 'Dynamics', 'Objet': 'Object', 'Battement': 'Beating', 'Couplage': 'Coupling',
+  'Accord réso': 'Reso tune', 'Grésillement': 'Buzz', 'Espace': 'Space',
+  'Tenue': 'Ring', 'Caractère': 'Character',
+  'Berceuse mécanique': 'Clockwork lullaby', 'Ombak': 'Ombak',
+  'Boîte à musique en arpèges qui grandissent, kalimba qui berce, tambour à langues en basse, chœur lointain.': 'A music box in growing arpeggios, a rocking kalimba, a tongue-drum bass and a distant choir.',
+  'Deux gendèr qui s\'imbriquent et battent ensemble, handpan en boucle, crotales rares au-dessus.': 'Two interlocking gendèrs beating together, a looping handpan, sparse crotales above.',
 };
