@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 120
     env:
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
