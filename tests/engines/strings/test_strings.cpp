@@ -307,7 +307,7 @@ void testBody() {
         const double c = 1200.0 * std::log2(hz / x.published);
         std::printf("  %-12s %-9s published %6.0f Hz  model %6.1f Hz  (%+5.0f ct, %s)\n", modelData(x.model).name, x.mode,
                     x.published, hz, c, x.source);
-        if (f) std::fprintf(f, "%s,%s,%.1f,%.2f,%.1f,%s\n", kModelNames[x.model], x.mode, x.published, hz, c, x.source);
+        if (f) std::fprintf(f, "%s,\"%s\",%.1f,%.2f,%.1f,\"%s\"\n", kModelNames[x.model], x.mode, x.published, hz, c, x.source);
         CHECK(std::fabs(c) < 120.0, "%s %s too far from the published value", modelData(x.model).name, x.mode);
     }
     if (f) std::fclose(f);
@@ -323,12 +323,12 @@ void testBody() {
             if (i == 0) in[0] = 1.f;
             b.process(in.data(), &L[(size_t)i], &R[(size_t)i], 32);
         }
-        const auto SL = spectrum(L, 0, N), SR = spectrum(R, 0, N);
+        const auto SL = spectrum(L, 0, N, false), SR = spectrum(R, 0, N, false);
         FILE* g = csv((std::string("body_") + kModelNames[m] + ".csv").c_str(), "hz,left_db,right_db");
         for (size_t k = 1; k < SL.size(); k += 2) {
             const double hz = (double)k * 48000.0 / N;
             if (hz > 12000) break;
-            if (g) std::fprintf(g, "%.2f,%.2f,%.2f\n", hz, db(SL[k] * N / 4), db(SR[k] * N / 4));
+            if (g) std::fprintf(g, "%.2f,%.2f,%.2f\n", hz, db(SL[k]), db(SR[k]));
         }
         if (g) std::fclose(g);
     }
@@ -597,7 +597,7 @@ void testCpu() {
             std::sort(v, v + 3);
             const char* qn = q == 0 ? "Eco" : (q == 1 ? "High" : "Ultra");
             std::printf("  %-34s %-5s %5.2f %%\n", c.name, qn, v[1]);
-            if (f) std::fprintf(f, "%s,%s,%.3f\n", c.name, qn, v[1]);
+            if (f) std::fprintf(f, "\"%s\",%s,%.3f\n", c.name, qn, v[1]);
             if (q == 1 && c.players == 1 && c.model != 5) CHECK(v[1] < 5.0, "%s too expensive", c.name);
             if (q == 1 && c.players == 12) CHECK(v[1] < 8.0, "%s too expensive", c.name);
         }

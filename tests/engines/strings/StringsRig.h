@@ -168,11 +168,12 @@ inline float peakOf(const std::vector<float>& L, const std::vector<float>& R, si
 }
 inline double db(double x) { return 20.0 * std::log10(std::max(x, 1e-12)); }
 
-/// Magnitude spectrum (Hann) of x[a, a+n), n a power of two. Returns |X| for bins 0..n/2.
-inline std::vector<double> spectrum(const std::vector<float>& x, size_t a, int n) {
+/// Magnitude spectrum of x[a, a+n), n a power of two (Hann window, or none for an impulse response).
+/// Returns |X| for bins 0..n/2 (Hann: scaled to sinusoid amplitude; rectangular: |X| unscaled).
+inline std::vector<double> spectrum(const std::vector<float>& x, size_t a, int n, bool hann = true) {
     std::vector<std::complex<double>> v((size_t)n);
     for (int i = 0; i < n; ++i) {
-        const double w = 0.5 - 0.5 * std::cos(2.0 * kPiD * i / (n - 1));
+        const double w = hann ? 0.5 - 0.5 * std::cos(2.0 * kPiD * i / (n - 1)) : 1.0;
         const size_t k = a + (size_t)i;
         v[(size_t)i] = k < x.size() ? w * x[k] : 0.0;
     }
@@ -197,7 +198,7 @@ inline std::vector<double> spectrum(const std::vector<float>& x, size_t a, int n
         }
     }
     std::vector<double> m((size_t)n / 2 + 1);
-    for (int i = 0; i <= n / 2; ++i) m[(size_t)i] = std::abs(v[(size_t)i]) * 4.0 / n;
+    for (int i = 0; i <= n / 2; ++i) m[(size_t)i] = std::abs(v[(size_t)i]) * (hann ? 4.0 / n : 1.0);
     return m;
 }
 

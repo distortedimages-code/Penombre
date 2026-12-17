@@ -123,14 +123,13 @@ private:
         float lostT = 0.f, Fhold = 0.f;
         int dir = 1;
         float bowX = 0.1f, changeAt = 0.92f, changeT = -1.f, changeDur = 0.08f;
-        float vbCmd = 0.f, Fcmd = 0.f, relSv = 1.f;
+        float relSv = 1.f;
         float strokeT = 0.1f;   // spiccato stroke length (s)
         float tremPh = 0.f;
         float vibPh = 0.f;
         float ear = 0.f;
         float lastPhi = 0.f;
         bool damped = false;
-        float glidePitchFrom = 0.f;
         float fingerNoise = 0.f;
         // col legno click (three bow-stick modes)
         float clk[3][2] = {}, clkC[3][2] = {}, clkG[3] = {};
@@ -222,8 +221,6 @@ private:
     Sym sym_[strings::kMaxSym];
     int nSym_ = 0, nSymOpen_ = 0;
     bool symDirty_ = true, symActive_ = false;
-    int symModel_ = -1;
-    float symQuiet_ = 0.f;
     float harmChord_[12] = {}, harmScale_[16] = {}, harmPeriod_ = 12.f;
     int nChord_ = 0, nScale_ = 0;
     float learned_[strings::kNumModels][128] = {};
@@ -237,7 +234,6 @@ private:
     float levelGain_ = 1.f, levelS_ = 1.f, levelA_ = 0.001f;
     DcBlocker dcL_, dcR_;
     float testPhi_ = 1.f;
-    Rng rng_{0x9E3779B9u};
 };
 
 }  // namespace pnb

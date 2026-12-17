@@ -481,7 +481,6 @@ void Strings::startSlot(Voice& v, int si, int p, bool legato) {
     s.spoke = false;
     s.tSpoke = 0.f;
     s.lostT = 0.f;
-    s.vbCmd = s.Fcmd = 0.f;
     s.relSv = 1.f;
     s.fade = 1.f;
     s.fadeStep = 0.f;
