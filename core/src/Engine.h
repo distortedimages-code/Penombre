@@ -27,14 +27,17 @@
 
 namespace pnb {
 
-enum class EngineType : int { Feutre = 0, Archet, Matiere, Poly60, Minotaure, Ondes, Choeur, Friction, Lames, Count };
+// The eight engine slots (docs/MOTEURS_V2.md). The order is the "Engine" choice of every track.
+enum class EngineType : int { Piano = 0, Strings, Winds, Voices, Lames, Resonators, Electric, Analog, Count };
 constexpr int kNumEngineTypes = (int)EngineType::Count;
 
+struct Preset;
 struct EngineDesc {
     const char* id;
     const char* name;
     void (*addParams)(ParamBuilder&);
     Instrument* (*create)();
+    const std::vector<Preset>& (*presets)() = nullptr;  ///< factory presets (presets/Preset.h); nullptr: none
 };
 const EngineDesc& engineDesc(int type);  // EngineRegistry.cpp
 

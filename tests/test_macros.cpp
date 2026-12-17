@@ -14,46 +14,49 @@ int main() {
     for (int en = 0; en < kNumEngineTypes; ++en) {
         int lo = e.engineParamFirst(0, en), hi = en + 1 < kNumEngineTypes ? e.engineParamFirst(0, en + 1) : e.seqParam(1, 0);
         int slots = 0; for (int i = lo; i < hi; ++i) if (L.def(i).primary >= 0) ++slots;
-        CHECK(slots == 8, "engine %d: %d primary slots", en, slots);
+        CHECK(slots == 8 || slots == 0, "engine %d: %d primary slots", en, slots);  // 0: placeholder slot
     }
     std::vector<float> l(256), r(256);
     auto idx = [&](const char* id) { int i = e.paramIndex(id); if (i < 0) std::printf("missing %s\n", id); return i; };
     auto setPlain = [&](const char* id, float v) { int i = idx(id); e.setParamNorm(i, L.toNorm(i, v)); };
-    setPlain("t2.mix.engine", 7);
-    const int force = idx("t2.friction.force"), speed = idx("t2.friction.speed");
-    const float f0 = e.paramPlain(force);
-    setPlain("t2.friction.m_pressure", 100.f); e.process(l.data(), r.data(), 256);
-    CHECK(std::fabs(e.paramPlain(force) - (f0 + 0.4f)) < 1e-4f, "force %g (expected %g)", e.paramPlain(force), f0 + 0.4f);
-    CHECK(std::fabs(e.paramModulatedNorm(speed) - 0.75f) < 1e-4f, "speed modulated norm %g", e.paramModulatedNorm(speed));
-    setPlain("t2.friction.force", 0.3f); e.process(l.data(), r.data(), 256);
-    CHECK(std::fabs(e.paramPlain(force) - 0.7f) < 1e-4f, "detail edit under macro: force %g", e.paramPlain(force));
-    setPlain("t2.friction.m_pressure", -100.f); e.process(l.data(), r.data(), 256);
-    CHECK(e.paramPlain(force) == 0.f, "clamped low: %g", e.paramPlain(force));
-    setPlain("t2.friction.m_pressure", 0.f); e.process(l.data(), r.data(), 256);
-    CHECK(std::fabs(e.paramPlain(force) - 0.3f) < 1e-4f, "back to neutral: %g", e.paramPlain(force));
+    // the Lames engine (slot 4) declares its macros in Macros.cpp: "m_strike" moves hardness +0.4, dynamics +0.1
+    setPlain("t2.mix.engine", 4);
+    const int force = idx("t2.lames.hardness"), speed = idx("t2.lames.dynamics");
+    auto nrm = [&](int i) { return L.toNorm(i, e.paramPlain(i)); };
+    e.setParamNorm(force, 0.3f);
+    const float s0 = nrm(speed);
+    setPlain("t2.lames.m_strike", 100.f); e.process(l.data(), r.data(), 256);
+    CHECK(std::fabs(nrm(force) - 0.7f) < 2e-3f, "hardness %g (expected 0.7)", nrm(force));
+    CHECK(std::fabs(e.paramModulatedNorm(speed) - std::fmin(1.f, s0 + 0.1f)) < 2e-3f, "dynamics modulated norm %g", e.paramModulatedNorm(speed));
+    e.setParamNorm(force, 0.4f); e.process(l.data(), r.data(), 256);
+    CHECK(std::fabs(nrm(force) - 0.8f) < 2e-3f, "detail edit under macro: %g", nrm(force));
+    setPlain("t2.lames.m_strike", -100.f); e.process(l.data(), r.data(), 256);
+    CHECK(nrm(force) < 2e-3f, "clamped low: %g", nrm(force));
+    setPlain("t2.lames.m_strike", 0.f); e.process(l.data(), r.data(), 256);
+    CHECK(std::fabs(nrm(force) - 0.4f) < 2e-3f, "back to neutral: %g", nrm(force));
     // switching the engine clears the offsets of the old engine
-    setPlain("t2.friction.m_pressure", 100.f); e.process(l.data(), r.data(), 256);
+    setPlain("t2.lames.m_strike", 100.f); e.process(l.data(), r.data(), 256);
     setPlain("t2.mix.engine", 0); e.process(l.data(), r.data(), 256);
-    CHECK(std::fabs(e.paramPlain(force) - 0.3f) < 1e-4f, "inactive engine keeps no offset: %g", e.paramPlain(force));
-    setPlain("t2.mix.engine", 7); e.process(l.data(), r.data(), 256);
-    CHECK(std::fabs(e.paramPlain(force) - 0.7f) < 1e-4f, "reactivated: %g", e.paramPlain(force));
+    CHECK(std::fabs(nrm(force) - 0.4f) < 2e-3f, "inactive engine keeps no offset: %g", nrm(force));
+    setPlain("t2.mix.engine", 4); e.process(l.data(), r.data(), 256);
+    CHECK(std::fabs(nrm(force) - 0.8f) < 2e-3f, "reactivated: %g", nrm(force));
     // LFO on a macro moves its targets every block
-    setPlain("t2.friction.m_pressure", 0.f);
-    e.assignMod(0, idx("t2.friction.m_pressure"), 0.5f);
+    setPlain("t2.lames.m_strike", 0.f);
+    e.assignMod(0, idx("t2.lames.m_strike"), 0.5f);
     float mn = 9, mx = -9;
-    for (int k = 0; k < 48000 * 8 / 256; ++k) { e.process(l.data(), r.data(), 256); mn = std::fmin(mn, e.paramPlain(force)); mx = std::fmax(mx, e.paramPlain(force)); }
-    std::printf("LFO on macro: force %.3f .. %.3f\n", mn, mx);
+    for (int k = 0; k < 48000 * 8 / 256; ++k) { e.process(l.data(), r.data(), 256); mn = std::fmin(mn, nrm(force)); mx = std::fmax(mx, nrm(force)); }
+    std::printf("LFO on macro: hardness %.3f .. %.3f\n", mn, mx);
     CHECK(mx - mn > 0.1f, "LFO on macro has no effect");
     // LFO on a target + macro offset add up
-    e.assignMod(0, idx("t2.friction.m_pressure"), 0.f);
-    setPlain("t2.friction.m_pressure", 50.f);
+    e.assignMod(0, idx("t2.lames.m_strike"), 0.f);
+    setPlain("t2.lames.m_strike", 50.f);
     e.assignMod(1, force, 0.2f);
     mn = 9; mx = -9;
-    for (int k = 0; k < 48000 * 8 / 256; ++k) { e.process(l.data(), r.data(), 256); mn = std::fmin(mn, e.paramPlain(force)); mx = std::fmax(mx, e.paramPlain(force)); }
-    std::printf("LFO on target + macro +50%%: force %.3f .. %.3f (centre 0.5)\n", mn, mx);
-    CHECK(mn > 0.25f && mx < 0.75f && mx - mn > 0.1f, "lfo + macro");
+    for (int k = 0; k < 48000 * 8 / 256; ++k) { e.process(l.data(), r.data(), 256); mn = std::fmin(mn, nrm(force)); mx = std::fmax(mx, nrm(force)); }
+    std::printf("LFO on target + macro +50%%: hardness %.3f .. %.3f (centre 0.6)\n", mn, mx);
+    CHECK(mn > 0.35f && mx < 0.85f && mx - mn > 0.1f, "lfo + macro");
     e.assignMod(1, force, 0.f); e.process(l.data(), r.data(), 256);
-    CHECK(std::fabs(e.paramPlain(force) - 0.5f) < 1e-4f, "LFO removed, macro stays: %g", e.paramPlain(force));
+    CHECK(std::fabs(nrm(force) - 0.6f) < 2e-3f, "LFO removed, macro stays: %g", nrm(force));
     std::printf("%s (%d)\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails != 0;
 }

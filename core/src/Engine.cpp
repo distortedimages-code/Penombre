@@ -16,8 +16,8 @@ namespace {
 const char* kTonics[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 const double kBarsPerChord[5] = {0.5, 1.0, 2.0, 4.0, 8.0};
 // default engine and mix per track: piano, violin, poly, bass, choir, ondes
-const int kDefEngine[kNumTracks] = {(int)EngineType::Feutre, (int)EngineType::Archet, (int)EngineType::Poly60,
-                                    (int)EngineType::Minotaure, (int)EngineType::Choeur, (int)EngineType::Ondes};
+const int kDefEngine[kNumTracks] = {(int)EngineType::Piano, (int)EngineType::Strings, (int)EngineType::Analog,
+                                    (int)EngineType::Analog, (int)EngineType::Voices, (int)EngineType::Electric};
 const float kDefLevel[kNumTracks] = {-4.f, -2.f, -12.f, -13.f, -11.5f, -13.f};
 const float kDefPan[kNumTracks] = {-0.15f, 0.25f, -0.35f, 0.f, 0.1f, 0.3f};
 const float kDefEcho[kNumTracks] = {0.08f, 0.12f, 0.3f, 0.f, 0.08f, 0.3f};
@@ -640,7 +640,7 @@ std::vector<std::pair<int, float>> Engine::bassExtractionChanges(int source, int
     ch.push_back({tr.seqFirst + SeqP::Octave, 2.f});
     ch.push_back({tr.seqFirst + SeqP::Velocity, 0.75f});
     ch.push_back({tr.seqFirst + SeqP::Gate, 0.9f});
-    ch.push_back({tr.mixFirst + MixP::Engine, (float)EngineType::Minotaure});
+    ch.push_back({tr.mixFirst + MixP::Engine, (float)EngineType::Analog});
     ch.push_back({tr.mixFirst + MixP::Level, -6.f});
     ch.push_back({tr.mixFirst + MixP::Pan, 0.f});
     ch.push_back({tr.mixFirst + MixP::SendReverb, 0.05f});

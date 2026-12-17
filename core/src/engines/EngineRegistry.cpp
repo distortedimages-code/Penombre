@@ -1,14 +1,14 @@
-// Penombre — table of sound engines (order must match pnb::EngineType).
+// Penombre — table of sound engines (order must match pnb::EngineType; docs/MOTEURS_V2.md).
 #include "../Engine.h"
-#include "BowedString.h"
-#include "Choir.h"
-#include "FeltPiano.h"
-#include "Friction.h"
+#include "../presets/Preset.h"
 #include "Lames.h"
-#include "Minotaure.h"
-#include "ModalObject.h"
-#include "Ondes.h"
-#include "Poly60.h"
+#include "analog/Analog.h"
+#include "electric/Electric.h"
+#include "piano/Piano.h"
+#include "resonators/Resonators.h"
+#include "strings/Strings.h"
+#include "voices/Voices.h"
+#include "winds/Winds.h"
 
 namespace pnb {
 
@@ -16,16 +16,18 @@ namespace {
 template <class T>
 Instrument* make() { return new T(); }
 
+template <class T>
+EngineDesc desc() { return EngineDesc{T::kId, T::kName, &T::addParams, &make<T>, &T::presets}; }
+
 const EngineDesc kEngines[kNumEngineTypes] = {
-    {FeltPiano::kId, FeltPiano::kName, &FeltPiano::addParams, &make<FeltPiano>},
-    {BowedString::kId, BowedString::kName, &BowedString::addParams, &make<BowedString>},
-    {ModalObject::kId, ModalObject::kName, &ModalObject::addParams, &make<ModalObject>},
-    {Poly60::kId, Poly60::kName, &Poly60::addParams, &make<Poly60>},
-    {Minotaure::kId, Minotaure::kName, &Minotaure::addParams, &make<Minotaure>},
-    {Ondes::kId, Ondes::kName, &Ondes::addParams, &make<Ondes>},
-    {Choir::kId, Choir::kName, &Choir::addParams, &make<Choir>},
-    {Friction::kId, Friction::kName, &Friction::addParams, &make<Friction>},
-    {Lames::kId, Lames::kName, &Lames::addParams, &make<Lames>},
+    desc<Piano>(),
+    desc<Strings>(),
+    desc<Winds>(),
+    desc<Voices>(),
+    EngineDesc{Lames::kId, Lames::kName, &Lames::addParams, &make<Lames>, nullptr},
+    desc<Resonators>(),
+    desc<Electric>(),
+    desc<Analog>(),
 };
 }  // namespace
 
