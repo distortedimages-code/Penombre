@@ -11,14 +11,23 @@ namespace {
 constexpr int kCtl = 32;
 constexpr float kFadeS = 0.04f;
 
-/// Gate of the noise sources: open while the track sounds, closes slowly after it (no endless hiss on a
-/// silent track, and the effect may rest).
-inline float gateStep(float gate, float env, float sr) {
-    const float target = env > 2e-4f ? 1.f : 0.f;
-    const float a = target > gate ? 1.f - std::exp(-1.f / (0.05f * sr)) : 1.f - std::exp(-1.f / (1.5f * sr));
-    gate += a * (target - gate);
-    return gate < 1e-6f && target == 0.f ? 0.f : gate;
+}  // namespace
+
+/// Gate of the noise sources: opens (50 ms) while the track sounds, holds 1 s after it, then closes in 1.5 s:
+/// no endless hiss on a silent track, and the effect may rest.
+float NoiseGate::tick(float env) {
+    if (env > 2e-4f) {
+        hold = (int)(1.0f * sr);
+        g = std::min(1.f, g + 1.f / (0.05f * sr));
+    } else if (hold > 0) {
+        --hold;
+    } else if (g > 0.f) {
+        g = std::max(0.f, g - 1.f / (1.5f * sr));
+    }
+    return g;
 }
+
+namespace {
 }  // namespace
 
 // ================================================================================================ tape
@@ -29,6 +38,7 @@ void Tape::prepare(float sr, int) {
     flutW_.init(0x7A12u, 1.3f, sr / kCtl);
     scrape_.set(Biquad::BandPass, 55.f, 0.8f, 0.f, sr);
     presence_.set(0.01f, 0.3f, sr);
+    gate.sr = sr;
     for (auto& d : dc_) d.prepare(sr, 6.f);
     voiced_ = -1.f;
     reset();
@@ -42,9 +52,11 @@ void Tape::reset() {
     }
     scrape_.reset();
     presence_.reset();
+    gate.reset();
     gate_ = 0.f;
     center_ = 2.f;
     delay_.jump(2.f);
+    fadeIn_.start(0.01f, sr_);
 }
 
 void Tape::voice(float amt) {
@@ -83,9 +95,10 @@ void Tape::process(const float* L, const float* R, float* oL, float* oR, int n, 
                           Df * std::sin(kTwoPi * flutPh_) * (1.f + 0.3f * flutW_.tick());
         delay_.set(std::max(2.f, center_ + dev), len);
         for (int i = pos; i < pos + len; ++i) {
-            gate_ = gateStep(gate_, presence_.tick(0.5f * (std::fabs(L[i]) + std::fabs(R[i]))), sr_);
+            gate_ = gate.tick(presence_.tick(0.5f * (std::fabs(L[i]) + std::fabs(R[i]))));
             const float d = std::max(2.f, delay_.tick() + 0.6f * amt * scrape_.tick(rng_.bi()));
-            const float in[2] = {L[i], R[i]};
+            const float fi = fadeIn_.tick();
+            const float in[2] = {L[i] * fi, R[i] * fi};
             float out[2];
             for (int c = 0; c < 2; ++c) {
                 // magnetisation: tanh with a bias, and a little memory of its own state (hysteresis-like loop)
@@ -110,6 +123,7 @@ void Dust::prepare(float sr, int) {
     sr_ = sr;
     for (auto& d : dl_) d.init((int)(0.03f * sr) + 8);
     presence_.set(0.01f, 0.3f, sr);
+    gate.sr = sr;
     surfLp_.set(2600.f, sr, 1);
     voiced_ = -1.f;
     reset();
@@ -120,8 +134,11 @@ void Dust::reset() {
     for (int c = 0; c < 2; ++c) { hp_[c].reset(); peak_[c].reset(); lp_[c].reset(); click_[c].reset(); }
     surfLp_.reset();
     presence_.reset();
+    gate.reset();
     gate_ = 0.f;
     delay_.jump(2.f);
+    depth_ = 0.f;
+    fadeIn_.start(0.01f, sr_);
 }
 
 void Dust::voice(float amt) {
@@ -146,11 +163,12 @@ void Dust::process(const float* L, const float* R, float* oL, float* oR, int n, 
         const int len = std::min(kCtl, n - pos);
         ph_ += f * (float)len / sr_;
         ph_ -= std::floor(ph_);
-        const float w = D * (1.f + 0.8f * std::sin(kTwoPi * ph_) + 0.2f * std::sin(2.f * kTwoPi * ph_));
+        depth_ += (1.f - std::exp(-(float)len / (0.4f * sr_))) * (D - depth_);  // never a jump of the delay
+        const float w = depth_ * (1.f + 0.8f * std::sin(kTwoPi * ph_) + 0.2f * std::sin(2.f * kTwoPi * ph_));
         delay_.set(2.f + w, len);
         const float swish = 0.6f + 0.4f * std::fabs(std::sin(kPi * ph_));
         for (int i = pos; i < pos + len; ++i) {
-            gate_ = gateStep(gate_, presence_.tick(0.5f * (std::fabs(L[i]) + std::fabs(R[i]))), sr_);
+            gate_ = gate.tick(presence_.tick(0.5f * (std::fabs(L[i]) + std::fabs(R[i]))));
             const float d = std::max(2.f, delay_.tick());
             // crackles (rare, louder, resonant) and dust ticks (frequent, faint), only while the record plays
             float imp[2] = {0.f, 0.f};
@@ -170,7 +188,8 @@ void Dust::process(const float* L, const float* R, float* oL, float* oR, int n, 
                 }
             }
             const float noise = surfLp_.tick(rng_.bi()) * surf * swish * gate_;
-            const float in[2] = {L[i], R[i]};
+            const float fi = fadeIn_.tick();
+            const float in[2] = {L[i] * fi, R[i] * fi};
             float out[2];
             for (int c = 0; c < 2; ++c) {
                 const float x = peak_[c].tick(hp_[c].tick(in[c]));
@@ -218,6 +237,8 @@ void Rotary::reset() {
     for (auto& r : hc_) r.jump(0.5f);
     dry_.jump(1.f);
     wet_.jump(0.f);
+    fadeIn_.start(0.01f, sr_);
+    fresh_ = true;
 }
 
 void Rotary::process(const float* L, const float* R, float* oL, float* oR, int n, float amt, float rate) {
@@ -255,8 +276,17 @@ void Rotary::process(const float* L, const float* R, float* oL, float* oR, int n
         }
         dry_.set(equalPowerDry(amt), len);
         wet_.set(equalPowerWet(amt), len);
+        if (fresh_) {  // first block after a reset: start the rotors' delays where they are (no Doppler jump)
+            for (int k = 0; k < 4; ++k) { hd_[k].jump(hd_[k].v + hd_[k].step * (float)len); hg_[k].jump(hg_[k].v + hg_[k].step * (float)len); }
+            for (int k = 0; k < 2; ++k) {
+                dd_[k].jump(dd_[k].v + dd_[k].step * (float)len);
+                dg_[k].jump(dg_[k].v + dg_[k].step * (float)len);
+                hc_[k].jump(hc_[k].v + hc_[k].step * (float)len);
+            }
+            fresh_ = false;
+        }
         for (int i = pos; i < pos + len; ++i) {
-            float x = 0.5f * (L[i] + R[i]);
+            float x = 0.5f * (L[i] + R[i]) * fadeIn_.tick();
             if (drive > 1.f) x = fastTanh(x * drive) * invDrive;
             const float lo = drumEq_.tick(xlo_[1].tick(xlo_[0].tick(x)));
             const float hi = hornLp_.tick(hornEq_.tick(xhi_[1].tick(xhi_[0].tick(x))));

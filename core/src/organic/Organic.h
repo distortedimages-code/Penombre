@@ -171,7 +171,9 @@ public:
             st_[o] += a * (target_[o] - st_[o]);
             out += st_[o] * (o == 0 ? 0.6f : (o == 1 ? 0.3f : 0.15f));
         }
-        value_ = out > 1.f ? 1.f : (out < -1.f ? -1.f : out);
+        // soft knee above 0.8 instead of a hard clamp: the walk stays in -1..1 without flat plateaus
+        const float m = std::fabs(out);
+        value_ = m <= 0.8f ? out : std::copysign(0.8f + 0.2f * std::tanh((m - 0.8f) * 5.f), out);
         return value_;
     }
     float value() const { return value_; }

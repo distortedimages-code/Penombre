@@ -58,6 +58,8 @@ private:
         float phase = 0.f, phase2 = 0.f;
         Wander wRate, wDepth;
         Ramp vibD;
+        FadeIn fadeIn;
+        float sr = 48000.f;
         bool fresh = true;
         void prepare(ChType t, float sr, uint32_t seed);
         void reset();

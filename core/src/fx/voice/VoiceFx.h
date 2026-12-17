@@ -41,6 +41,8 @@ public:
     void process(float* L, float* R, int n);
     /// True when every effect is off and nothing is left to ring.
     bool idle() const { return !colour_.busy() && !chorus_.busy() && !reverb_.busy(); }
+    const vfx::VoiceColour& colour() const { return colour_; }
+    const vfx::VoiceReverb& reverb() const { return reverb_; }
 
 private:
     double sr_ = 48000.0;

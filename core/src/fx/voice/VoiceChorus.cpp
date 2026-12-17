@@ -73,7 +73,9 @@ inline float Bbd::tick(float x) {
 }
 
 // ================================================================================================ units
-void VoiceChorus::Unit::prepare(ChType t, float sr, uint32_t seed) {
+void VoiceChorus::Unit::prepare(ChType t, float sr_, uint32_t seed) {
+    const float sr = sr_;
+    this->sr = sr;
     type = t;
     for (int k = 0; k < 4; ++k) bbd[k].prepare(sr, 16.f, seed * 7u + (uint32_t)k + 1u);
     switch (t) {
@@ -97,6 +99,7 @@ void VoiceChorus::Unit::reset() {
     vib[0].clear();
     vib[1].clear();
     fresh = true;
+    fadeIn.start(0.02f, sr);
 }
 
 void VoiceChorus::Unit::process(const float* L, const float* R, float* wl, float* wr, int n, float rate, float depth,
@@ -158,31 +161,33 @@ void VoiceChorus::Unit::process(const float* L, const float* R, float* wl, float
         for (int k = 0; k < 4; ++k) bbd[k].setDelay(d[k], len);
         vibD.set(d[0], len);
         for (int i = pos; i < pos + len; ++i) {
+            const float fi = fadeIn.tick();
+            const float xl = L[i] * fi, xr = R[i] * fi;
             switch (type) {
                 case ChType::ChorusI:
-                    wl[i] = bbd[0].tick(L[i]);
-                    wr[i] = bbd[1].tick(R[i]);
+                    wl[i] = bbd[0].tick(xl);
+                    wr[i] = bbd[1].tick(xr);
                     break;
                 case ChType::ChorusII:
-                    wl[i] = 0.72f * (bbd[0].tick(L[i]) + 0.6f * bbd[2].tick(L[i]));
-                    wr[i] = 0.72f * (bbd[1].tick(R[i]) + 0.6f * bbd[3].tick(R[i]));
+                    wl[i] = 0.72f * (bbd[0].tick(xl) + 0.6f * bbd[2].tick(xl));
+                    wr[i] = 0.72f * (bbd[1].tick(xr) + 0.6f * bbd[3].tick(xr));
                     break;
                 case ChType::Ensemble: {
-                    const float m = 0.5f * (L[i] + R[i]);
+                    const float m = 0.5f * (xl + xr);
                     const float a = bbd[0].tick(m), b = bbd[1].tick(m), c = bbd[2].tick(m);
                     wl[i] = 0.62f * (a + 0.6f * b + 0.3f * c);
                     wr[i] = 0.62f * (c + 0.6f * b + 0.3f * a);
                 } break;
                 case ChType::Dimension: {
-                    const float m = 0.5f * (L[i] + R[i]);
+                    const float m = 0.5f * (xl + xr);
                     const float a = bbd[0].tick(m), b = bbd[1].tick(m);
                     wl[i] = 0.75f * (a - 0.45f * b);
                     wr[i] = 0.75f * (b - 0.45f * a);
                 } break;
                 case ChType::Vibrato: {
                     const float dd = std::max(2.f, vibD.tick());
-                    vib[0].write(L[i]);
-                    vib[1].write(R[i]);
+                    vib[0].write(xl);
+                    vib[1].write(xr);
                     wl[i] = vib[0].readHermite(dd + 1.f);
                     wr[i] = vib[1].readHermite(dd + 1.f);
                 } break;
@@ -223,7 +228,7 @@ void VoiceChorus::setParams(int type, float rateHz, float depth, float mix) {
     if (first_) {
         gRate_.y = rate_;
         gDepth_.y = depth_;
-        const float k = 1.f / (1.f + 0.25f * std::sin(kPi * mix_));
+        const float k = 1.f / (1.f + 0.12f * std::sin(kPi * mix_));
         dry_.jump(equalPowerDry(mix_) * k);
         wet_.jump(equalPowerWet(mix_) * k);
         type_ = type;
@@ -244,7 +249,7 @@ bool VoiceChorus::process(float* L, float* R, int n) {
     const float rate = gRate_.tick(rate_), depth = gDepth_.tick(depth_);
     const float sr = (float)sr_;
     // mix: equal power, with a slight correction for the correlated low end; ramped over the block
-    const float k = 1.f / (1.f + 0.25f * std::sin(kPi * mix_));
+    const float k = 1.f / (1.f + 0.12f * std::sin(kPi * mix_));
     const float dg1 = equalPowerDry(mix_) * k, wg1 = equalPowerWet(mix_) * k;
     const float dg0 = dry_.v, wg0 = wet_.v;
     dry_.jump(dg1);

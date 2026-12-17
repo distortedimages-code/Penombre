@@ -258,6 +258,8 @@ public:
     /// True while a tail or a fade is still audible.
     bool busy() const;
     int type() const { return type_; }
+    /// Units still processed (receiving input or ringing); 0 once every tail has died.
+    int activeUnits() const { int c = 0; for (const auto& u : units_) c += u.active ? 1 : 0; return c; }
 
 private:
     enum { kFdnA = 0, kFdnB, kPlate, kSpring, kUnits };
@@ -292,6 +294,9 @@ private:
     std::vector<float> inL_, inR_, wL_, wR_;
     uint32_t seed_ = 7u;
     long preQuiet_ = 0;  // samples of silent input (the pre-delay is empty once it exceeds its length)
+    bool preStale_ = true;  // the pre-delay was not written (the reverberation was off): cleared before use
+    int preMute_ = 0;       // samples before the pre-delay output is valid again
+    FadeIn preFadeIn_;
 };
 
 }  // namespace vfx

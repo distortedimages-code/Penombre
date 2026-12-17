@@ -284,8 +284,15 @@ struct AdaaTanh {
     void reset() { x1 = f1 = 0.f; }
 };
 
-inline float equalPowerDry(float m) { return std::cos(0.5f * kPi * clampf(m, 0.f, 1.f)); }
-inline float equalPowerWet(float m) { return std::sin(0.5f * kPi * clampf(m, 0.f, 1.f)); }
+inline float equalPowerDry(float m) { return m >= 1.f ? 0.f : std::cos(0.5f * kPi * clampf(m, 0.f, 1.f)); }
+inline float equalPowerWet(float m) { return m <= 0.f ? 0.f : (m >= 1.f ? 1.f : std::sin(0.5f * kPi * m)); }
+
+/// Input fade-in after a reset: a delay line starts empty, so its signal would otherwise start with a step.
+struct FadeIn {
+    float g = 1.f, step = 0.f;
+    void start(float seconds, float sr) { g = 0.f; step = 1.f / std::max(1.f, seconds * sr); }
+    inline float tick() { if (g < 1.f) { g += step; if (g > 1.f) g = 1.f; } return g; }
+};
 
 }  // namespace vfx
 }  // namespace pnb

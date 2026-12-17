@@ -22,6 +22,14 @@ namespace vfx {
 
 enum class ColType : int { Off = 0, Tape, Dust, Rotary, Tremolo, Halo, Swell, Count };
 
+/// Gate of the noise sources (tape hiss, record crackle): follows the presence of the signal, with a hold.
+struct NoiseGate {
+    float g = 0.f, sr = 48000.f;
+    int hold = 0;
+    float tick(float env);
+    void reset() { g = 0.f; hold = 0; }
+};
+
 class ColourUnit {
 public:
     virtual ~ColourUnit() = default;
@@ -38,7 +46,7 @@ public:
     void prepare(float sr, int maxBlock) override;
     void reset() override;
     void process(const float* L, const float* R, float* oL, float* oR, int n, float amt, float rate) override;
-    bool ringing() const override { return gate_ > 1e-4f; }
+    bool ringing() const override { return gate.g > 0.f || gate.hold > 0; }
 
 private:
     void voice(float amt);
@@ -55,7 +63,9 @@ private:
     float mem_[2] = {0.f, 0.f};
     DcBlocker dc_[2];
     EnvFollower presence_;
+    NoiseGate gate;
     float gate_ = 0.f;
+    FadeIn fadeIn_;
     float drive_ = 1.f, bias_ = 0.f, makeup_ = 1.f;
 };
 
@@ -64,21 +74,23 @@ public:
     void prepare(float sr, int maxBlock) override;
     void reset() override;
     void process(const float* L, const float* R, float* oL, float* oR, int n, float amt, float rate) override;
-    bool ringing() const override { return gate_ > 1e-4f; }
+    bool ringing() const override { return gate.g > 0.f || gate.hold > 0; }
 
 private:
     void voice(float amt);
     float sr_ = 48000.f, voiced_ = -1.f;
     Delay dl_[2];
     Ramp delay_;
-    float ph_ = 0.f;
+    float ph_ = 0.f, depth_ = 0.f;
     Biquad hp_[2], peak_[2];
     Lp2x lp_[2];
     Biquad click_[2];
     Lp2x surfLp_;
     Rng rng_{0xD057u};
     EnvFollower presence_;
+    NoiseGate gate;
     float gate_ = 0.f;
+    FadeIn fadeIn_;
 };
 
 class Rotary : public ColourUnit {
@@ -86,9 +98,13 @@ public:
     void prepare(float sr, int maxBlock) override;
     void reset() override;
     void process(const float* L, const float* R, float* oL, float* oR, int n, float amt, float rate) override;
+    float hornHz() const { return hornSpeed_; }
+    float drumHz() const { return drumSpeed_; }
 
 private:
     float sr_ = 48000.f;
+    FadeIn fadeIn_;
+    bool fresh_ = true;
     Biquad xlo_[2], xhi_[2];       // LR4 crossover
     Biquad hornEq_, hornLp_, drumEq_;
     Delay horn_, drum_;
@@ -180,6 +196,7 @@ public:
     bool busy() const;
     /// True while the colour sounds without input (Halo and Swell tails, gated noise closing).
     bool ringing() const;
+    const Rotary& rotary() const { return rotary_; }
 
 private:
     ColourUnit* unit(int t);

@@ -67,7 +67,7 @@ FdnConfig room(RevType t) {
         case RevType::Cloud:  // very long, very diffuse: long diffusion (a soft bloom), slowly turning network
             c.lineMinMs = 63.f; c.lineMaxMs = 181.f;
             c.diffMs[0] = 13.f; c.diffMs[1] = 29.f; c.diffMs[2] = 61.f; c.diffMs[3] = 113.f;
-            c.modSamples = 26.f; c.modRateLo = 0.05f; c.modRateHi = 0.23f;
+            c.modSamples = 18.f; c.modRateLo = 0.05f; c.modRateHi = 0.23f;
             c.rotDepth = 0.95f; c.rotRateLo = 0.02f; c.rotRateHi = 0.09f;
             c.dampScale = 1.15f; c.sizeSpan = 1.4f; c.norm = 2.38f;
             break;
@@ -117,7 +117,7 @@ DecayShape DecayShape::from(float damp, float low, float dampScale) {
     s.highRatio = std::exp2(-3.3f * d);             // 0 %: flat, 40 %: 0.4, 100 %: 0.1 (T60 at Nyquist / at 1 kHz)
     s.fHigh = 7000.f * std::exp2(-1.4f * d);        // the HF loss starts lower when damping is stronger
     s.lowRatio = std::exp2((clampf(low, 0.f, 1.f) - 0.5f) * 2.f);  // 0.5 .. 2
-    s.fLow = 220.f;
+    s.fLow = 380.f;  // the low shelf acts on the 125 and 250 Hz octaves (the "bass ratio" of halls)
     return s;
 }
 
@@ -463,7 +463,9 @@ void Plate::update(const RevSettings& s) {
     haveSet_ = true;
     scaleTarget_ = std::exp2((clampf(s.size, 0.f, 1.f) - 0.5f) * 1.2f);
     if (first) scaleGlide_ = scaleTarget_;
-    const DecayShape sh = DecayShape::from(s.damp, s.low, 0.8f);
+    DecayShape sh = DecayShape::from(s.damp, s.low, 0.8f);
+    // the allpass losses below are broadband: the lumped shelves carry the whole low-frequency difference
+    sh.lowRatio = std::pow(sh.lowRatio, 1.35f);
     const float t = clampf(s.t60, 0.05f, 60.f);
     float mean = 0.f;
     // The tank allpasses recirculate on their own (gain g every m samples): a lossless allpass would keep that
@@ -736,6 +738,9 @@ void VoiceReverb::reset() {
     preR_.clear();
     preFade_ = 0;
     preQuiet_ = 0;
+    preStale_ = false;  // just cleared
+    preMute_ = 0;
+    preFadeIn_.g = 1.f;
     type_ = 0;
     current_ = -1;
     pendingType_ = -1;
@@ -812,7 +817,20 @@ bool VoiceReverb::busy() const {
 
 bool VoiceReverb::process(float* L, float* R, int n) {
     const float dryT = type_ ? equalPowerDry(mix_) : 1.f;
-    if (!busy() && dryT == 1.f) return false;
+    if (!busy() && dryT == 1.f) {
+        preStale_ = true;
+        return false;
+    }
+    if (preStale_) {  // back from off: what the pre-delay holds is old; it is silent until refilled, then fades in
+        preL_.clear();
+        preR_.clear();
+        preStale_ = false;
+        preMute_ = (int)std::lround(preTargetMs_ * 0.001 * sr_) + 1;
+        preCur_ = preNext_ = preMute_ - 1;
+        preFade_ = 0;
+        preFadeIn_.start(0.01f, (float)sr_);
+        preFadeIn_.g = 0.f;
+    }
     // ---- input silence (the current unit may rest once its tail has died)
     float peak = 0.f;
     for (int i = 0; i < n; ++i) peak = std::max(peak, std::max(std::fabs(L[i]), std::fabs(R[i])));
@@ -842,8 +860,11 @@ bool VoiceReverb::process(float* L, float* R, int n) {
             r += t * (preR_.read(preNext_ + 1) - r);
             if (--preFade_ == 0) preCur_ = preNext_;
         }
-        inL_[(size_t)i] = l;
-        inR_[(size_t)i] = r;
+        float g = 1.f;
+        if (preMute_ > 0) { --preMute_; g = 0.f; }
+        else if (preFadeIn_.g < 1.f) g = preFadeIn_.tick();
+        inL_[(size_t)i] = l * g;
+        inR_[(size_t)i] = r * g;
     }
     std::fill(wL_.begin(), wL_.begin() + n, 0.f);
     std::fill(wR_.begin(), wR_.begin() + n, 0.f);
