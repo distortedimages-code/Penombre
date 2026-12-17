@@ -1,0 +1,16 @@
+case,quality,percent
+"8 soloist notes (cello)",Eco,0.907
+"8 soloist notes (cello)",High,1.106
+"8 soloist notes (cello)",Ultra,2.417
+"8 soloist notes (violin)",Eco,0.919
+"8 soloist notes (violin)",High,1.145
+"8 soloist notes (violin)",Ultra,2.407
+"12-player section, 4-note chord",Eco,5.339
+"12-player section, 4-note chord",High,5.329
+"12-player section, 4-note chord",Ultra,12.725
+"16-player section, 4-note chord",Eco,7.320
+"16-player section, 4-note chord",High,7.142
+"16-player section, 4-note chord",Ultra,17.658
+"harp, 8 ringing notes",Eco,0.987
+"harp, 8 ringing notes",High,1.060
+"harp, 8 ringing notes",Ultra,2.326
