@@ -48,7 +48,10 @@ Engine::Engine() {
     for (int t = 0; t < kNumTracks; ++t) {
         Track& tr = tracks_[(size_t)t];
         tr.seq.setIndex(t);
-        for (int e = 0; e < kNumEngineTypes; ++e) tr.inst[e].reset(engineDesc(e).create());
+        for (int e = 0; e < kNumEngineTypes; ++e) {
+            tr.inst[e].reset(engineDesc(e).create());
+            tr.inst[e]->setInstanceSeed(0x50454E4Fu + 977u * (uint32_t)t + 131u * (uint32_t)e);
+        }
         tr.corps.reset(new Corps(bank_));
     }
     echo_.reset(new TapeEcho());

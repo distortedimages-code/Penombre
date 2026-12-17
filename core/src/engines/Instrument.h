@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 
 #include "../Params.h"
 #include "../dsp/Dsp.h"
@@ -42,6 +43,11 @@ public:
 
     /// True when no voice is sounding (allows the host to skip processing).
     virtual bool isSilent() const = 0;
+
+    /// Called once after creation: a seed unique to this instance (track and engine slot), for the instrument's
+    /// individuality (organic/Organic.h: Organic::setInstrument). Two tracks with the same engine are two
+    /// different instruments.
+    virtual void setInstanceSeed(uint32_t seed) { (void)seed; }
 
     // ---- optional expressive hooks (all called on the audio thread; default: ignored) ----
 
