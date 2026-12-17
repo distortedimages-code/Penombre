@@ -1,6 +1,7 @@
 // Penombre — top-level engine (see Engine.h).
 #include "Engine.h"
 #include "engines/Macros.h"
+#include "presets/PresetApply.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,6 +54,7 @@ Engine::Engine() {
             tr.inst[e]->setInstanceSeed(0x50454E4Fu + 977u * (uint32_t)t + 131u * (uint32_t)e);
         }
         tr.corps.reset(new Corps(bank_));
+        tr.vfx.reset(new VoiceFx());
     }
     echo_.reset(new TapeEcho());
     reverb_.reset(new CloudsReverb());
@@ -178,6 +180,11 @@ void Engine::buildLayout() {
             d.addParams(b);
             addEngineLayer(b, d.id);  // first layer: primary controls and macros, appended after the engine's own
         }
+        {
+            ParamBuilder b(layout_, pre + "vfx.", page, "Voice FX");  // docs/MOTEURS_V2.md, docs/VOICE_FX.md
+            tr.vfxFirst = b.first();
+            VoiceFx::addParams(b);
+        }
     }
     {
         ParamBuilder b(layout_, "fx.echo.", "FX", TapeEcho::kName);
@@ -238,7 +245,11 @@ void Engine::prepare(double sampleRate, int maxBlock) {
     reverb_->prepare(sr_, maxBlock_);
     space_->prepare(sr_, maxBlock_);
     master_->prepare(sr_, maxBlock_);
-    for (auto& tr : tracks_) tr.corps->prepare(sr_, maxBlock_);
+    for (auto& tr : tracks_) {
+        tr.corps->prepare(sr_, maxBlock_);
+        tr.vfx->prepare(sr_, maxBlock_);
+        tr.vfxHarmony = 0;
+    }
     spaceHarmony_ = 0;  // retune the sympathetic strings at the next block
     // the IRs already loaded are ready from the first block (not real-time: we are in prepare)
     finishImpulseBuilds();
@@ -650,6 +661,19 @@ std::vector<std::pair<int, float>> Engine::bassExtractionChanges(int source, int
     return ch;
 }
 
+bool Engine::applyPreset(int track, int engine, int preset) {
+    if (track < 0 || track >= kNumTracks) return false;
+    const auto ch = presetChanges(*this, track, engine, preset);
+    if (ch.empty()) return false;
+    applyPlainChanges(ch);
+    return true;
+}
+
+void Engine::applyPlainChanges(const std::vector<std::pair<int, float>>& changes) {
+    for (const auto& c : changes)
+        if (c.first >= 0 && c.first < layout_.size()) setParamNorm(c.first, layout_.toNorm(c.first, c.second));
+}
+
 Engine::TrackUi Engine::trackUi(int t) const {
     const Track& tr = tracks_[(size_t)t];
     return TrackUi{tr.seq.uiStep(), tr.seq.uiCycleLen(), tr.seq.uiPatternBits(), tr.seq.uiActivity(),
@@ -846,6 +870,13 @@ void Engine::process(float* outL, float* outR, int n) {
         // instrument body (insert, zero latency)
         tr.corps->setParams((int)M[MixP::Body], M[MixP::BodyMix] * 0.01f, M[MixP::BodySize] * 0.01f);
         tr.corps->process(tr.outL.data(), tr.outR.data(), n);
+        // voice effects (colour -> chorus -> reverberation), part of the sound: before level, pan and sends
+        if (tr.vfxHarmony != harmVersion_) {
+            tr.vfx->setHarmony(harmPitch_, numHarmPcs_, harmPeriod_);
+            tr.vfxHarmony = harmVersion_;
+        }
+        tr.vfx->setParams(&plain_[(size_t)tr.vfxFirst]);
+        tr.vfx->process(tr.outL.data(), tr.outR.data(), n);
         const float lvl = M[MixP::Level] <= -59.5f ? 0.f : dbToGain(M[MixP::Level]);
         const float pan = M[MixP::Pan];
         const float gl = lvl * (pan <= 0.f ? 1.f : 1.f - pan);

@@ -14,11 +14,20 @@ struct SceneMod {
     float amount;
 };
 
+/// A factory preset for one track, by engine id and preset name (presets/Preset.h): applied before the scene's
+/// own values, so a scene can start from a beautiful sound and adjust it.
+struct ScenePreset {
+    int track;            ///< 0-based
+    std::string engine;   ///< engine id: "piano", "strings", ... (docs/MOTEURS_V2.md)
+    std::string preset;   ///< preset name, e.g. "Felt Lullaby"
+};
+
 struct Scene {
     std::string name;
     std::string description;
     std::vector<std::pair<std::string, float>> values;  // param id -> PLAIN value (others = defaults)
     std::vector<SceneMod> mods;
+    std::vector<ScenePreset> presets = {};  // applied first (presets/PresetApply.h: sceneChanges)
 };
 
 int numScenes();

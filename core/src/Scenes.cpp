@@ -5,6 +5,8 @@ namespace pnb {
 
 namespace {
 
+// A scene may start a track from an engine preset (applied before its own values), e.g.
+//   sc.presets = {{0, "piano", "Felt Lullaby"}, {1, "strings", "Quiet Cello"}};
 // Espace rooms (fx.space.ir = index in kImpulses, ImpulseLibrary.h): 3 Salon de musique, 5 Tunnel,
 // 6 Salle de concert, 7 Chapelle, 8 Hall du réacteur, 9 Cathédrale.
 std::vector<Scene> makeScenes() {
