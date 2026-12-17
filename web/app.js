@@ -82,7 +82,10 @@
     const before = plain(i);
     // switching a track's engine here starts from that engine's first preset (a raw engine is rarely beautiful)
     const et = send && S.L ? S.L.tracks.findIndex((tk) => tk.mix + MIX.Engine === i) : -1;
-    if (et >= 0 && toPlain(i, n) !== before && presetsOf(toPlain(i, n)).length) { applyPreset(et, toPlain(i, n), firstPreset(toPlain(i, n))); return; }
+    if (et >= 0 && toPlain(i, n) !== before && presetsOf(toPlain(i, n)).length) {
+      applyPreset(et, toPlain(i, n), firstPreset(toPlain(i, n)), { keepLayer: true });  // e.g. the Engine encoder: stay on its page
+      return;
+    }
     S.norm[i] = n;
     if (send) post({ type: 'param', i, v: n });
     changed(i, before !== plain(i));
@@ -715,15 +718,15 @@
     for (let k = 0; k < list.length; k++) if (!presetEdited(t, e, k)) return k;
     return -1;
   }
-  function applyPreset(t, e, k, quiet) {
+  function applyPreset(t, e, k, opts = {}) {
     const list = presetChanges(t, e, k); if (!list.length) return;
     list.forEach(([i, n]) => { S.norm[i] = n; });
     post({ type: 'params', list });
     S.presets[t] = { e: engId(e), p: presetsOf(e)[k].name };
     presetsChanged();
-    S.detail = false;
+    if (!opts.keepLayer) S.detail = false;
     buildPage(); updateTop(); updateTracks();
-    if (!quiet) flash(up(presetsOf(e)[k].name) + ' · ' + up(presetsOf(e)[k].category || ''));
+    flash(up(presetsOf(e)[k].name) + (presetsOf(e)[k].category ? ' · ' + up(presetsOf(e)[k].category) : ''));
   }
   /// The preset an engine starts from: its first, or the first matching S.presetHint (e.g. /bass/i for a bass line).
   function firstPreset(e) {
