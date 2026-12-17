@@ -272,7 +272,7 @@ void Electric::setParams(const float* p) {
 // -----------------------------------------------------------------------------------------------------------------
 float Electric::tineTrim(int model, float pitch) {
     // level across the range, measured (tests/engines/electric/test_electric.cpp "calib"): dB at C1 .. C8 in octaves
-    static const float kTine[8] = {-8.1f, -6.9f, -3.4f, -1.9f, -2.0f, -2.5f, -0.8f, 4.8f};
+    static const float kTine[8] = {-8.0f, -7.4f, -3.9f, -1.4f, -1.9f, -2.9f, -0.9f, 5.7f};
     static const float kBell[8] = {5.8f, 1.3f, -1.9f, 0.3f, 1.9f, 2.3f, 1.6f, 1.9f};
     static const float kReed[8] = {0.5f, -1.2f, -4.6f, 0.6f, 1.8f, 4.0f, 8.5f, 13.2f};
     const float* T = model == kReedPiano ? kReed : (model == kBellTines ? kBell : kTine);
@@ -383,7 +383,7 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
     // ---- pickup, set per key as a technician would (relative to the tip's swing at a medium-loud note)
     const float aRef = 1.7f * S.hMass * speedOf(0.8f) * std::fabs(phi[0]) / (M[0] * w1);
     const float keyGap = std::exp(0.15f * uneven * organic_.keyGauss(note, 21) + 0.6f * organic_.keyBrightness(note));
-    const float keyOff = 0.1f * uneven * organic_.keyGauss(note, 22);
+    const float keyOff = 0.05f * uneven * organic_.keyGauss(note, 22);
     // the technician sets the treble pickups a little closer than the swing alone would ask
     const float treble = std::exp2((reed ? -0.5f : -0.25f) * std::max(0.f, oct));
     if (reed) {
@@ -396,7 +396,8 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
         S.pickup = kMagnetic;
         S.d = aRef * (bellM ? 0.5f : 1.4f) * std::exp(-1.4f * (2.f * pick - 1.f)) * keyGap * treble;
         S.soft = 0.f;
-        S.x0 = S.d * clampf((bellM ? 0.02f + 0.5f * voic : 0.04f + 1.0f * voic) + keyOff, 0.f, 2.f);
+        // (the bass is voiced a little more towards the fundamental)
+        S.x0 = S.d * clampf((bellM ? 0.02f + 0.5f * voic : 0.04f + 0.6f * voic + 0.06f * std::max(0.f, -oct)) + keyOff, 0.f, 2.f);
         S.gain = (bellM ? kBellGain : kTineGain) * fs_ / w1;
     }
     S.gain *= tineTrim(model, note);

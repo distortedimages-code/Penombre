@@ -44,8 +44,9 @@ un seul coup ; une lame encore en vibration est refrappée dans son mouvement.
 *Capteur électromagnétique* (d’après Shear 2011, Falaize & Hélie JSV 2016, Pfeifle & Bader 2017). Le bout de la lame
 passe devant la pièce polaire d’un aimant ; le flux dans la bobine dépend de la distance ρ du bout à l’axe du pôle :
 Φ = 1 / (1 + ρ²/d²)² (pôle assimilé à une charge magnétique, champ en 1/r², perturbation du flux ∝ B²), et la tension
-est dΦ/dt (calculée sur l’échantillon, en suréchantillonnage 2×). **Voicing** = décalage du pôle par rapport à la ligne
-de repos de la lame (centré : octave et son de cloche ; décalé : fondamental rond), **Pickup** = distance d (proche :
+est dΦ/dt (calculée sur l’échantillon, en suréchantillonnage 2×). **Voicing** = décalage x₀ du pôle par rapport à la ligne
+de repos de la lame (centré : octave et son de cloche ; x₀/d = 1/√5 ≈ 0,45 : fondamental pur ; par défaut 0,34 : le
+fondamental avec une octave nette ; le grave est réglé un peu plus vers le fondamental), **Pickup** = distance d (proche :
 le « bark », grognement quand on joue fort). Le technicien règle chaque capteur par rapport à l’excursion de la lame à
 mezzo-forte ; la couche organique rend ce réglage inégal touche par touche. La bobine et l’entrée de l’ampli forment un
 filtre résonant (SVF à topologie préservée, « Coil tone »).
@@ -154,32 +155,32 @@ Orgue : le moteur joue les valeurs d’engrenages à 0,015 ct ; « Exact » : 0,
 
 | | v 0,3 | v 0,6 | v 0,8 | v 1,0 |
 |---|---|---|---|---|
-| lames Do3 H2 / H3 | −42 / −23 | −23 / −12 | −14 / −7 | −7 / −2 |
-| lames Do4 H2 / H3 | −23 / −32 | −21 / −22 | −22 / −16 | −28 / −11 |
-| lames Do5 H2 / H3 | −22 / −35 | −19 / −24 | −18 / −18 | −20 / −13 |
+| lames Do3 H2 / H3 | −17 / −20 | −9 / −10 | −5 / −4 | 0 / 0 |
+| lames Do4 H2 / H3 | −19 / −25 | −13 / −15 | −9 / −10 | −5 / −6 |
+| lames Do5 H2 / H3 | −22 / −27 | −15 / −17 | −11 / −12 | −7 / −7 |
 | anches Do4 H2 / H3 | −19 / −38 | −16 / −30 | −14 / −26 | −13 / −23 |
 | anches Do5 H2 / H3 | −28 / −54 | −23 / −43 | −20 / −38 | −18 / −34 |
 
-Le centroïde spectral de Do4 (lames) double de pp à ff (517 → 1067 Hz) : le « bark » vient de la montée des harmoniques
-impairs quand l’excursion de la lame approche la distance du capteur. Attaque (lames, Mi4, 0–60 ms) : 2ᵉ mode de la lame
-≈ −20 dB, partiel de la barre ≈ −27 dB sous le fondamental, éteints en ≈ 0,2 s.
+Le centroïde spectral de Do4 (lames) double de pp à ff (566 → 1087 Hz) : le « bark » vient de la montée des harmoniques
+(pairs et impairs) quand l’excursion de la lame approche puis dépasse l’axe du pôle. Attaque (lames, Mi4, vélocité 0,5,
+0–60 ms) : 2ᵉ mode de la lame −22 dB, partiel de la barre −27 dB sous le fondamental, −32 dB à 60–200 ms.
 **Temps de contact du marteau** : lames 1,6 → 1,3 ms (Do3), 1,0 → 0,8 ms (Do4), 0,7 → 0,5 ms (Do5) de pp à ff ;
 anches (feutre) 3,0 → 1,8 ms (Do3), 3,9 → 3,3 ms (Do4).
 **Déclin du fondamental** (T60 mesuré / visé, s) : lames 20,7/19,7 (Do2), 12,8/12,6, 8,0/8,0 (Do4), 5,1/5,1, 3,2/3,3 (Do6) ;
 anches 9,3/9,2, 6,1/6,1, 4,0/4,0, 2,5/2,6, 1,7/1,7 ; Bell Tines 19,5/18, 13,5/13, 9,3/9,2, 6,5/6,5, 4,5/4,6.
 Les valeurs visées sont des estimations (pas de mesures publiées à disposition) : longue tenue des lames, plus courte
 pour les anches.
-**Niveau** (vélocité 0,8, réglages par défaut, crête) : −15 dBFS à ±1,8 dB (lames), ±2,2 (anches), ±2,7 (Bell Tines),
+**Niveau** (vélocité 0,8, réglages par défaut, crête) : −15 dBFS à ±1,9 dB (lames), ±2,2 (anches), ±2,6 (Bell Tines),
 ±2,6 (Ondes) de Do2 à Do7, irrégularités de l’instrument comprises ; orgue : une note 888000000 −14,2 dBFS, accord de
 4 notes toutes tirettes sorties −1,9 dBFS (pas d’écrêtage).
-**Organique** (8 Do4 identiques, vélocité 0,7, Life 50 %) : écart-type du centroïde 2,0 % (lames), 1,8 % (anches),
+**Organique** (8 Do4 identiques, vélocité 0,7, Life 50 %) : écart-type du centroïde 1,5 % (lames), 1,8 % (anches),
 2,2 % (Bell Tines), 1,0 % (orgue : contacts), 2,8 % (Ondes, timbre Creux) ; écart-type de hauteur 0,15 ct (0,02 orgue,
 0,39 Ondes). Life 0 : lames, anches, Bell Tines identiques à l’échantillon près ; orgue et Ondes : spectres identiques
 (centroïde ±0,5 % et ±0,1 %), formes d’onde différentes par nature (roues et oscillateur tournent librement).
 **Clics** (bouffée au-dessus de 8 kHz aux événements, dB au-dessus du niveau stable avant/après, masquée sous −70 dB) :
-relâchement 0,0 dB, vol de voix 0,0–0,3 dB, sauts de paramètres 0,1–2,2 dB, orgue Key click 0 : 3,4 dB (contre 51,7 dB
+relâchement 0,0–0,1 dB, vol de voix 0,0–0,2 dB, sauts de paramètres 0,1–1,7 dB, orgue Key click 0 : 3,4 dB (contre 51,7 dB
 voulus à Key click 100), tirettes et réglages de l’orgue 2,0 dB, Ondes (glissés, relâchements, changements de timbre et
-de diffuseurs) 2,1 dB, changement de modèle en jouant 5,6 dB (la chaîne de sortie passe d’un voicing à l’autre en
+de diffuseurs) 2,1 dB, changement de modèle en jouant 5,7 dB (la chaîne de sortie passe d’un voicing à l’autre en
 fondu de 20 ms).
 **Fuzz** : paramètres, notes, expressions et modèles aléatoires, 320 segments à 44,1 / 48 / 96 / 192 kHz, Éco et Haute :
 sortie toujours finie, crête du moteur ≤ 1 (limiteur doux). **Aucune allocation** dans setParams / noteOn / noteOff /
@@ -188,12 +189,12 @@ noteExpression / setHarmonyPitches / process (opérateur new compté).
 
 | | Haute (2×) | Éco |
 |---|---|---|
-| lames, 8 notes tenues | 1,04 % | 0,54 % |
-| anches, 8 notes tenues | 1,25 % | 0,65 % |
-| Bell Tines, 8 notes tenues | 1,04 % | 0,55 % |
-| orgue, accord de 4 notes, toutes tirettes, percussion, C3 | 1,88 % | 1,09 % |
-| orgue, accord de 8 notes, 888000000, C3 | 3,19 % | 1,89 % |
-| Ondes, Principal + Palme + Métallique | 2,36 % | 1,12 % |
+| lames, 8 notes tenues | 1,05 % | 0,55 % |
+| anches, 8 notes tenues | 1,26 % | 0,64 % |
+| Bell Tines, 8 notes tenues | 1,07 % | 0,57 % |
+| orgue, accord de 4 notes, toutes tirettes, percussion, C3 | 2,26 % | 1,12 % |
+| orgue, accord de 8 notes, 888000000, C3 | 3,35 % | 1,91 % |
+| Ondes, Principal + Palme + Métallique | 2,46 % | 1,12 % |
 
 WebAssembly : non mesuré (pas d’Emscripten dans l’environnement de développement) ; on peut attendre environ deux
 fois le coût natif. L’instrument complet (`penombre_render`, piste 6 sur Electric) tourne à 4,7–5 % d’un cœur.
