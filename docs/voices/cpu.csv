@@ -1,0 +1,9 @@
+cas,qualite,pourcent_coeur
+"8 solo voices",haute,4.006
+"8 solo voices, hum (nasal tract)",haute,6.906
+"12 singers x 4-note chord",haute,4.866
+"16 singers x 4-note chord",haute,5.128
+"8 solo voices",eco,1.573
+"12 singers x 4-note chord",eco,3.702
+"16 singers x 8 notes (worst case)",haute,9.635
+"overtone drone",haute,2.571

@@ -22,3 +22,11 @@ target_link_libraries(penombre_test_convolver PRIVATE penombre_toolsupport)
 if(NOT MSVC)
     target_compile_options(penombre_test_convolver PRIVATE -O2 -Wall -Wextra)
 endif()
+
+# Voices engine (physical singing voice and choir): tests, measurements, renders (tests/engines/voices/,
+# docs/voices/). Run from the repository root: build/tools/penombre_test_voices [quick | only <test>...]
+add_executable(penombre_test_voices ../tests/engines/voices/test_voices.cpp)
+target_link_libraries(penombre_test_voices PRIVATE penombre_core)
+if(NOT MSVC)
+    target_compile_options(penombre_test_voices PRIVATE -O2 -Wall -Wextra)
+endif()

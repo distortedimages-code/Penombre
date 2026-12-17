@@ -1,0 +1,10 @@
+cas,velocite,crete_dBFS,rms_dBFS
+solo_mediane,0.8,-15.35,
+alto_velocite,0.2,-25.51,-32.98
+alto_velocite,0.4,-19.29,-26.71
+alto_velocite,0.6,-14.47,-21.83
+alto_velocite,0.8,-10.30,-17.62
+alto_velocite,1.0,-6.41,-13.88
+choeur16_accord4,0.8,-5.22,
+choeur16_accord4_effort80_sans_limiteur,1.0,4.58,
+choeur16_accord4_effort80_limiteur,1.0,-1.87,
