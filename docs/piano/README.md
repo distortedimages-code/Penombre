@@ -205,12 +205,17 @@ Les filtres sont des SVF TPT (Simper) dont les coefficients peuvent bouger à ch
 
 ## 6. Résonance sympathique (`PianoSympathetic.*`)
 
-Une corde par touche (88, la1–do8 ; Éco : une sur deux), accordée comme les voix (étirement, erreurs de la touche,
+Une corde par touche (88, la1–do8 ; Éco : une sur deux) et, pour les queues, 22 segments duplex, accordée comme les voix (étirement, erreurs de la touche,
 gamme microtonale en cours), excitée par la vitesse du chevalet que produisent les notes jouées (force / impédance du
 chevalet), et qui repousse le chevalet dans la zone de sa touche. Elle ne vibre que libérée de son étouffoir : pédale
 (demi-pédale : en partie, la basse plus que l'aigu), touches aiguës sans étouffoir, touches tenues sans être jouées.
 Les touches jouées par une voix sont muettes ici (la voix *est* cette corde). Les cordes au repos ne coûtent rien.
 Mesuré : +4 dB d'énergie dans les 3 s qui suivent un accord piqué pédale enfoncée (grand), +3 dB (droit).
+
+**Échelle duplex** (queues) : les segments arrière des cordes aiguës, entre chevalet et pointes d'accroche, ne sont
+jamais étouffés ; 22 segments (touches 64 à 106, une sur deux), accordés une octave et une quinte au-dessus de leur
+touche (±15 cents : c'est la géométrie qui les accorde, pas l'accordeur), T60 moitié de celui d'une corde de même
+hauteur : un léger scintillement sous l'aigu des pianos à queue.
 
 **Accords microtonaux** : `setHarmonyPitches` donne la gamme en hauteurs fractionnaires et la période ; chaque corde
 proche (≤ ½ demi-ton) d'un degré de la gamme (à toutes les périodes) est accordée exactement sur ce degré, en 50 ms. En
@@ -370,7 +375,7 @@ on frappe fort. Le centroïde monte avec la vélocité partout (+224 % au do2 de
 
 ### 10.7 Niveaux — `niveaux.csv`, `niveaux.png`
 
-Une note seule à vélocité 0,8 (paramètres par défaut) : crête −15 dBFS ± 1,9 dB sur tout le clavier, pour les six
+Une note seule à vélocité 0,8 (paramètres par défaut) : crête −15 dBFS ± 2,0 dB sur tout le clavier, pour les six
 modèles (calibration par registre, `tests/engines/piano` mode `calib`). Accords de 8 notes, pédale enfoncée : −2 à −5 dBFS
 à vélocité 0,8 ; à 1,0 le limiteur de sécurité (−1 dBFS) n'est atteint que par les droits.
 
@@ -395,11 +400,11 @@ Upright −23 dB, Lullaby Felt −21 dB. Résonance de pédale : +4,1 dB (grand)
 
 | Cas | Natif Haute | Natif Éco | WebAssembly (node, simd128) Haute | Éco |
 |---|---|---|---|---|
-| 8 notes tenues (21 cordes) + table + pédale (88 cordes libres) | **2,6 %** | 1,9 % | 4,2 % | 3,4 % |
-| idem sans pédale | 1,9 % | | 3,2 % | |
-| Droit à feutre, pédale | 3,4 % | | 4,9 % | |
-| Préparé, pédale | 3,6 % | | 5,3 % | |
-| 32 notes, pédale | 5,3 % | 4,0 % | 7,8 % | 6,2 % |
+| 8 notes tenues (21 cordes) + table + pédale (88 cordes libres + 22 segments duplex) | **2,7 %** | 2,0 % | 4,5 % | 3,5 % |
+| idem sans pédale | 2,2 % | | 3,5 % | |
+| Droit à feutre, pédale | 3,3 % | | 5,2 % | |
+| Préparé, pédale | 3,9 % | | 5,6 % | |
+| 32 notes, pédale | 5,6 % | 4,0 % | 8,0 % | 6,2 % |
 
 Mémoire : ≈ 100 ko par instance plus les lignes à retard de 40 voix (128 ko par voix à 48 kHz, notes jusqu'à 13 Hz) : ≈ 5 Mo par instance à 48 kHz, 20 Mo à 192 kHz. Pas de suréchantillonnage (le contact
 le plus court dure > 25 échantillons à 44,1 kHz).
@@ -432,8 +437,8 @@ Moteur seul, sans les effets de voix (en cours de construction), 48 kHz → MP3 
 - Aigu extrême à 44,1/48 kHz : la boucle du do8 est trop courte pour une dispersion exacte (partiel 2 jusqu'à 19 cents
   trop haut sur le droit) ; exact à 96 kHz.
 - Dispersion par cascade de passe-tout identiques : partiels au-delà du 15ᵉ de la basse des droits à ±10–25 cents.
-- La table d'harmonie est synthétique (modes + réseau diffus), pas mesurée ; pas d'échelle duplex (aliquotes), pas de
-  vibration du manche du marteau, pas de bruit de la touche du doigt (« touch precursor »).
+- La table d'harmonie est synthétique (modes + réseau diffus), pas mesurée ; l'échelle duplex est simplifiée (segments
+  simples, accord fixe) ; pas de vibration du manche du marteau, pas de bruit du doigt sur la touche (« touch precursor »).
 - Dans l'aigu le contact se termine avec les réflexions du sillet : le feutre du modérateur y assombrit moins que dans
   le médium.
 - Les cordes sympathiques sont des cordes simples (pas d'unisson, pas de dispersion) ; avec un accordage non 12-TET, seules

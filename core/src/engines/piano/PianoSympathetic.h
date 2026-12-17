@@ -6,6 +6,8 @@
 // soundboard zone of its key). A string rings only while its damper is off it: sustain pedal (half pedal: partly,
 // the bass more than the treble), the top keys that have no dampers, and silently held keys. Keys that a voice is
 // playing are muted here (their own voice is that string). Strings asleep cost nothing.
+// Grands also have their "duplex scale": the short rear segments of the treble strings, between the bridge and the
+// hitch pin, never damped and tuned high (here an octave and a fifth above the key, +-15 cents): a faint shimmer.
 #pragma once
 
 #include <cstdint>
@@ -18,7 +20,13 @@ namespace piano {
 
 class Sympathetic {
 public:
-    static constexpr int kStrings = 88;  ///< keys 21..108
+    static constexpr int kKeys = 88;     ///< the speaking strings of keys 21..108
+    static constexpr int kDuplex = 22;   ///< grands: the rear (duplex) segments of keys 64..106 (every other key)
+    static constexpr int kStrings = kKeys + kDuplex;
+    /// Nominal key (MIDI) of string i: its key for i < kKeys, the duplex segment's own pitch (octave + fifth above
+    /// its key) beyond.
+    static float nominalKey(int i) { return i < kKeys ? (float)(21 + i) : (float)(64 + 2 * (i - kKeys)) + 19.f; }
+    static float baseKey(int i) { return i < kKeys ? (float)(21 + i) : (float)(64 + 2 * (i - kKeys)); }
     void prepare(float sampleRate);
     void reset();
     /// Tuning (MIDI pitch of partial 1) and physics of each string. glideSec: retuning time.

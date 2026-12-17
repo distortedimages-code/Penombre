@@ -414,7 +414,7 @@ void Piano::updateSympathetic(bool force) {
         const float sus = std::pow(3.f, (p_[kSustain] - 50.f) / 50.f);
         const float br = std::pow(2.5f, (p_[kBrightness] - 50.f) / 50.f);
         const float wear = effWear();
-        for (int i = 0; i < Sympathetic::kStrings; ++i) {
+        for (int i = 0; i < Sympathetic::kKeys; ++i) {
             const float key = (float)(21 + i);
             float pitch = key;
             // nearest degree of the current scale, if the tuning is not 12-TET
@@ -431,6 +431,16 @@ void Piano::updateSympathetic(bool force) {
             symp_.setString(i, pitch, kp.t60After * sus * (1.f - 0.3f * wear), 0.12f, kp.hfCorner * br, kp.Z,
                             sympModel_ == model_ ? 0.05f : 0.f);
         }
+        // duplex segments (grands): an octave and a fifth above their key, tuned by the bridge geometry (+-15 cents),
+        // short and lightly damped by nothing: a faint shimmer under the treble
+        for (int i = Sympathetic::kKeys; i < Sympathetic::kStrings; ++i) {
+            const float key = Sympathetic::baseKey(i);
+            const float pitch = Sympathetic::nominalKey(i) + 0.01f * (stretchCents(model_, key) * p_[kStretch] * 0.01f +
+                                                                      15.f * organic_.keyGauss(key, 50u));
+            const KeyPhysics kp = keyPhysics(model_, Sympathetic::nominalKey(i));
+            symp_.setString(i, pitch, 0.5f * kp.t60After * sus, 0.05f, kp.hfCorner * br, 0.5f * kp.Z,
+                            sympModel_ == model_ ? 0.05f : 0.f);
+        }
         tuningDirty_ = false;
         sympModel_ = model_;
     }
@@ -439,15 +449,16 @@ void Piano::updateSympathetic(bool force) {
     for (const auto& v : pool_)
         if (v.active() && !v.fading()) {
             const int k = (int)std::lround(v.note()) - 21;
-            if (k >= 0 && k < Sympathetic::kStrings) busy[k] = true;
+            if (k >= 0 && k < Sympathetic::kKeys) busy[k] = true;
         }
-    for (int i = 0; i < Sympathetic::kStrings; ++i) {
+    for (int i = 0; i < Sympathetic::kKeys; ++i) {
         const float key = (float)(21 + i);
         const float pos = (float)i / 87.f;
         const float e = key > (float)S.damperTop + 0.5f ? 0.f : 1.f - pedalLift(pedal_, pos);
         symp_.setDamper(i, e);
         symp_.setBusy(i, busy[i]);
     }
+    for (int i = Sympathetic::kKeys; i < Sympathetic::kStrings; ++i) symp_.setDamper(i, S.grand ? 0.f : 1.f);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -45,7 +45,7 @@ void Sympathetic::prepare(float sampleRate) {
     fs_ = sampleRate;
     int total = 0;
     for (int i = 0; i < kStrings; ++i) {
-        const float f = 440.f * std::exp2(((float)(21 + i) - 69.f) / 12.f);
+        const float f = 440.f * std::exp2((nominalKey(i) - 69.f) / 12.f);
         const int len = nextPow2((int)(fs_ / (f * 0.94f)) + 8);  // room for 1 semitone of retuning downwards
         off_[i] = total;
         mask_[i] = len - 1;
@@ -55,11 +55,11 @@ void Sympathetic::prepare(float sampleRate) {
     if (in_.size() < 4096) in_.assign(4096, 0.f);
     hpR_ = 1.f - kTwoPi * 12.f / fs_;
     for (int i = 0; i < kStrings; ++i) {
-        zoneWeights((float)(21 + i), zw_[i]);
+        zoneWeights(baseKey(i), zw_[i]);
         z0_[i] = kZones - 2;
         for (int z = 0; z < kZones - 1; ++z)
             if (zw_[i][z] > 0.f) { z0_[i] = z; break; }
-        if (pitch_[i] == 0.f) setString(i, (float)(21 + i), 10.f, 0.2f, 1500.f, 2.f, 0.f);
+        if (pitch_[i] == 0.f) setString(i, nominalKey(i), 10.f, 0.2f, 1500.f, 2.f, 0.f);
     }
     reset();
 }

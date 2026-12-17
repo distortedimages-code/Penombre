@@ -68,6 +68,7 @@ void Body::reset() {
 }
 
 void Body::setModel(int model, uint32_t seed, int quality) {
+    const bool qualityChanged = quality != quality_;
     quality_ = quality;
     if (model_ < 0) {
         model_ = pendingModel_ = model;
@@ -75,7 +76,10 @@ void Body::setModel(int model, uint32_t seed, int quality) {
         design();
         return;
     }
-    if (model == model_ && seed == seed_) return;
+    if (model == model_ && seed == seed_) {
+        if (qualityChanged) design();  // number of modes / lines (the host re-prepares on a quality change anyway)
+        return;
+    }
     pendingModel_ = model;
     pendingSeed_ = seed;
     if (silent_) {  // nothing ringing: swap at once
