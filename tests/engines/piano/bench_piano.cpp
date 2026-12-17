@@ -53,10 +53,10 @@ double runCase(int model, int quality, float pedal, int notes, double secs) {
 int main() {
     struct Case { const char* name; int model, quality; float pedal; int notes; };
     const Case cases[] = {
-        {"Concert Grand, pedal", 0, 1, 100.f, 8}, {"Concert Grand, pedal", 0, 0, 100.f, 8},
-        {"Concert Grand, no pedal", 0, 1, 0.f, 8}, {"Felt Upright, pedal", 3, 1, 100.f, 8},
-        {"Prepared, pedal", 5, 1, 100.f, 8},       {"32 notes, pedal", 0, 1, 100.f, 32},
-        {"32 notes, pedal", 0, 0, 100.f, 32},
+        {"Concert Grand - pedal", 0, 1, 100.f, 8}, {"Concert Grand - pedal", 0, 0, 100.f, 8},
+        {"Concert Grand - no pedal", 0, 1, 0.f, 8}, {"Felt Upright - pedal", 3, 1, 100.f, 8},
+        {"Prepared - pedal", 5, 1, 100.f, 8},       {"32 notes - pedal", 0, 1, 100.f, 32},
+        {"32 notes - pedal", 0, 0, 100.f, 32},
     };
     for (const Case& c : cases) {
         double best = 1e9;

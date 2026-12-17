@@ -90,7 +90,9 @@ void Voice::allocate(float sampleRate, float minHz) {
     fs_ = sampleRate;
     T_ = 1.f / sampleRate;
     const int maxP = (int)(sampleRate / std::max(minHz, 5.f)) + 8;
-    const int nB = nextPow2(maxP + 4), nN = nextPow2((int)(0.32f * (float)maxP) + 8), nM = nextPow2((int)(0.6f * (float)maxP) + 8);
+    // bridge segment: up to a period; agraffe segment: strike <= 0.3 of the period; preparation segment (one way):
+    // (0.48 - strike) / 2 of the period at most
+    const int nB = nextPow2(maxP + 4), nN = nextPow2((int)(0.32f * (float)maxP) + 8), nM = nextPow2((int)(0.25f * (float)maxP) + 8);
     if ((int)ringB_.size() != nB * 4) ringB_.assign((size_t)nB * 4, 0.f);
     if ((int)ringN_.size() != nN * 4) ringN_.assign((size_t)nN * 4, 0.f);
     if ((int)ringMf_.size() != nM * 4) ringMf_.assign((size_t)nM * 4, 0.f);
@@ -729,9 +731,9 @@ void Voice::render(int n, const VoiceBus& bus) {
     } else {
         quiet_ = 0;
     }
-    // below -110 dBFS for 3 s: nothing audible is left
-    if (rms < 3e-6f && hamState_ == kHamIdle) {
-        if (++faint_ > (int)(3.f * fs_ / (float)n)) {
+    // below -120 dBFS for 4 s: nothing audible is left
+    if (rms < 1e-6f && hamState_ == kHamIdle) {
+        if (++faint_ > (int)(4.f * fs_ / (float)n)) {
             reset();
             return;
         }

@@ -804,6 +804,35 @@ void testDecay() {
 }
 
 // ---------------------------------------------------------------------------
+/// Hammer force pulses (docs/piano/marteau.csv): total force on the strings, from the first contact.
+void testHammer() {
+    std::printf("\n== Hammer force pulses (docs/piano/marteau.csv)\n");
+    FILE* f = csv("marteau.csv", "modele,note,velocite,t_ms,force_N");
+    std::vector<float> buf(960);
+    struct C { int m, note; float vel; };
+    const C cs[] = {{0, 36, 0.3f}, {0, 36, 0.8f}, {0, 60, 0.3f}, {0, 60, 0.8f}, {0, 84, 0.3f}, {0, 84, 0.8f}, {0, 96, 0.8f},
+                    {3, 60, 0.3f}, {3, 60, 0.8f}};
+    for (const C& c : cs) {
+        std::fill(buf.begin(), buf.end(), 0.f);
+        Voice::debugForce = buf.data();
+        Voice::debugForceLen = (int)buf.size();
+        Rig rig(1);
+        cleanRig(rig, c.m);
+        rig.on(0.0, (float)c.note, c.vel);
+        std::vector<float> L, R;
+        rig.render(0.05, L, R);
+        Voice::debugForce = nullptr;
+        float pk = 0.f;
+        for (size_t i = 0; i < 480; ++i) {
+            pk = std::max(pk, buf[i]);
+            if (f) std::fprintf(f, "%s,%d,%.1f,%.4f,%.4f\n", kShort[c.m], c.note, c.vel, (double)i / 48.0, buf[i]);
+        }
+        std::printf("  %-8s n %d v %.1f: peak force %.1f N\n", kShort[c.m], c.note, c.vel, pk);
+    }
+    if (f) std::fclose(f);
+}
+
+// ---------------------------------------------------------------------------
 /// Levels: a single note at velocity 0.8 (default parameters, Life 0) should peak around -15 dBFS over the whole
 /// range; "calib" prints the per-register trim table for PianoModels.cpp (added to the current one).
 void testLevels(bool calib) {
@@ -1147,10 +1176,10 @@ void testCpu() {
     FILE* f = csv("cpu.csv", "cas,qualite,pourcent_coeur");
     struct Case { const char* name; int model, quality; float pedal; int notes; };
     const Case cases[] = {
-        {"Concert Grand, pedal", kConcertGrand, 1, 100.f, 8}, {"Concert Grand, pedal", kConcertGrand, 0, 100.f, 8},
-        {"Concert Grand, no pedal", kConcertGrand, 1, 0.f, 8}, {"Felt Upright, pedal", kFeltUpright, 1, 100.f, 8},
-        {"Prepared, pedal", kPrepared, 1, 100.f, 8}, {"32 notes, pedal", kConcertGrand, 1, 100.f, 32},
-        {"32 notes, pedal", kConcertGrand, 0, 100.f, 32},
+        {"Concert Grand - pedal", kConcertGrand, 1, 100.f, 8}, {"Concert Grand - pedal", kConcertGrand, 0, 100.f, 8},
+        {"Concert Grand - no pedal", kConcertGrand, 1, 0.f, 8}, {"Felt Upright - pedal", kFeltUpright, 1, 100.f, 8},
+        {"Prepared - pedal", kPrepared, 1, 100.f, 8}, {"32 notes - pedal", kConcertGrand, 1, 100.f, 32},
+        {"32 notes - pedal", kConcertGrand, 0, 100.f, 32},
     };
     const float chord8[8] = {36.f, 40.f, 43.f, 48.f, 52.f, 55.f, 60.f, 64.f};
     for (const Case& c : cases) {
@@ -1595,6 +1624,7 @@ int main(int argc, char** argv) {
     run("glide", testGlide);
     run("decay", testDecay);
     run("velocity", testVelocity);
+    run("hammer", testHammer);
     run("levels", [] { testLevels(false); });
     run("organic", testOrganic);
     run("balance", testBalance);

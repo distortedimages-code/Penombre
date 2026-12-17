@@ -139,7 +139,7 @@ void Sympathetic::process(const float* in, float level, int n, float* const* zon
     }
     in = x;
     const bool driven = level > 0.f && inPeak * level * 1e-3f > 1e-10f;
-    const float dcK = 1.f - std::exp(-kTwoPi * 3.f / fs_);
+    const float dcBlk = 1.f - std::exp(-kTwoPi * 3.f * (float)n / fs_);
     const float dstep = (float)n / (0.02f * fs_);  // damper ramp: 20 ms
     for (int i = 0; i < kStrings; i += step_) {
         // damper ramp
@@ -178,27 +178,50 @@ void Sympathetic::process(const float* in, float level, int n, float* const* zon
         const float wa = zw_[i][za], wb = zw_[i][za + 1];
         float* zA = zones[za];
         float* zB = zones[za + 1];
-        float e = 0.f, dc = dc_[i];
-        const float dck = dcK;
+        float sum = 0.f, sum2 = 0.f;
         uint32_t w = w0;
-        for (int t = 0; t < n; ++t) {
-            if (glideLeft_[i] > 0) { D += delayStep_[i]; --glideLeft_[i]; }
-            const float fd = D;
-            const int di = (int)fd;
-            const float fr = fd - (float)di;
-            const float x0 = b[(w - (uint32_t)di) & m], x1 = b[(w - (uint32_t)di - 1u) & m];
-            const float arr = x0 + (x1 - x0) * fr;     // wave back at the bridge
-            y1 = b0 * arr - a1 * y1;                    // losses (damper included)
-            const float r = y1 + drive * in[t];         // reflected + bridge motion
-            b[w & m] = r;
-            const float o = zo * (arr + r) * og;
-            og += ostep;
-            zA[t] += o * wa;
-            zB[t] += o * wb;
-            dc += dck * (r - dc);
-            e = std::max(e, std::fabs(r - dc));
-            ++w;
+        if (glideLeft_[i] > 0 || ostep != 0.f) {
+            // retuning or muting: per-sample delay and output gain
+            for (int t = 0; t < n; ++t) {
+                if (glideLeft_[i] > 0) { D += delayStep_[i]; --glideLeft_[i]; }
+                const int di = (int)D;
+                const float fr = D - (float)di;
+                const float x0 = b[(w - (uint32_t)di) & m], x1 = b[(w - (uint32_t)di - 1u) & m];
+                const float arr = x0 + (x1 - x0) * fr;     // wave back at the bridge
+                y1 = b0 * arr - a1 * y1;                    // losses (damper included)
+                const float r = y1 + drive * in[t];         // reflected + bridge motion
+                b[w & m] = r;
+                const float o = zo * (arr + r) * og;
+                og += ostep;
+                zA[t] += o * wa;
+                zB[t] += o * wb;
+                sum += r;
+                sum2 += r * r;
+                ++w;
+            }
+        } else {
+            const int di = (int)D;
+            const float fr = D - (float)di;
+            const float g = zo * og, ga = g * wa, gb = g * wb;
+            uint32_t rd = w - (uint32_t)di;
+            for (int t = 0; t < n; ++t, ++w, ++rd) {
+                const float x0 = b[rd & m], x1 = b[(rd - 1u) & m];
+                const float arr = x0 + (x1 - x0) * fr;
+                y1 = b0 * arr - a1 * y1;
+                const float r = y1 + drive * in[t];
+                b[w & m] = r;
+                const float o = arr + r;
+                zA[t] += o * ga;
+                zB[t] += o * gb;
+                sum += r;
+                sum2 += r * r;
+            }
         }
+        // AC level of the block around the slow mean (the loop's DC mode is inaudible)
+        const float mean = sum / (float)n;
+        float dc = dc_[i] + dcBlk * (mean - dc_[i]);
+        const float var = sum2 / (float)n - 2.f * dc * mean + dc * dc;
+        const float e = std::sqrt(std::max(0.f, var)) * 1.5f;
         dc_[i] = flushDenorm(dc);
         out_[i] = outT;
         y1_[i] = flushDenorm(y1);
