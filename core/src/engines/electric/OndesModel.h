@@ -71,6 +71,8 @@ public:
     void allNotesOff(bool hard);
     void expression(float note, float pressure, float timbre, float bend);
     void setHarmony(const float* chord, int nChord, const float* scale, int nScale, float period);
+    /// Slow tuning drift of the beat-frequency oscillator (cents), from the instrument's drift.
+    void setDrift(float cents) { driftCents_ = cents; }
     /// Adds n (<= kOndesBlock) stereo samples.
     void render(int n, float* L, float* R);
     bool silent() const;
@@ -127,21 +129,19 @@ private:
     Biquad prHp_, prPk_, prLp_, paHp_, paLp_, paPk_, meHp_, mePk_;
     float toneApplied_ = 99.f;
     PString str_[kPalme];
-    int nStr_ = kPalme;
     float chord_[12] = {}, scale_[16] = {}, period_ = 12.f;
     int nChord_ = 0, nScale_ = 0;
-    bool harmDirty_ = true, palmeModeApplied_ = false, palmeInit_ = false;
+    bool harmDirty_ = true, palmeInit_ = false;
     float palmeDecayApplied_ = -1.f;
     // gong
     int nGong_ = kGong;
     float gongF_[kGong] = {}, gq_[kGong] = {}, gp_[kGong] = {}, ga2_[kGong] = {}, gA_[kGong] = {}, gb_[kGong] = {},
           gL_[kGong] = {}, gR_[kGong] = {}, gnl_[kGong] = {}, gw_[kGong] = {}, gRr_[kGong] = {};
     float stretch_ = 0.f, riseApplied_ = 1.f, vLp_ = 0.f, vA_ = 0.1f;
-    float energy_ = 0.f, quiet_ = 0.f;
+    float quiet_ = 0.f, driftCents_ = 0.f;
     float dispLp_ = 0.f, dispA_ = 0.01f;   // the plate's displacement under the transducer (Metallique)
     float sP_ = 0.f, sPa_ = 0.f, sM_ = 0.f, sTone_ = 0.f, sDrive_ = 0.f, sGong_ = 0.f;  // smoothed mix settings
     uint32_t seed_ = 1u;
-    Rng nz_{0x51F15EEDu};
     float buf_[kOndesBlock] = {};
 };
 

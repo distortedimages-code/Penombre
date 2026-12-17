@@ -112,7 +112,7 @@ private:
     // hammer
     bool contact_ = false, arrived_ = false;
     int wait_ = 0, cCount_ = 0, sepCount_ = 0;
-    float hm_ = 0.01f, K_ = 1e9f, pw_ = 2.5f, lam_ = 0.3f, sideAmt_ = 0.f;
+    float hm_ = 0.01f, K_ = 1e9f, pw_ = 2.5f, lam_ = 0.3f;
     float y0_ = 0.f, y1_ = 0.f, psi_ = 0.f, etaPrev_ = 0.f, Ac_ = 0.f, startSpeed_ = 0.f;
     float cTime_ = 0.f, cPeak_ = 0.f, tipPeak_ = 0.f;
     // pickup

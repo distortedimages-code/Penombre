@@ -106,7 +106,7 @@ private:
     float p_[kNumParams] = {};
     int model_ = 0;
     Organic organic_;
-    Drift tube_, motor_;
+    Drift tube_, motor_, osc_;   // tube warmth, tonewheel motor, the Ondes' oscillator
     // struck models
     electric::TineVoice pool_[kPool];
     Slot slot_[kMaxVoices];

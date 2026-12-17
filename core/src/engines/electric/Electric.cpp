@@ -157,6 +157,7 @@ void Electric::setInstanceSeed(uint32_t seed) {
     if (prepared_) {
         tube_.prepare(fs_, 0.07f, seed ^ 0x7B0Eu);
         motor_.prepare(fs_, 0.05f, seed ^ 0x307Bu);
+        osc_.prepare(fs_, 0.03f, seed ^ 0x05C1u);
     }
 }
 
@@ -176,6 +177,7 @@ void Electric::prepare(double sampleRate, int maxBlock) {
     dcR_.prepare(fs_, 8.f);
     tube_.prepare(fs_, 0.07f, seed_ ^ 0x7B0Eu);
     motor_.prepare(fs_, 0.05f, seed_ ^ 0x307Bu);
+    osc_.prepare(fs_, 0.03f, seed_ ^ 0x05C1u);
     organ_.setInstance(seed_ * 0x9E3779B9u + 0x0A6Au);
     ondes_.setInstance(seed_ * 0x85EBCA6Bu + 0x0DE5u);
     prepared_ = true;
@@ -295,7 +297,7 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
     const bool reed = model == kReedPiano, bellM = model == kBellTines;
     // ---- strike point along the tine / reed (from the clamp)
     float xi = reed ? 0.25f + 0.4f * strike : (bellM ? 0.2f + 0.4f * strike : 0.07f + 0.2f * strike);
-    xi = clampf(xi + (bellM ? 0.8f : 2.f) * v.position, 0.03f, 0.92f);
+    xi = clampf(xi + (bellM ? 0.8f : 0.5f) * v.position, 0.03f, 0.92f);
     float phi[kBeamModes], M[kBeamModes];
     for (int m = 0; m < kBeamModes; ++m) {
         phi[m] = shapeAt(K, m, xi);
@@ -356,7 +358,7 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
     }
     S.n = n;
     // ---- hammer
-    const float hardF = std::pow(4.f, 2.f * hard - 1.f) * std::exp(3.f * v.hardness);
+    const float hardF = std::pow(4.f, 2.f * hard - 1.f) * std::exp(1.5f * v.hardness);
     if (reed) {
         S.hMass = clampf(0.008f * std::exp2(-0.25f * oct), 0.003f, 0.02f);
         S.K = 2e8f * std::exp2(0.8f * oct) * hardF;   // felt
@@ -570,6 +572,7 @@ void Electric::process(float* outL, float* outR, int numSamples) {
         const float life = organic_.life();
         const float warm = tube_.tick(n) * life;
         organ_.setMotor(2.5e-4f * motor_.tick(n) * life);
+        ondes_.setDrift((0.4f + 2.5f * organic_.wear()) * osc_.tick(n) * life);
         const bool fadingPost = postX_ < 1.f;
         for (int c = 0; c < 2; ++c) {
             if (c != postCur_ && !fadingPost) continue;

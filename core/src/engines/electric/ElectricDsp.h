@@ -104,13 +104,6 @@ private:
     TubeStage tube_;
 };
 
-/// Linear ramp of a control value across a block (no zipper noise on per-sample paths).
-struct Ramp {
-    float v = 0.f, step = 0.f;
-    void begin(float target, int n) { step = n > 0 ? (target - v) / (float)n : 0.f; }
-    void snap(float x) { v = x; step = 0.f; }
-    inline float next() { v += step; return v; }
-};
 
 }  // namespace electric
 }  // namespace pnb

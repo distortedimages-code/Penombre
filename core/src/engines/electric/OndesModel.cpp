@@ -15,7 +15,7 @@ constexpr float kOutGain = 0.30f;      // calibration: velocity 0.8, Principal, 
 constexpr float kGongGain = 0.7f;
 constexpr float kGongIn = 20.f;      // resonant gain of one mode (a harmonic exactly on it)
 constexpr int kGongLow = 6, kGongMid = 18;  // the cascade: low modes -> middle and high, middle -> high
-constexpr float kGongNl = 14.f, kGongDisp = 3.f, kGongDirect = 0.8f;
+constexpr float kGongNl = 10.f, kGongDisp = 3.f, kGongDirect = 0.8f;
 constexpr float kPalmeGain = 0.55f;
 inline float smooth01(float x) { x = clampf(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
 }  // namespace
@@ -108,7 +108,6 @@ void OndesSynth::reset() {
     }
     palmeInit_ = false;
     harmDirty_ = true;
-    energy_ = 0.f;
     quiet_ = 1.f;
 }
 
@@ -372,7 +371,7 @@ void OndesSynth::renderVoice(Voice& vo, int n, float* out) {
         const float depth = set_.vibDepth * 42.f * vo.depthVar * std::max(0.f, 1.f + 0.22f * life * vo.n2) * vo.vibFade * (1.f - 0.8f * sliding);
         const float vib = depth * (std::sin(kTwoPi * vo.vibPh) + 0.12f * std::sin(2.f * kTwoPi * vo.vibPh));
         const float tremor = 0.6f * life * vo.n3;
-        const float pitchNow = vo.pitch + vo.bend + (vo.land + vib + tremor) * 0.01f;
+        const float pitchNow = vo.pitch + vo.bend + (vo.land + vib + tremor + driftCents_) * 0.01f;
         const float f0 = midiToHz(pitchNow);
         const float dth = kTwoPi * f0 * k_;
         const float dc = std::cos(dth), ds = std::sin(dth);
@@ -581,7 +580,6 @@ void OndesSynth::render(int n, float* L, float* R) {
             }
         }
     }
-    energy_ = peak;
     if (!any && peak < 2e-6f) quiet_ += (float)n * k_;
     else quiet_ = 0.f;
 }

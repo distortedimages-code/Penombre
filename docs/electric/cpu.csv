@@ -1,0 +1,13 @@
+case,quality,percent
+tine piano, 8 held notes,High,1.037
+tine piano, 8 held notes,Eco,0.536
+reed piano, 8 held notes,High,1.248
+reed piano, 8 held notes,Eco,0.645
+bell tines, 8 held notes,High,1.045
+bell tines, 8 held notes,Eco,0.548
+organ, 4-note chord, full drawbars, perc, C3,High,1.875
+organ, 4-note chord, full drawbars, perc, C3,Eco,1.086
+organ, 8-note chord, 888000000, C3,High,3.185
+organ, 8-note chord, 888000000, C3,Eco,1.892
+ondes, solo, Principal + Palme + Metallique,High,2.360
+ondes, solo, Principal + Palme + Metallique,Eco,1.116

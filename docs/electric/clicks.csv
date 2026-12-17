@@ -1,0 +1,15 @@
+case,db
+tine: release (damper),0.03
+tine: voice stealing (excess),0.26
+tine: parameter jumps,0.15
+reed: release (damper),0.00
+reed: voice stealing (excess),0.04
+reed: parameter jumps,2.21
+bell: release (damper),0.05
+bell: voice stealing (excess),0.17
+bell: parameter jumps,0.26
+organ, Key click 0: key down / up,3.44
+organ click 100,51.71
+organ: drawbar / parameter jumps (excess),1.97
+ondes: glides, release, parameter jumps,2.08
+model change while sounding,5.61

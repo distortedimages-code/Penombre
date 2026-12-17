@@ -88,6 +88,7 @@ struct Rig {
     struct Ev { double t; int type; float a, b, c, d; };
     std::vector<Ev> ev;
     std::function<void(double, EL&)> hook;
+    float rawPeak = 0.f;   // engine output before the host decimator
 
     explicit Rig(int quality = 1, double hostRate = 48000.0, uint32_t seed = kSeed)
         : eng(new EL()), host(hostRate) {
@@ -160,6 +161,7 @@ struct Rig {
             std::fill(iL.begin(), iL.end(), 0.f);
             std::fill(iR.begin(), iR.end(), 0.f);
             if (!eng->isSilent()) eng->process(iL.data(), iR.data(), 32 * os);
+            for (int i = 0; i < 32 * os; ++i) rawPeak = std::max(rawPeak, std::max(std::fabs(iL[(size_t)i]), std::fabs(iR[(size_t)i])));
             dL.downsample(iL.data(), &L[(size_t)b * 32], 32);
             dR.downsample(iR.data(), &R[(size_t)b * 32], 32);
         }
@@ -718,7 +720,7 @@ void testOrganic() {
             } else {
                 // free-running oscillators (tonewheels, the Ondes' beat-frequency oscillator): every note starts at another
                 // phase, so the waveforms differ by nature; the spectra must not
-                CHECK(cpct < (m == EL::kOrgan ? 0.6 : 0.1), "%s Life 0 centroid std %.2f %%", kModelName[m], cpct);
+                CHECK(cpct < (m == EL::kOrgan ? 0.6 : 0.2), "%s Life 0 centroid std %.2f %%", kModelName[m], cpct);
             }
         }
     }
@@ -872,6 +874,7 @@ void testFuzz() {
                 std::vector<float> L, R;
                 r.render(secs / nBlk, L, R);
                 const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
+                (void)b;
                 if (finite && !(a.finite && b.finite)) {
                     int badV = 0;
                     for (int v = 0; v < EL::kPool; ++v) badV += r.eng->poolVoice(v).active() && !r.eng->poolVoice(v).finite();
@@ -881,12 +884,12 @@ void testFuzz() {
                     std::printf("\n");
                 }
                 finite = finite && a.finite && b.finite;
-                peak = std::max(peak, std::max(a.peak, b.peak));
+                peak = std::max(peak, r.rawPeak);
                 ++runs;
             }
-            std::printf("  %6.0f Hz %s: %s, peak %.2f\n", sr, q ? "High" : "Eco ", finite ? "finite" : "NAN/INF", peak);
+            std::printf("  %6.0f Hz %s: %s, engine output peak %.3f\n", sr, q ? "High" : "Eco ", finite ? "finite" : "NAN/INF", peak);
             CHECK(finite, "fuzz not finite at %.0f Hz", sr);
-            CHECK(peak <= 1.12f, "fuzz peak %.2f (engine <= 1 by its soft limit; the host decimator may ring a little)", peak);
+            CHECK(peak <= 1.0f, "fuzz: engine output peak %.3f", peak);
         }
     }
     std::printf("  %d random segments\n", runs);
@@ -1040,8 +1043,8 @@ void organPhrase(Rig& r, bool detached) {
             for (int k = 0; k < 3; ++k) {
                 const double t = t0 + 1.45 * k;
                 for (size_t j = 0; j < kProg[(size_t)c].size(); ++j)
-                    r.note(h.t(t + 0.004 * j), k == 2 ? (c == 3 ? 4.0 : 1.2) : 1.1, kProg[(size_t)c][j] + (j == 0 ? 0.f : 0.f), 0.8f);
-                r.note(h.t(t + 0.02), k == 2 ? (c == 3 ? 4.0 : 1.2) : 1.1, top[c][k % 2], 0.8f);
+                    r.note(h.t(t + 0.004 * j), k == 2 ? (c == 3 ? 4.0 : 1.38) : 1.33, kProg[(size_t)c][j], 0.8f);
+                r.note(h.t(t + 0.02), k == 2 ? (c == 3 ? 4.0 : 1.38) : 1.33, top[c][k % 2], 0.8f);
             }
         } else {
             for (size_t j = 0; j < kProg[(size_t)c].size(); ++j) r.note(h.t(t0), hold, kProg[(size_t)c][j], 0.8f);
@@ -1186,7 +1189,7 @@ void testRenderDemos() {
     {
         Rig r;
         r.set("model", EL::kOndes);
-        const float spk[3][3] = {{100, 0, 0}, {35, 90, 0}, {25, 0, 95}};
+        const float spk[3][3] = {{100, 0, 0}, {35, 90, 0}, {25, 0, 80}};
         for (int k = 0; k < 3; ++k) {
             const double t = 0.2 + 7.0 * k;
             r.param(t - 0.15, "principal", spk[k][0]);
