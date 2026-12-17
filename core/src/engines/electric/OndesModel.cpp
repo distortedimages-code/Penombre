@@ -91,6 +91,7 @@ void OndesSynth::setInstance(uint32_t seed) {
 void OndesSynth::reset() {
     for (auto& v : vo_) v = Voice{};
     for (int i = 0; i < kGong; ++i) gq_[i] = gp_[i] = 0.f;
+    sP_ = set_.principal; sPa_ = set_.palme; sM_ = set_.metal; sTone_ = set_.tone; sDrive_ = set_.drive; sGong_ = set_.gong;
     prHp_.reset(); prPk_.reset(); prLp_.reset(); paHp_.reset(); paLp_.reset(); paPk_.reset(); meHp_.reset(); mePk_.reset();
     for (auto& s : str_) {
         std::memset(s.buf, 0, sizeof(s.buf));
@@ -111,11 +112,6 @@ void OndesSynth::set(const OndesSettings& s) {
         palmeDecayApplied_ = s.palmeDecay;
         for (auto& st : str_)
             if (!st.retune) tuneString(st, st.pitch);
-    }
-    if (std::fabs(s.tone - toneApplied_) > 1e-3f) {
-        toneApplied_ = s.tone;
-        prLp_.set(Biquad::LowPass, 7500.f * std::exp2(1.2f * s.tone), 0.75f, 0.f, fs_);
-        prPk_.set(Biquad::Peak, 2400.f, 1.2f, 2.5f + 3.f * s.tone, fs_);
     }
 }
 
@@ -379,13 +375,29 @@ void OndesSynth::renderVoice(Voice& vo, int n, float* out) {
         int H = 0;
         for (int h = 0; h < kOHarm; ++h) {
             const float fh = f0 * (float)(h + 1);
-            if (fh >= nyq) break;
-            const float lim = clampf((nyq - fh) / (0.08f * fs_), 0.f, 1.f);
-            const float g = std::exp2(slope * log2n_[h + 1]) * lim * waveAmp(w, h, f0) * norm_[w];
+            float g = 0.f;
+            if (fh < nyq) {
+                const float lim = clampf((nyq - fh) / (0.08f * fs_), 0.f, 1.f);
+                g = std::exp2(slope * log2n_[h + 1]) * lim * waveAmp(w, h, f0) * norm_[w];
+                H = h + 1;
+            }
             a[h] = tabS_[w][h] * g;
             b[h] = tabC_[w][h] * g;
-            H = h + 1;
         }
+        // a change of wave or brightness glides over the sub-block (the timbre switches are not clicks)
+        const int Hm = std::max(H, vo.hN);
+        float da[kOHarm], db[kOHarm], ca[kOHarm], cb[kOHarm];
+        const float invM = 1.f / (float)m;
+        for (int h = 0; h < Hm; ++h) {
+            da[h] = (a[h] - vo.hA[h]) * invM;
+            db[h] = (b[h] - vo.hB[h]) * invM;
+            ca[h] = vo.hA[h];
+            cb[h] = vo.hB[h];
+            vo.hA[h] = a[h];
+            vo.hB[h] = b[h];
+        }
+        for (int h = Hm; h < kOHarm; ++h) { vo.hA[h] = a[h]; vo.hB[h] = b[h]; }
+        vo.hN = H;
         // breath band (follows the pitch)
         const float bw = std::tan(kPi * std::min(2.f * f0, 0.4f * fs_) * k_);
         const float bk = 1.f / 3.f, ba1 = 1.f / (1.f + bw * (bw + bk)), ba2 = bw * ba1, ba3 = bw * ba2;
@@ -400,8 +412,10 @@ void OndesSynth::renderVoice(Voice& vo, int n, float* out) {
             ps = ps * dc + pc * ds;
             pc = nc;
             float zr = pc, zi = ps, acc2 = 0.f;
-            for (int h = 0; h < H; ++h) {
-                acc2 += a[h] * zi + b[h] * zr;
+            for (int h = 0; h < Hm; ++h) {
+                ca[h] += da[h];
+                cb[h] += db[h];
+                acc2 += ca[h] * zi + cb[h] * zr;
                 const float r2 = zr * pc - zi * ps;
                 zi = zr * ps + zi * pc;
                 zr = r2;
@@ -434,24 +448,44 @@ void OndesSynth::render(int n, float* L, float* R) {
     for (auto& vo : vo_)
         if (vo.active) { renderVoice(vo, n, x); any = true; }
     if (harmDirty_) palmeTargets();
-    const float drive = set_.drive;
+    // mix settings glide over the block
+    const float a = 1.f - std::exp(-(float)n / (0.01f * fs_));
+    const float P0 = sP_, Pa0 = sPa_, M0 = sM_, D0 = sDrive_, G0 = sGong_;
+    sP_ += a * (set_.principal - sP_);
+    sPa_ += a * (set_.palme - sPa_);
+    sM_ += a * (set_.metal - sM_);
+    sDrive_ += a * (set_.drive - sDrive_);
+    sGong_ += a * (set_.gong - sGong_);
+    sTone_ += a * (set_.tone - sTone_);
+    if (std::fabs(sTone_ - toneApplied_) > 2e-3f) {
+        toneApplied_ = sTone_;
+        prLp_.set(Biquad::LowPass, 7500.f * std::exp2(1.2f * sTone_), 0.75f, 0.f, fs_);
+        prPk_.set(Biquad::Peak, 2400.f, 1.2f, 2.5f + 3.f * sTone_, fs_);
+    }
+    const float invN = 1.f / (float)n;
+    const float dP = (sP_ - P0) * invN, dPa = (sPa_ - Pa0) * invN, dM = (sM_ - M0) * invN;
+    const float drive = 0.5f * (D0 + sDrive_);
     const float gDrv = 1.f + 4.f * drive * drive;
     const float gOut = kOutGain / std::pow(gDrv, 0.75f);
-    const float P = set_.principal, Pa = set_.palme, M = set_.metal;
-    const float gamma = 6.f * set_.gong * set_.gong + 0.4f * set_.gong;
+    const float gg = 0.5f * (G0 + sGong_);
+    const float gamma = 6.f * gg * gg + 0.4f * gg;
+    float P = P0, Pa = Pa0, M = M0;
     float peak = 0.f;
     for (int i = 0; i < n; ++i) {
+        P += dP;
+        Pa += dPa;
+        M += dM;
         // the drive of the loudspeakers: their cones and the gong's coil reach their excursion limits
         const float xd = fastTanh(x[i] * gDrv) * gOut;
         float l = 0.f, r = 0.f;
-        if (P > 0.f) {
+        {
             const float y = prLp_.tick(prPk_.tick(prHp_.tick(xd)));
             l += y * P * 0.95f;
             r += y * P * 0.86f;
         }
         // Palme: the speaker drives the soundboard and its strings
         {
-            const float u = paLp_.tick(paHp_.tick(xd)) * (Pa > 0.f ? 1.f : 0.f);
+            const float u = paLp_.tick(paHp_.tick(xd)) * Pa;
             float sl = 0.f, sr = 0.f;
             for (int s = 0; s < kPalme; ++s) {
                 PString& st = str_[s];
@@ -467,12 +501,12 @@ void OndesSynth::render(int n, float* L, float* R) {
                 sr += o * st.gm * st.panR;
             }
             const float d = paPk_.tick(u) * 0.35f;
-            l += Pa * (sl * kPalmeGain + d);
-            r += Pa * (sr * kPalmeGain + d * 0.8f);
+            l += sl * kPalmeGain + Pa * d;
+            r += sr * kPalmeGain + Pa * d * 0.8f;
         }
         // Metallique: transducer -> gong modes (+ the low modes' stretching feeding the high ones)
         {
-            const float v = meHp_.tick(xd) * (M > 0.f ? 1.f : 0.f);
+            const float v = meHp_.tick(xd) * M;
             float wsum = 0.f;
             for (int g = 0; g < 6; ++g) wsum += gw_[g] * gq_[g];
             const float fnl = gamma * wsum * wsum * 40.f;
@@ -485,8 +519,8 @@ void OndesSynth::render(int n, float* L, float* R) {
                 gr += gR_[g] * p;
             }
             const float d = mePk_.tick(v) * 0.18f;
-            l += M * (gl * kGongGain + d);
-            r += M * (gr * kGongGain + d);
+            l += gl * kGongGain + M * d;
+            r += gr * kGongGain + M * d;
         }
         L[i] += l;
         R[i] += r;

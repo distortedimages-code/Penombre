@@ -298,7 +298,7 @@ void TonewheelOrgan::render(int n, float* mono) {
     }
     const float leakScale = 0.25f + 1.6f * set_.leakage;
     const double revPerSample = kMotorRevPerSec * motor_ / (double)fs_;
-    const float invN = 1.f / (float)n;
+    const float gA = 1.f - std::exp(-1.f / (0.012f * fs_));  // a drawbar takes a hand's movement to move
     float percBuf[kOBlock];
     std::fill(percBuf, percBuf + n, 0.f);
     for (auto& nt : notes_) {
@@ -343,7 +343,7 @@ void TonewheelOrgan::render(int n, float* mono) {
                 const float c = o.c, sn = o.s;
                 o.c = c * o.cr - sn * o.sr;
                 o.s = sn * o.cr + c * o.sr;
-                o.gain += (o.gTarget - o.gain) * invN * 2.f;
+                o.gain += (o.gTarget - o.gain) * gA;
                 const float wave = sn + o.h2 * 2.f * sn * c + o.h3 * sn * (3.f - 4.f * sn * sn);
                 const int cj = j < kBars ? j : 2;
                 sum += wave * o.gain * nt.con[cj].g;

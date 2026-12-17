@@ -168,17 +168,16 @@ void Electric::prepare(double sampleRate, int maxBlock) {
     organ_.prepare(fs_);
     scanner_.prepare(fs_);
     ondes_.prepare(fs_);
-    ampL_.prepare(fs_);
-    ampR_.prepare(fs_);
+    post_[0].prepare(fs_);
+    post_[1].prepare(fs_);
+    post_[0].model = post_[1].model = -1;
+    postX_ = 1.f;
     dcL_.prepare(fs_, 8.f);
     dcR_.prepare(fs_, 8.f);
     tube_.prepare(fs_, 0.07f, seed_ ^ 0x7B0Eu);
     motor_.prepare(fs_, 0.05f, seed_ ^ 0x307Bu);
     organ_.setInstance(seed_ * 0x9E3779B9u + 0x0A6Au);
     ondes_.setInstance(seed_ * 0x85EBCA6Bu + 0x0DE5u);
-    coilApplied_ = -1.f;
-    coilModel_ = -1;
-    ampModel_ = -1;
     prepared_ = true;
     reset();
 }
@@ -190,9 +189,8 @@ void Electric::reset() {
     organ_.reset();
     scanner_.reset();
     ondes_.reset();
-    ampL_.reset();
-    ampR_.reset();
-    coilLpL_.reset(); coilLpR_.reset(); coilHpL_.reset(); coilHpR_.reset();
+    post_[0].reset();
+    post_[1].reset();
     dcL_.reset();
     dcR_.reset();
 }
@@ -523,29 +521,48 @@ bool Electric::isSilent() const {
 }
 
 // -----------------------------------------------------------------------------------------------------------------
+void Electric::Post::setModel(int m, float fs) {
+    model = m;
+    const AmpVoicing& av = m == kReedPiano ? kAmpReed : (m == kOrgan ? kAmpOrgan : (m == kBellTines ? kAmpBell : kAmpTine));
+    amp[0].setVoicing(av);
+    amp[1].setVoicing(av);
+    coil = -1.f;
+    setCoil(0.5f, fs);
+}
+
+void Electric::Post::setCoil(float c, float fs) {
+    if (std::fabs(c - coil) < 5e-4f) return;
+    coil = c;
+    const bool rd = model == kReedPiano;
+    const float fc = rd ? 5000.f * std::exp2(2.f * (c - 0.5f)) : 4200.f * std::exp2(2.2f * (c - 0.5f));
+    for (int k = 0; k < 2; ++k) {
+        coilLp[k].set(fc, rd ? 0.7f : 1.1f, fs);
+        coilHp[k].set(Biquad::HighPass, rd ? 90.f : 30.f, 0.7f, 0.f, fs);
+    }
+}
+
+// -----------------------------------------------------------------------------------------------------------------
 void Electric::process(float* outL, float* outR, int numSamples) {
     ScopedNoDenormals noDenormals;
-    // post chain settings of the current model
+    // post chain of the current model (Ondes has its own loudspeakers): a new voicing fades in on the other chain
     const int m = model_;
-    if (ampModel_ != m) {
-        const AmpVoicing& av = m == kReedPiano ? kAmpReed : (m == kOrgan ? kAmpOrgan : (m == kBellTines ? kAmpBell : kAmpTine));
-        ampL_.setVoicing(av);
-        ampR_.setVoicing(av);
-        ampModel_ = m;
+    if (m != kOndes && post_[postCur_].model != m) {
+        if (post_[postCur_].model < 0) {
+            post_[postCur_].setModel(m, fs_);
+            post_[postCur_].reset();
+            postX_ = 1.f;
+        } else {
+            postCur_ ^= 1;
+            post_[postCur_].setModel(m, fs_);
+            post_[postCur_].reset();
+            postX_ = 0.f;
+        }
     }
-    const float coil = p_[kCoil] * 0.01f;
-    if (coilModel_ != m || std::fabs(coil - coilApplied_) > 1e-3f) {
-        const bool rd = m == kReedPiano;
-        const float fc = rd ? 5000.f * std::exp2(2.f * (coil - 0.5f)) : 4200.f * std::exp2(2.2f * (coil - 0.5f));
-        for (Biquad* bq : {&coilLpL_, &coilLpR_}) bq->set(Biquad::LowPass, fc, rd ? 0.7f : 1.1f, 0.f, fs_);
-        for (Biquad* bq : {&coilHpL_, &coilHpR_}) bq->set(Biquad::HighPass, rd ? 90.f : 30.f, 0.7f, 0.f, fs_);
-        coilApplied_ = coil;
-        coilModel_ = m;
-    }
-    const float sm = 0.15f;
+    const float sm = 1.f - std::exp(-(float)numSamples / (0.012f * fs_));  // knobs glide (12 ms)
     sDrive_ += sm * (p_[kDrive] * 0.01f - sDrive_);
     sTone_ += sm * (p_[kTone] * 0.01f - sTone_);
     sSpeaker_ += sm * (p_[kSpeaker] * 0.01f - sSpeaker_);
+    sCoil_ += sm * (p_[kCoil] * 0.01f - sCoil_);
     int pos = 0;
     while (pos < numSamples) {
         const int n = std::min(64, numSamples - pos);
@@ -553,39 +570,58 @@ void Electric::process(float* outL, float* outR, int numSamples) {
         const float life = organic_.life();
         const float warm = tube_.tick(n) * life;
         organ_.setMotor(2.5e-4f * motor_.tick(n) * life);
-        ampL_.set(sDrive_, sTone_, sSpeaker_, 0.06f * warm);
-        ampR_.set(sDrive_, sTone_, sSpeaker_, 0.06f * warm);
+        const bool fadingPost = postX_ < 1.f;
+        for (int c = 0; c < 2; ++c) {
+            if (c != postCur_ && !fadingPost) continue;
+            Post& po = post_[c];
+            if (po.model < 0) continue;
+            po.setCoil(sCoil_, fs_);
+            po.amp[0].set(sDrive_, sTone_, sSpeaker_, 0.06f * warm, n);
+            po.amp[1].set(sDrive_, sTone_, sSpeaker_, 0.06f * warm, n);
+        }
         std::fill(mixL_, mixL_ + n, 0.f);
         std::fill(mixR_, mixR_ + n, 0.f);
+        std::fill(orgBuf_, orgBuf_ + n, 0.f);
         bool anyTine = false;
         for (auto& v : pool_)
             if (v.active()) { v.render(n, mixL_, mixR_); anyTine = true; }
-        bool anyAmp = anyTine;
-        if (anyTine) {
-            for (int i = 0; i < n; ++i) {
-                mixL_[i] = coilLpL_.tick(coilHpL_.tick(mixL_[i]));
-                mixR_[i] = coilLpR_.tick(coilHpR_.tick(mixR_[i]));
-            }
-        }
-        if (!organ_.silent() || m == kOrgan) {
-            std::fill(orgBuf_, orgBuf_ + n, 0.f);
-            if (!organ_.silent()) organ_.render(n, orgBuf_);
+        const bool anyOrgan = !organ_.silent();
+        if (anyOrgan) {
+            organ_.render(n, orgBuf_);
             scanner_.process(orgBuf_, n);
-            for (int i = 0; i < n; ++i) { mixL_[i] += orgBuf_[i]; mixR_[i] += orgBuf_[i]; }
-            anyAmp = true;
         }
+        const bool anyAmp = anyTine || anyOrgan;
         if (anyAmp || tailL_ > 1e-6f) {
             float t = 0.f;
+            const float x0 = postX_;
+            postX_ = std::min(1.f, postX_ + (float)n / (0.02f * fs_));
+            const float dx = (postX_ - x0) / (float)n;
+            Post& A = post_[postCur_];
+            Post& B = post_[postCur_ ^ 1];
+            const bool useB = x0 < 1.f && B.model >= 0;
+            float x = x0;
             for (int i = 0; i < n; ++i) {
-                mixL_[i] = ampL_.tick(mixL_[i]);
-                mixR_[i] = ampR_.tick(mixR_[i]);
-                t = std::max(t, std::fabs(mixL_[i]) + std::fabs(mixR_[i]));
+                x += dx;
+                const float tl = mixL_[i], tr = mixR_[i], o = orgBuf_[i];
+                float l = A.amp[0].tick(A.coilLp[0].tick(A.coilHp[0].tick(tl)).lp + o);
+                float r = A.amp[1].tick(A.coilLp[1].tick(A.coilHp[1].tick(tr)).lp + o);
+                if (useB) {
+                    const float lb = B.amp[0].tick(B.coilLp[0].tick(B.coilHp[0].tick(tl)).lp + o);
+                    const float rb = B.amp[1].tick(B.coilLp[1].tick(B.coilHp[1].tick(tr)).lp + o);
+                    const float xc = clampf(x, 0.f, 1.f);
+                    const float ga = std::sqrt(xc), gb = std::sqrt(1.f - xc);
+                    l = l * ga + lb * gb;
+                    r = r * ga + rb * gb;
+                }
+                mixL_[i] = l;
+                mixR_[i] = r;
+                t = std::max(t, std::fabs(l) + std::fabs(r));
             }
             tailL_ = anyAmp ? 1.f : t;
         }
         if (!ondes_.silent()) ondes_.render(n, mixL_, mixR_);
         const float l0 = level_;
-        level_ += 0.2f * (levelTarget_ - level_);
+        level_ += (1.f - std::exp(-(float)n / (0.01f * fs_))) * (levelTarget_ - level_);
         const float dl = (level_ - l0) / (float)n;
         float lv = l0;
         const float trim = measureTrim;
@@ -601,8 +637,8 @@ void Electric::process(float* outL, float* outR, int numSamples) {
         bool any = !organ_.silent() || !ondes_.silent();
         for (const auto& v : pool_) any = any || v.active();
         if (!any) {
-            coilLpL_.reset(); coilLpR_.reset(); coilHpL_.reset(); coilHpR_.reset();
-            ampL_.reset(); ampR_.reset();
+            post_[0].reset();
+            post_[1].reset();
             dcL_.reset(); dcR_.reset();
         }
     }

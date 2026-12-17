@@ -115,12 +115,25 @@ private:
     electric::TonewheelOrgan organ_;
     electric::Scanner scanner_;
     electric::OndesSynth ondes_;
-    // post: pickup coil / input stage, amplifier, level
-    Biquad coilLpL_, coilLpR_, coilHpL_, coilHpR_;
-    float coilApplied_ = -1.f;
-    int coilModel_ = -1;
-    electric::AmpChannel ampL_, ampR_;
-    int ampModel_ = -1;
+    // post: pickup coil / input stage, amplifier. Two chains: a change of model crossfades from one voicing to the
+    // other (no coefficient jump under a sounding note)
+    struct Post {
+        int model = -1;
+        Svf coilLp[2];      // the pickup's own resonance (TPT: its cutoff can move under a sound)
+        Biquad coilHp[2];
+        electric::AmpChannel amp[2];
+        float coil = -1.f;
+        void prepare(float fs) { amp[0].prepare(fs); amp[1].prepare(fs); reset(); }
+        void reset() {
+            for (int c = 0; c < 2; ++c) { coilLp[c].reset(); coilHp[c].reset(); amp[c].reset(); }
+        }
+        void setModel(int m, float fs);
+        void setCoil(float c, float fs);
+    };
+    Post post_[2];
+    int postCur_ = 0;
+    float postX_ = 1.f;   // weight of the current chain (crossfade 0 -> 1)
+    float sCoil_ = 0.5f;
     float level_ = 1.f, levelTarget_ = 1.f;
     float sDrive_ = 0.15f, sTone_ = 0.f, sSpeaker_ = 0.5f;
     DcBlocker dcL_, dcR_;
