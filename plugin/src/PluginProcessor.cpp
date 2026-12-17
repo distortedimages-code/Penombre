@@ -6,6 +6,7 @@
 #include "PenombreIr.h"
 #include "PluginEditor.h"
 #include "Scenes.h"
+#include "presets/PresetApply.h"
 #include "UiJson.h"
 #include "WebEditor.h"
 #include "libMTSClient.h"  // third_party/mts-esp (0BSD)
@@ -462,10 +463,18 @@ void PenombreProcessor::applyScene(int sceneIndex) {
         if (L.def(i).id != "g.play") setPlainValue(i, L.def(i).def);
     clearModulation();
     const pnb::Scene& sc = pnb::scene(sceneIndex);
-    for (const auto& kv : sc.values) {
-        const int i = L.indexOf(kv.first);
-        if (i >= 0) setPlainValue(i, kv.second);
+    // the engine presets the scene names, then its own values (presets/PresetApply.h)
+    for (const auto& kv : pnb::sceneChanges(engine_, sc)) setPlainValue(kv.first, kv.second);
+    juce::Array<juce::var> names;
+    for (int t = 0; t < pnb::kNumTracks; ++t) names.add(juce::var());
+    for (const auto& sp : pnb::scenePresets(sc)) {
+        auto* o = new juce::DynamicObject();
+        o->setProperty("e", juce::String::fromUTF8(pnb::engineDesc(sp.second.first).id));
+        o->setProperty("p", juce::String::fromUTF8(pnb::presetOf(sp.second.first, sp.second.second)->name));
+        names.set(sp.first, juce::var(o));
     }
+    setUiPresets(juce::JSON::toString(juce::var(names), true));
+    stateSerial.fetch_add(1);  // the interface reloads the state (values and presets)
     for (const auto& m : sc.mods) {
         const int i = L.indexOf(m.paramId);
         if (i >= 0) setModAmount(m.lfo, i, m.amount);
@@ -486,6 +495,7 @@ void PenombreProcessor::getStateInformation(juce::MemoryBlock& destData) {
             e->setAttribute("amount", (double)modAmt_[(size_t)k][(size_t)s].load());
         }
     xml->setAttribute("selectedTrack", selectedTrack.load());
+    if (uiPresets().isNotEmpty()) xml->setAttribute("uiPresets", uiPresets());  // the preset of each track
     if (hasImported_) {  // the imported Scala scale travels with the session
         auto* t = xml->createNewChildElement("TUNING");
         t->setAttribute("name", importedName_);
@@ -507,6 +517,8 @@ void PenombreProcessor::setStateInformation(const void* data, int sizeInBytes) {
         xml->removeChildElement(mods, true);
     }
     selectedTrack.store(juce::jlimit(0, pnb::kNumTracks - 1, xml->getIntAttribute("selectedTrack", 0)));
+    setUiPresets(xml->getStringAttribute("uiPresets"));
+    xml->removeAttribute("uiPresets");
     if (auto* t = xml->getChildByName("TUNING")) {
         importScala(t->getStringAttribute("scl"), t->getStringAttribute("kbm"), t->getStringAttribute("name"), false);
         xml->removeChildElement(t, true);

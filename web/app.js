@@ -32,6 +32,7 @@
     bow: { active: false, x: 0, y: 0.4, t: 0, speed: 0, pos: 0.4, pressure: 0.5, trail: [], sent: 0 }, bowOct: 0,
     lfo: 0, armed: false, mods: [new Map(), new Map(), new Map(), new Map()], modNorm: new Map(), watch: [],
     frame: null, chords: [], touch: null, octave: 4, held: new Map(), scene: 'Pénombre',
+    presets: [null, null, null, null, null, null],  // per track: { e: engine id, p: preset name } (docs/UI_BRIDGE.md)
     wf: [], wfGain: 8, lfoHist: [[], [], [], []], speedHist: [], reel: [0, 0], drawPending: false, body: null,
   };
   let post = () => {};
@@ -79,6 +80,9 @@
     n = clamp(n, 0, 1);
     if (S.norm[i] === n) return;
     const before = plain(i);
+    // switching a track's engine here starts from that engine's first preset (a raw engine is rarely beautiful)
+    const et = send && S.L ? S.L.tracks.findIndex((tk) => tk.mix + MIX.Engine === i) : -1;
+    if (et >= 0 && toPlain(i, n) !== before && presetsOf(toPlain(i, n)).length) { applyPreset(et, toPlain(i, n), firstPreset(toPlain(i, n))); return; }
     S.norm[i] = n;
     if (send) post({ type: 'param', i, v: n });
     changed(i, before !== plain(i));
@@ -89,7 +93,7 @@
   function changed(i, plainChanged) {
     const t = S.track;
     if (plainChanged && (i === si(t, SEQ.Algo) || i === mi(t, MIX.Engine))) { buildPage(); }
-    else { updateEncoders(); updateSteps(); updateBodyStatic(); }
+    else { updateEncoders(); updateSteps(); updateBodyStatic(); updatePath(); }
     updateTop(); updateTracks();
   }
 
@@ -113,7 +117,7 @@
   function saveSoon() { if (isPlugin) return; clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
   function save() {
     try {
-      const st = { v: {}, m: [], scene: S.scene };
+      const st = { v: {}, m: [], scene: S.scene, presets: S.presets };
       S.P.forEach((d, i) => { if (d.id !== 'g.play' && Math.abs(S.norm[i] - toNorm(i, d.def)) > 1e-6) st.v[d.id] = S.norm[i]; });
       S.mods.forEach((m, k) => m.forEach((a, i) => st.m.push([k, S.P[i].id, a])));
       localStorage.setItem('penombre-state-v2', JSON.stringify(st));
@@ -128,6 +132,7 @@
       post({ type: 'params', list });
       for (const [k, id, a] of st.m) { const i = pid(id); if (i >= 0) { S.mods[k].set(i, a); post({ type: 'mod', lfo: k, i, amt: a }); } }
       if (st.scene) S.scene = st.scene;
+      if (Array.isArray(st.presets) && st.presets.length === 6) S.presets = st.presets;
       sendWatch();
     } catch (e) { /* ignore */ }
   }
@@ -157,21 +162,33 @@
     }
     return banks.map((b) => ({ name: up(b.name), items: b.items }));
   }
-  function engineRange(t) {
-    const e = plain(mi(t, MIX.Engine)), starts = S.L.tracks[t].eng, f = starts[e];
+  function engineRangeOf(t, e) {
+    const starts = S.L.tracks[t].eng, f = starts[e];
     if (e + 1 < starts.length) return [f, starts[e + 1] - f];
+    if (S.L.tracks[t].vfx != null) return [f, S.L.tracks[t].vfx - f];  // the voice effects follow the last engine
     let n = 0; while (f + n < S.P.length && S.P[f + n].page === S.P[f].page) n++;
     return [f, n];
   }
+  const engineRange = (t) => engineRangeOf(t, plain(mi(t, MIX.Engine)));
+  // voice effects (tN.vfx.*, VfxP order in core/src/fx/voice/VoiceFx.h)
+  const VFX = { Chorus: 0, ChRate: 1, ChDepth: 2, ChMix: 3, Color: 4, ColorAmt: 5, ColorRate: 6, Reverb: 7, RvSize: 8, RvDecay: 9,
+    RvPredelay: 10, RvDamp: 11, RvLow: 12, RvMod: 13, RvWidth: 14, RvMix: 15, Count: 16 };
+  const vi = (t, k) => (S.L.tracks[t].vfx != null ? S.L.tracks[t].vfx + k : -1);
+  const FX_MAIN = ['Reverb', 'RvDecay', 'RvMix', 'RvSize', 'Chorus', 'ChDepth', 'Color', 'ColorAmt'];
+  const FX_MORE = ['ChRate', 'ChMix', 'ColorRate', 'RvPredelay', 'RvDamp', 'RvLow', 'RvMod', 'RvWidth'];
+  const fxBank = (t, name, keys) => ({ name, items: keys.map((k) => vi(t, VFX[k])).filter((i) => i >= 0) });
   function banksFor(page) {
     const t = S.track;
     if (page === 'voix') {
       // two layers: the engine's 8 primary controls (macros), then every detail section
+      // MACROS | FX | DETAIL ›: the 8 primary controls, the 8 main voice effects, then every detail section
       const [f, n] = engineRange(t), all = range(f, n);
       const prim = all.filter((i) => S.P[i].primary != null).sort((a, b) => S.P[a].primary - S.P[b].primary);
       const detail = packBanks([mi(t, MIX.Engine), ...all.filter((i) => S.P[i].section !== 'Macros')], (i) => (i === mi(t, MIX.Engine) ? 'Engine' : S.P[i].section));
-      if (!prim.length) return detail;
-      return S.detail ? detail : [{ name: 'MACROS', items: prim }];
+      const fx = fxBank(t, 'FX', FX_MAIN), fxMore = fxBank(t, 'FX', FX_MORE);
+      if (!fx.items.length) return prim.length && !S.detail ? [{ name: 'MACROS', items: prim }] : detail;
+      if (!prim.length) return [...detail, fx, { name: 'FX · MORE', items: fxMore.items }];
+      return S.detail ? [...detail, fxMore] : [{ name: 'MACROS', items: prim }, fx];
     }
     if (page === 'sequence') {
       const a = plain(si(t, SEQ.Algo)), [s0, s1] = ALGO_RANGES[a] || ALGO_RANGES[0];
@@ -381,20 +398,19 @@
   function flash(msg) { S.touch = null; const info = $('#oInfo'); info.__k = null; info.innerHTML = ''; info.append(el('em', null, msg)); S.flashUntil = performance.now() + Math.max(1800, msg.length * 45); }
 
   // ======================================================================= header area (inside the screen)
-  // engine names on screen (the core names are French; "Archet" must not read as the bow of Friction)
-  const ENGINE_EN = { 'Feutre': 'Felt piano', 'Archet': 'Bowed strings', 'Matière': 'Objects', 'Chœur': 'Choir', 'Friction': 'Friction strings', 'Lames': 'Bars & tines' };
+  // engine names on screen (the eight slots of docs/MOTEURS_V2.md; the core names are English)
+  const ENGINE_EN = { 'Lames': 'Mallets' };
   const engName = (c) => ENGINE_EN[c] || tr(c);
   // one line per engine in the engine menu (keys: the engine's display name in the core)
   const ENGINE_DESC = {
-    'Feutre': 'Felt piano: felt hammers, coupled strings, soundboard, mechanism',
-    'Archet': 'Bowed strings (first model)',
-    'Matière': 'Objects: mallet, breath or bow on bars, tubes, membranes, plates, glass',
-    'Poly 60': 'Polyphonic analog synth (Juno-60 style)',
-    'Minotaure': 'Analog bass pedals (Taurus / Sirin style)',
-    'Ondes': 'Ondes Martenot: ribbon, intensity key, speakers',
-    'Chœur': 'Choir: formant voices, vowels, breath',
-    'Friction': 'Physical string: bow, pluck, strike, breath; sympathetic strings',
-    'Lames': 'Toy piano, glockenspiel, celesta, music box, kalimba, handpan, tongue drum, gendèr, crotales, glasses, and blends of two',
+    'Piano': 'Struck strings: concert grand, baby grand, upright, felt upright, old upright, prepared piano',
+    'Strings': 'Bowed and plucked strings: violin, viola, cello, double bass, viol, harp, guitars, pizzicato, sections',
+    'Winds': 'Flutes, clarinet, reeds, pan flute, shakuhachi, ocarina, harmonium, accordion, pipe organ',
+    'Voices': 'A physical vocal tract: choirs of different singers, vowels, humming, overtone singing',
+    'Lames': 'Tuned percussion: marimba, vibraphone, glockenspiel, celesta, music box, kalimba, handpan, gendèr, crotales',
+    'Resonators': 'Bells, singing bowls (struck and rubbed), gongs and tam-tam, plates, membranes, wood and stone, glass harmonica',
+    'Electric': 'Tine piano, electrostatic reed piano, tonewheel organ, ondes (ribbon and speakers)',
+    'Analog': 'Analog synthesis modelled at the component level: poly, bass, string machine; every voice its own card',
   };
   const SCALE_SHORT = { 'Majeur': 'MAJOR', 'Mineur': 'MINOR', 'Dorien': 'DORIAN', 'Phrygien': 'PHRYGIAN', 'Lydien': 'LYDIAN', 'Mixolydien': 'MIXOLYDIAN', 'Mineur harm.': 'HARM MINOR', 'Mineur mél.': 'MEL MINOR', 'Penta maj.': 'PENTA MAJ', 'Penta min.': 'PENTA MIN' };
   function updateTop() {
@@ -431,12 +447,20 @@
       }
       if (S.page !== 'voix') return;
       e.stopPropagation();
-      if (!menu.hidden) { menu.hidden = true; return; }
-      menu.innerHTML = ''; menu.dataset.kind = '';
+      if (e.target.closest('.pprev')) { stepPreset(-1); if (!menu.hidden && menu.dataset.kind === 'preset') presetMenu(true); return; }
+      if (e.target.closest('.pnext')) { stepPreset(1); if (!menu.hidden && menu.dataset.kind === 'preset') presetMenu(true); return; }
+      if (e.target.closest('.pp')) { presetMenu(); return; }
+      if (!menu.hidden && menu.dataset.kind === 'engine') { menu.hidden = true; return; }
+      menu.innerHTML = ''; menu.dataset.kind = 'engine';
       const ei = mi(S.track, MIX.Engine);
       S.P[ei].choices.forEach((c, k) => {
         const b = el('button', k === plain(ei) ? 'on' : null); b.append(document.createTextNode(up(engName(c))), el('small', null, ENGINE_DESC[c] || ''));
-        b.addEventListener('click', () => { menu.hidden = true; S.detail = false; setPlain(ei, k); touch(ei); });
+        b.addEventListener('click', () => {
+          menu.hidden = true; S.detail = false;
+          if (k === plain(ei)) return;
+          if (presetsOf(k).length) applyPreset(S.track, k, 0);  // a new engine starts from its first preset
+          else { S.presets[S.track] = null; presetsChanged(); setPlain(ei, k); touch(ei); }
+        });
         menu.append(b);
       });
       menu.hidden = false;
@@ -505,6 +529,9 @@
     S.mods.forEach((m) => m.clear());
     sc.mods.forEach(([lfo, i, a]) => { S.mods[lfo].set(i, a); post({ type: 'mod', lfo, i, amt: a }); });
     S.scene = sc.name;
+    S.presets = [null, null, null, null, null, null];
+    (sc.presets || []).forEach(([t, e, k]) => { const p = presetsOf(e)[k]; if (p) S.presets[t] = { e: engId(e), p: p.name }; });
+    presetsChanged();
     sendWatch(); buildPage(); updateTop(); updateTracks(); save();
   }
 
@@ -573,7 +600,7 @@
   }
   function goPage(id, bank) {
     if (id === 'voix' && S.page === 'voix' && bank == null && engineHasLayer()) {
-      if (!S.detail) { setLayer(true); return; }
+      if (!S.detail && S.bank.voix + 1 >= S.banks.length) { setLayer(true); return; }
       if (S.bank.voix + 1 >= S.banks.length) { setLayer(false); return; }
     }
     if (id === S.page && bank == null) {
@@ -619,7 +646,7 @@
     if (layered && !S.detail) box.append(layerBtn('DETAIL ›', true));
     const t = S.track, s = trackSummary(t);
     const path = {
-      voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + ' ▾',
+      voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + ' ▾',  // replaced by updatePath() (engine ▸ preset)
       sequence: 'T' + (t + 1) + '  ▸  ' + up(s.detail) + (s.muted ? ' · MUTED' : ''),
       mix: 'MIXER  ▸  T' + (t + 1) + ' ' + up(s.eng),
       midi: 'MIDI',
@@ -627,8 +654,118 @@
       modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
     }[S.page];
     const cb = curBank();
-    $('#oPath').textContent = cb.path ? cb.path() : path;
+    $('#oPath').__k = null;
+    if (S.page === 'voix') updatePath(); else $('#oPath').textContent = cb.path ? cb.path() : path;
     $('#oPath').classList.toggle('hot', S.page === 'voix' || !!(cb.menu && !(isPlugin && cb.name.startsWith('MIDI'))));
+    if (S.page === 'voix' && presetsOf(plain(mi(t, MIX.Engine))).length) {  // phones have no path line: a PRESET bank button
+      const pb = el('button', 'bank presetbtn', 'PRESET ▾');
+      pb.addEventListener('click', (e) => { e.stopPropagation(); presetMenu(); });
+      box.prepend(pb);
+    }
+  }
+  // VOICE page path: "T2 ▸ PIANO ▸ FELT LULLABY* ▾" — the engine part opens the engine menu, the preset part the
+  // preset menu; ‹ › step through the presets. '*': the sound was edited since the preset was applied.
+  function updatePath() {
+    if (S.page !== 'voix' || !S.L) return;
+    const box = $('#oPath'), t = S.track, e = plain(mi(t, MIX.Engine)), list = presetsOf(e);
+    const k = currentPreset(t), edited = k >= 0 && presetEdited(t, e, k);
+    const key = t + '|' + e + '|' + k + '|' + edited;
+    if (box.__k === key) return;
+    box.__k = key;
+    box.innerHTML = '';
+    box.append(el('span', 'pe', 'T' + (t + 1) + '  ▸  ' + up(engName(choiceName(mi(t, MIX.Engine))))));
+    if (!list.length) { box.append(document.createTextNode(' ▾')); return; }
+    box.append(document.createTextNode('  ▸  '));
+    box.append(el('span', 'pp', (k >= 0 ? up(list[k].name) + (edited ? '*' : '') : 'INIT') + ' ▾'));
+    const prev = el('span', 'pnav pprev', '‹'), next = el('span', 'pnav pnext', '›');
+    prev.title = 'Previous preset'; next.title = 'Next preset';
+    box.append(prev, next);
+  }
+
+  // ======================================================================= presets (docs/UI_BRIDGE.md)
+  // The engines' factory presets come with the layout (engines[e].presets: name, category, description, values with
+  // ids relative to the track). Applying one posts the resulting parameter changes (host notified, undo works).
+  function engId(e) { return S.L && S.L.engines && S.L.engines[e] ? S.L.engines[e].id : ''; }
+  function presetsOf(e) { return S.L && S.L.engines && S.L.engines[e] ? S.L.engines[e].presets || [] : []; }
+  function presetChanges(t, e, k) {
+    const p = presetsOf(e)[k]; if (!p) return [];
+    const list = [[mi(t, MIX.Engine), toNorm(mi(t, MIX.Engine), e)]];
+    const [f, n] = engineRangeOf(t, e);
+    for (const i of range(f, n)) list.push([i, toNorm(i, S.P[i].def)]);
+    for (let j = 0; j < VFX.Count; j++) { const i = vi(t, j); if (i >= 0) list.push([i, toNorm(i, S.P[i].def)]); }
+    const pre = 't' + (t + 1) + '.';
+    for (const [id, v] of p.values) {
+      const i = pid(/^(vfx|mix)\./.test(id) ? pre + id : pre + engId(e) + '.' + id);
+      if (i < 0) { console.debug('preset', p.name, ': unknown parameter', id); continue; }
+      list.push([i, toNorm(i, clamp(v, S.P[i].min, S.P[i].max))]);
+    }
+    return list;
+  }
+  /// True when the track's sound differs from preset k (engine parameters, voice effects, body values it sets).
+  function presetEdited(t, e, k) {
+    const want = new Map(presetChanges(t, e, k));
+    for (const [i, n] of want) if (Math.abs(S.norm[i] - n) > 1e-4) return true;
+    return false;
+  }
+  /// The preset the track uses: the one applied last (if its engine is still selected), else the first preset
+  /// that matches the current values exactly; -1 if none.
+  function currentPreset(t) {
+    const e = plain(mi(t, MIX.Engine)), list = presetsOf(e), P = S.presets[t];
+    if (P && P.e === engId(e)) { const k = list.findIndex((p) => p.name === P.p); if (k >= 0) return k; }
+    for (let k = 0; k < list.length; k++) if (!presetEdited(t, e, k)) return k;
+    return -1;
+  }
+  function applyPreset(t, e, k, quiet) {
+    const list = presetChanges(t, e, k); if (!list.length) return;
+    list.forEach(([i, n]) => { S.norm[i] = n; });
+    post({ type: 'params', list });
+    S.presets[t] = { e: engId(e), p: presetsOf(e)[k].name };
+    presetsChanged();
+    S.detail = false;
+    buildPage(); updateTop(); updateTracks();
+    if (!quiet) flash(up(presetsOf(e)[k].name) + ' · ' + up(presetsOf(e)[k].category || ''));
+  }
+  /// The preset an engine starts from: its first, or the first matching S.presetHint (e.g. /bass/i for a bass line).
+  function firstPreset(e) {
+    const list = presetsOf(e), h = S.presetHint;
+    const k = h ? list.findIndex((p) => h.test(p.category || '') || h.test(p.name)) : -1;
+    return k >= 0 ? k : 0;
+  }
+  function presetsChanged() {
+    if (isPlugin) post({ type: 'uiState', presets: S.presets });
+    saveSoon();
+  }
+  function stepPreset(dir) {
+    const t = S.track, e = plain(mi(t, MIX.Engine)), n = presetsOf(e).length; if (!n) return;
+    const k = currentPreset(t);
+    applyPreset(t, e, k < 0 ? (dir > 0 ? 0 : n - 1) : (k + dir + n) % n);
+  }
+  function presetMenu(refresh) {
+    const menu = $('#sceneMenu'), t = S.track, e = plain(mi(t, MIX.Engine)), list = presetsOf(e);
+    if (!refresh && !menu.hidden && menu.dataset.kind === 'preset') { menu.hidden = true; return; }
+    if (!list.length) return;
+    const cur = currentPreset(t), top = menu.scrollTop;
+    menu.innerHTML = ''; menu.dataset.kind = 'preset';
+    const cats = [];
+    list.forEach((p) => { if (!cats.includes(p.category || '')) cats.push(p.category || ''); });
+    for (const c of cats) {
+      if (c) menu.append(el('div', 'mhead', up(c)));
+      list.forEach((p, k) => {
+        if ((p.category || '') !== c) return;
+        const b = el('button', k === cur ? 'on' : null); b.append(document.createTextNode(up(p.name)), el('small', null, p.description || ''));
+        b.addEventListener('click', (ev) => { ev.stopPropagation(); applyPreset(t, e, k); presetMenu(true); });
+        menu.append(b);
+      });
+    }
+    // previous / next (also ‹ › on the path line, and ← → while this menu is open)
+    const nav = el('div', 'mnav'), pv = el('button', null, '‹ PREVIOUS'), nx = el('button', null, 'NEXT ›');
+    pv.addEventListener('click', (ev) => { ev.stopPropagation(); stepPreset(-1); presetMenu(true); });
+    nx.addEventListener('click', (ev) => { ev.stopPropagation(); stepPreset(1); presetMenu(true); });
+    nav.append(pv, nx);
+    menu.append(nav);
+    menu.hidden = false;
+    if (refresh) menu.scrollTop = top;
+    else { const on = menu.querySelector('button.on'); if (on) on.scrollIntoView({ block: 'nearest' }); }
   }
   function engineHasLayer() { const [f, n] = engineRange(S.track); return range(f, n).some((i) => S.P[i].primary != null); }
   function setLayer(detail) { S.detail = detail; S.bank.voix = 0; buildPage(); }
@@ -749,7 +886,7 @@
     const H = body.clientHeight || 196, W = body.clientWidth || 880, wide = W >= 640;
     const B = (S.body = { page: S.page, H, W });
     const column = (x, w) => { const r = abs(body, '', x, 0, w); r.style.display = 'flex'; r.style.flexDirection = 'column'; r.style.gap = '6px'; if (!wide && x >= W) r.hidden = true; return r; };
-    if (S.page === 'voix' && choiceName(mi(S.track, MIX.Engine)) === 'Friction') {
+    if (S.page === 'voix' && engId(plain(mi(S.track, MIX.Engine))) === 'strings') {
       B.pad = canvas(body, 0, 0, W, H);
       B.pad.c.style.touchAction = 'none'; B.pad.c.style.cursor = 'crosshair';
       B.hint = abs(body, 'lbl', 0, H - 16, W); B.hint.style.textAlign = 'center';
@@ -1050,7 +1187,9 @@
     b.sent = now;
     post({ type: 'bow', t: S.track, active: b.active, speed: b.speed, pos: b.pos, pressure: b.pressure });
   }
-  function defaultForce() { const i = pid('t' + (S.track + 1) + '.friction.force'); return i >= 0 ? S.norm[i] : 0.5; }
+  // the hand on the strings engine (engine id 'strings'): its bow force / pressure parameter when it has one
+  const bowParam = (name) => pid('t' + (S.track + 1) + '.' + engId(plain(mi(S.track, MIX.Engine))) + '.' + name);
+  function defaultForce() { const i = [bowParam('force'), bowParam('pressure')].find((j) => j >= 0); return i != null ? S.norm[i] : 0.5; }
   function attachBowPad({ c }) {
     const b = S.bow;
     const at = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
@@ -1112,7 +1251,7 @@
     g.fillStyle = INK; g.font = '700 11px "JetBrains Mono"';
     g.fillText('SPEED ' + Math.round(b.speed * 100) + '%   FORCE ' + Math.round((b.active ? b.pressure : defaultForce()) * 100) + '%', w - 250, 14);
     const droning = f ? ((f[60] | 0) >> S.track) & 1 : 0;
-    const exi = pid('t' + (S.track + 1) + '.friction.exciter'), bowed = exi < 0 || Math.round(plain(exi)) === 0;
+    const exi = bowParam('exciter'), bowed = exi < 0 || Math.round(plain(exi)) === 0;
     const hint = !bowed ? 'PLAY THE NOTE PADS BELOW · THE STRING SHOWS THE SOUND'
       : droning ? 'YOUR HAND IS THE BOW · RUB LEFT ↔ RIGHT, HIGHER = NEAR THE BRIDGE'
       : 'HOLD CHORD OR A NOTE PAD, THEN RUB THE STRING WITH YOUR FINGER';
@@ -1201,6 +1340,11 @@
   function noteOn(n, v = 0.75) { if (S.held.has(n)) return; S.held.set(n, S.track); post({ type: 'noteOn', t: S.track, n, v }); }
   function noteOff(n) { if (!S.held.has(n)) return; post({ type: 'noteOff', t: S.held.get(n), n }); S.held.delete(n); }
   window.addEventListener('keydown', (e) => {
+    const pm = $('#sceneMenu');
+    if (S.L && !pm.hidden && pm.dataset.kind === 'preset') {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); stepPreset(e.key === 'ArrowLeft' ? -1 : 1); presetMenu(true); return; }
+      if (e.key === 'Escape') { pm.hidden = true; return; }
+    }
     if (!S.L || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === 'Space') { e.preventDefault(); const i = gi(G.Play); setPlain(i, plain(i) > 0.5 ? 0 : 1); return; }
     if (e.key === 'Escape' && S.armed) { S.armed = false; updatePages(); updateEncoders(); renderBodyForPage(); updateBodyStatic(); return; }
@@ -1540,6 +1684,7 @@
     if (m.type === 'update') return onUpdate(m.info);
     if (m.type === 'state') {
       m.values.forEach((v, i) => { S.norm[i] = v; });
+      if (Array.isArray(m.presets) && m.presets.length === 6) S.presets = m.presets.map((p) => (p && p.e ? p : null));
       S.mods.forEach((mm) => mm.clear());
       (m.mods || []).forEach(([lfo, i, a]) => S.mods[lfo].set(i, a));
       sendWatch(); buildPage(); updateTop(); updateTracks(); return;
@@ -1551,10 +1696,16 @@
         const before = plain(i); S.norm[i] = v;
         if ((i === si(S.track, SEQ.Algo) || i === mi(S.track, MIX.Engine)) && before !== plain(i)) rebuild = true;
       });
-      if (rebuild) buildPage(); else { updateEncoders(); updateSteps(); updateBodyStatic(); }
+      if (rebuild) buildPage(); else { updateEncoders(); updateSteps(); updateBodyStatic(); updatePath(); }
       updateTop(); updateTracks(); return;
     }
-    if (m.type === 'bass') { const ch = parseMaybe(m) || []; ch.forEach(([i, v]) => setPlain(i, v)); flash('BASS EXTRACTED'); }
+    if (m.type === 'bass') {
+      const ch = parseMaybe(m) || [];
+      S.presetHint = /bass/i;  // the new engine starts from one of its bass presets
+      ch.forEach(([i, v]) => setPlain(i, v));
+      S.presetHint = null;
+      flash('BASS EXTRACTED');
+    }
   }
 
   // ======================================================================= impulse responses (Espace / Corps)

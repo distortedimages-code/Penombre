@@ -241,6 +241,8 @@ void WebEditor::onMessage(const juce::var& m) {
         sendTuning();
     } else if (type == "midiResync") {
         proc_.requestMidiResync();
+    } else if (type == "uiState") {  // the factory preset of each track, kept with the session
+        if (m["presets"].isArray()) proc_.setUiPresets(juce::JSON::toString(m["presets"], true));
     } else if (type == "update") {  // About / update menu of the page
         const juce::String action = m["action"].toString();
         if (action == "check") updates_->check();
@@ -347,6 +349,8 @@ void WebEditor::sendState() {
     auto msg = message("state");
     msg.getDynamicObject()->setProperty("values", values);
     msg.getDynamicObject()->setProperty("mods", mods);
+    const juce::String presets = proc_.uiPresets();
+    if (presets.isNotEmpty()) msg.getDynamicObject()->setProperty("presets", juce::JSON::parse(presets));
     send(msg);
 }
 

@@ -122,12 +122,19 @@ public:
     /// The MIDI receiver changed: MPE configuration and tunings are sent again (next block).
     void requestMidiResync() { midiResyncRequest_.store(true); }
 
+    // ---- interface state kept with the session (docs/UI_BRIDGE.md, message `uiState`)
+    /// The factory preset each track uses, as the interface describes it (JSON array of 6 {e, p} or null).
+    juce::String uiPresets() const { const juce::ScopedLock sl(uiStateLock_); return uiPresets_; }
+    void setUiPresets(const juce::String& json) { const juce::ScopedLock sl(uiStateLock_); uiPresets_ = json; }
+
 private:
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void pushParams();
     void pushModSlots();
 
     pnb::Engine engine_;
+    juce::CriticalSection uiStateLock_;
+    juce::String uiPresets_;
     juce::AudioProcessorValueTreeState apvts_;
     std::vector<juce::RangedAudioParameter*> params_;
     std::vector<std::atomic<float>*> raw_;

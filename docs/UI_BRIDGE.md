@@ -36,13 +36,14 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `update` | `action` (`check`, `install`, `skip`, `auto` + `on`) | **plugin et application** : menu À propos / mises à jour (clic sur PÉNOMBRE) ; voir `plugin/src/Updater.h` |
 | `openUrl` | `url` | **plugin et application** : ouvre une page du projet (site, dépôt GitHub) dans le navigateur du système |
 | `impulse` | `slot`, `L`, `R` (`Float32Array`), `sr` | **navigateur** : réponse impulsionnelle décodée (`decodeAudioData`) du fichier `layout.impulses[slot]`, transférée au worklet ; le plugin charge les siennes lui-même |
+| `uiState` | `presets: [p0 … p5]` | **plugin** : le preset de chaque piste, `{e: id du moteur, p: nom du preset}` ou `null` ; gardé dans l'état de la session (attribut `uiPresets`) et renvoyé dans `state` |
 
 ## Moteur → interface
 
 | type | champs | sens |
 |---|---|---|
-| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : `version` (core/src/Version.h), paramètres (avec `primary` = emplacement 0..7 dans la première couche du moteur), `macros` (`[macro, cible, profondeur]`), offsets des pistes, LFO, scènes, `impulses` (`[{file, name, kind}]`, kind 0 = lieu d'Espace, 1 = corps ; l'indice est le `slot`) |
-| `state` | `values: [v0, v1, …]`, `mods: [[lfo, i, amt], …]` | **plugin** : état complet, après `hello` et après chaque `setStateInformation` |
+| `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : `version` (core/src/Version.h), paramètres (avec `primary` = emplacement 0..7 dans la première couche du moteur), `macros` (`[macro, cible, profondeur]`), offsets des pistes (`tracks: [{seq, mix, eng: [8], vfx}]`, `vfx` = premier effet de voix), LFO, `engines` (moteurs et presets, voir plus bas), scènes, `impulses` (`[{file, name, kind}]`, kind 0 = lieu d'Espace, 1 = corps ; l'indice est le `slot`) |
+| `state` | `values: [v0, v1, …]`, `mods: [[lfo, i, amt], …]`, `presets?` | **plugin** : état complet, après `hello` et après chaque `setStateInformation` ; `presets` : le preset de chaque piste (voir `uiState`) |
 | `params` | `list: [[i, v], …]` | **plugin** : paramètres modifiés par l'hôte (automation, preset) depuis la dernière trame |
 | `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |
 | `bass` | `json` (chaîne) **ou** `bytes` | `[[i, plain], …]` : valeurs **brutes** à appliquer |
@@ -58,6 +59,30 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 - `[61]` réponses impulsionnelles chargées · `[62]` Espace : 0 = pas encore de lieu, 1 = prêt, 2 = noyau en (re)construction
 - `[64 … 319]` oscilloscope (256 échantillons, déclenché sur front montant) de la piste `view`
 - `[320 …]` 48 dernières notes de la piste `view` : début, fin (beats relatifs à maintenant ; 1e6 si tenue), hauteur (note MIDI fractionnaire, accordée), vélocité
+
+## Moteurs, presets et effets de voix
+
+- `layout.engines[e]` (ordre du choix « Engine », docs/MOTEURS_V2.md) : `id` (`piano`, `strings`, … : préfixe des
+  paramètres `tN.<id>.*`), `name` (anglais, tel que dans les choix), `presets: [{name, category, description,
+  values: [[id, valeur brute], …]}]` (`core/src/presets/Preset.h`). Les `id` sont relatifs à la piste : `x` →
+  `tN.<id>.x`, `vfx.x` → `tN.vfx.x`, `mix.x` → `tN.mix.x`.
+- **Appliquer** le preset `k` du moteur `e` sur la piste `t` (`core/src/presets/PresetApply.h`, même calcul dans
+  `app.js`) : `tN.mix.engine` = `e`, tous les paramètres du moteur (macros comprises, de `tracks[t].eng[e]` jusqu'au
+  moteur suivant ou à `tracks[t].vfx`) et les 16 effets de voix `tN.vfx.*` à leur défaut, puis les valeurs du preset
+  (bornées ; un id inconnu est ignoré, `console.debug`). L'interface envoie le tout par **un** message `params` :
+  le plugin notifie l'hôte (automation, annulation) comme pour un geste sur un encodeur.
+- L'interface retient le preset de chaque piste (`S.presets[t] = {e, p}`) : `localStorage` (navigateur), message
+  `uiState` puis état de la session (plugin). Le chemin de la page VOICE l'affiche : `T2 ▸ PIANO ▸ FELT LULLABY ▾`,
+  suivi de `*` dès que le son diffère des valeurs du preset (paramètres du moteur, effets de voix, valeurs `mix.*`
+  qu'il fixe). Sans preset retenu, le premier preset dont les valeurs correspondent exactement est affiché.
+  Changer de moteur depuis l'interface applique le premier preset du nouveau moteur (pour une basse extraite :
+  le premier preset dont la catégorie ou le nom contient « bass »).
+- Une **scène** peut nommer des presets (`Scene::presets` : piste, id du moteur, nom) : `scenes[s].values` contient
+  déjà leurs valeurs (puis celles de la scène), `scenes[s].presets = [[t, e, k], …]` dit à l'interface quel preset
+  afficher pour chaque piste.
+- **Effets de voix** (`tN.vfx.*`, ordre `VfxP` de `core/src/fx/voice/VoiceFx.h`, docs/VOICE_FX.md) : page VOICE,
+  banque `FX` (Reverb, Decay, Reverb mix, Size, Chorus, Chorus depth, Colour, Colour amount) après `MACROS`, et
+  section `FX` du DETAIL pour les huit autres.
 
 ## Touches et hauteurs
 
