@@ -124,7 +124,7 @@ float inharmonicity(int model, float note) {
 float stretchCents(int model, float note) {
     // Railsback-like average curve (Railsback 1938; Martin & Ward 1961): about -30 cents at A0, +30 at C8,
     // flat around the temperament octave; scaled per instrument (more stretch where B is larger).
-    const float n = clampf_(note, 9.f, 120.f);
+    const float n = clampf_(note, 21.f, 108.f);  // outside the keyboard: the offset of its last key
     float d;
     if (n >= 69.f) d = 1.21f * (std::exp((n - 69.f) / 12.f) - 1.f);
     else d = -0.56f * (std::exp((69.f - n) / 12.f) - 1.f);
