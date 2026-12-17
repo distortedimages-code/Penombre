@@ -312,7 +312,7 @@ static void testColour() {
         auto R = L;
         c.run(L, R);
         const double hiss = rmsDb(L, (size_t)(0.5 * SR), (size_t)(0.9 * SR)), after = rmsDb(L, (size_t)(7 * SR), (size_t)(8 * SR));
-        std::printf("Tape 100%%: %.0f dBFS of hiss band... silence 6 s after the note: %.0f dBFS\n", hiss, after);
+        std::printf("Tape 100%%: %.0f dBFS during the note, %.0f dBFS 6 s after it (the hiss gate has closed)\n", hiss, after);
         CHECK(after < -140.0, "tape hiss does not stop on silence (%.0f dBFS)", after);
     }
     // Rotary: rotor speeds slow below 50 %, fast above, each with its inertia; the sound is modulated at the horn speed
@@ -539,6 +539,8 @@ static void testCpu() {
         Chain c;
         c.set(which, (float)type);
         if (which != VfxP::Reverb) c.set(VfxP::Reverb, 0);
+        const float chord[4] = {57.f, 60.f, 64.f, 67.f};  // Halo: 16 resonators
+        c.fx.setHarmony(chord, 4, 12.f);
         std::vector<float> L(256), R(256);
         double best = 1e9;
         for (int rep = 0; rep < 3; ++rep) {

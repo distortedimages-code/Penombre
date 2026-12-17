@@ -156,7 +156,7 @@ void Dust::process(const float* L, const float* R, float* oL, float* oR, int n, 
     const float f = 0.55f * std::exp2(rate * 1.25f);  // 33 1/3 .. about 78 rpm
     const float D = 0.0035f * amt * sr_ / (kTwoPi * f);
     const float width = 1.f - 0.65f * amt;
-    const float pCrackle = (2.f + 28.f * amt) / sr_, pTick = (30.f + 250.f * amt) / sr_;
+    const float pCrackle = (1.f + 11.f * amt) / sr_, pTick = (15.f + 110.f * amt) / sr_;
     const float surf = dbToGain(-72.f) * amt;
     int pos = 0;
     while (pos < n) {
@@ -175,14 +175,14 @@ void Dust::process(const float* L, const float* R, float* oL, float* oR, int n, 
             if (gate_ > 0.01f) {
                 if (rng_.uni() < pCrackle * gate_) {
                     const float u = rng_.uni();
-                    const float amp = amt * dbToGain(-46.f + 30.f * u * u * u) * (rng_.uni() < 0.5f ? -1.f : 1.f);
+                    const float amp = amt * dbToGain(-52.f + 28.f * u * u * u) * (rng_.uni() < 0.5f ? -1.f : 1.f);
                     const float fc = 1200.f + 5000.f * rng_.uni(), p = 0.6f * rng_.bi();
                     for (int c = 0; c < 2; ++c) click_[c].set(Biquad::BandPass, fc, 1.4f, 0.f, sr_);
                     imp[0] += amp * (1.f - p) * 3.f;
                     imp[1] += amp * (1.f + p) * 3.f;
                 }
                 if (rng_.uni() < pTick * gate_) {
-                    const float amp = amt * dbToGain(-66.f + 16.f * rng_.uni()) * (rng_.uni() < 0.5f ? -1.f : 1.f);
+                    const float amp = amt * dbToGain(-70.f + 14.f * rng_.uni()) * (rng_.uni() < 0.5f ? -1.f : 1.f);
                     imp[0] += amp;
                     imp[1] += amp * (0.7f + 0.3f * rng_.uni());
                 }
@@ -378,6 +378,10 @@ void Halo::setHarmony(const float* p, int count, float period) {
 }
 
 void Halo::tune(Bank& b, float) {
+    // a bank still fading out (fast chord changes) keeps its state: its strings change pitch while they die away,
+    // rather than being cut (a click)
+    const bool keep = b.live;
+    const int before = b.n;
     b.n = 0;
     for (int o = -2; o <= 1; ++o)
         for (int k = 0; k < count_ && b.n < kMax; ++k) {
@@ -388,11 +392,12 @@ void Halo::tune(Bank& b, float) {
             b.hz[i] = hz;
             b.c[i] = std::cos(kTwoPi * hz / sr_);
             b.s[i] = std::sin(kTwoPi * hz / sr_);
-            b.re[i] = b.im[i] = 0.f;
+            if (!keep || i >= before) b.re[i] = b.im[i] = 0.f;
             const float pan = 0.75f * (((i * 5) % 7) / 3.f - 1.f);  // spread over the stereo field
             b.panL[i] = std::cos((pan + 1.f) * kPi * 0.25f);
             b.panR[i] = std::sin((pan + 1.f) * kPi * 0.25f);
         }
+    for (int i = b.n; i < before; ++i) b.re[i] = b.im[i] = 0.f;  // strings no longer used (they were nearly silent)
 }
 
 void Halo::process(const float* L, const float* R, float* oL, float* oR, int n, float amt, float rate) {

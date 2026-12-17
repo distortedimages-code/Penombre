@@ -133,7 +133,7 @@ void VoiceChorus::Unit::process(const float* L, const float* R, float* wl, float
                 // three lines, a slow and a fast LFO each, 120 degrees apart (string-ensemble chorus)
                 phase += r * dt;
                 phase2 += std::clamp(r * 9.5f, 3.f, 9.f) * dt;
-                const float aS = (0.2f + 1.4f * dp) * ms, aF = (0.05f + 0.22f * dp) * ms, base = 6.5f * ms;
+                const float aS = (0.2f + 1.4f * dp) * ms, aF = (0.04f + 0.16f * dp) * ms, base = 6.5f * ms;
                 for (int k = 0; k < 3; ++k)
                     d[k] = base + aS * sine(phase + k / 3.f) + aF * sine(phase2 + k / 3.f);
             } break;
