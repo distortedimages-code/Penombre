@@ -1,6 +1,7 @@
 // Penombre — offline renderer: plays the generative song through the full engine and writes a WAV.
 //   penombre_render out.wav [seconds] [key=value ...]
-//   scene=<n> loads a factory scene (1-based) before the other keys.
+//   scene=<n> loads a factory scene (1-based) before the other keys (with the engine presets it names).
+//   preset=<track>:<engine id>:<n> applies factory preset n (0-based) of an engine on a track (1-based).
 //   irdir=<dir> reads the impulse responses from <dir> (default: assets/ir of the source tree; irdir=none: no IR).
 //   keys are parameter ids (e.g. g.style=0 g.tonic=2 t1.algo=1 t2.mix.engine=3) with PLAIN values,
 //   e.g. fx.space.ir=8 (Espace room, 0-based) t1.mix.body=1 (Corps: 0 = none) t1.mix.bodymix=70.
@@ -14,6 +15,7 @@
 #include "Engine.h"
 #include "IrFiles.h"
 #include "Scenes.h"
+#include "presets/PresetApply.h"
 #include "../tests/TestUtil.h"
 
 int main(int argc, char** argv) {
@@ -54,8 +56,18 @@ int main(int argc, char** argv) {
         if (!std::strncmp(argv[a], "scene=", 6)) {  // scene=<n> (1-based) applies a factory scene first
             const pnb::Scene& sc = pnb::scene(std::atoi(eq + 1) - 1);
             std::printf("scene: %s\n", sc.name.c_str());
-            for (const auto& v : sc.values) setPlain(v.first, v.second);
+            engine.applyPlainChanges(pnb::sceneChanges(engine, sc));
             for (const auto& m : sc.mods) engine.assignMod(m.lfo, engine.paramIndex(m.paramId), m.amount);
+            continue;
+        }
+        if (!std::strncmp(argv[a], "preset=", 7)) {  // preset=<track>:<engine id>:<n>
+            char eng[64] = {0};
+            int t = 0, k = 0;
+            if (std::sscanf(eq + 1, "%d:%63[^:]:%d", &t, eng, &k) == 3) {
+                const int e = pnb::engineIndexOf(eng);
+                if (e < 0 || !engine.applyPreset(t - 1, e, k)) std::printf("no preset %d of engine %s\n", k, eng);
+                else std::printf("preset: T%d %s %s\n", t, eng, pnb::presetOf(e, k)->name);
+            }
             continue;
         }
         if (!std::strncmp(argv[a], "mod", 3)) {  // mod<lfo>:<paramId>=amount

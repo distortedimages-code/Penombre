@@ -1,6 +1,7 @@
-// Penombre — top-level engine: 6 algorithmic tracks, each with a sound engine and an optional instrument
-// body ("Corps", convolution insert), sends to a tape echo, a Clouds-derived reverb and a convolution room
-// ("Espace"), master bus, 4 assignable LFOs. Shared by the JUCE plugin and the web version.
+// Penombre — top-level engine: 6 algorithmic tracks, each with a sound engine, an optional instrument body
+// ("Corps", convolution insert) and its voice effects (colour, chorus, reverberation: fx/voice/VoiceFx.h), sends
+// to a tape echo, a Clouds-derived reverb and a convolution room ("Espace"), master bus, 4 assignable LFOs.
+// Shared by the JUCE plugin and the web version.
 //
 // Threading: every public method must be called from the audio thread (or, before processing starts,
 // from the thread that owns the engine), except setImpulse(), which any other thread may call at any time.
@@ -19,6 +20,7 @@
 #include "fx/Effect.h"
 #include "midi/MidiOut.h"
 #include "fx/Espace.h"
+#include "fx/voice/VoiceFx.h"
 #include "fx/ImpulseBank.h"
 #include "mod/Modulation.h"
 #include "seq/Harmony.h"
@@ -182,6 +184,20 @@ public:
     int seqParam(int track, int local) const { return tracks_[(size_t)track].seqFirst + local; }
     int mixParam(int track, int local) const { return tracks_[(size_t)track].mixFirst + local; }
     int engineParamFirst(int track, int type) const { return tracks_[(size_t)track].engFirst[type]; }
+    /// One past the last parameter of engine `type` on `track` (its macros included).
+    int engineParamEnd(int track, int type) const {
+        const Track& tr = tracks_[(size_t)track];
+        return type + 1 < kNumEngineTypes ? tr.engFirst[type + 1] : tr.vfxFirst;
+    }
+    /// Voice effects of a track (VfxP local indices).
+    int vfxParam(int track, int local) const { return tracks_[(size_t)track].vfxFirst + local; }
+
+    // ---- factory presets (presets/Preset.h, presets/PresetApply.h)
+    /// Applies preset `preset` of engine `engine` on `track` (engine selection, defaults of the engine and of the
+    /// voice effects, then the preset's values). False if there is no such preset.
+    bool applyPreset(int track, int engine, int preset);
+    /// Sets plain values (index, plain) as setParamNorm would.
+    void applyPlainChanges(const std::vector<std::pair<int, float>>& changes);
     int lfoParamFirst(int lfo) const { return lfoFirst_[lfo]; }
 
     // HarmonyProvider
@@ -214,6 +230,9 @@ private:
         int noteHead = 0, noteCount = 0;
         // expression
         std::unique_ptr<Corps> corps;  // instrument body insert
+        std::unique_ptr<VoiceFx> vfx;  // colour -> chorus -> reverberation
+        int vfxFirst = 0;
+        uint32_t vfxHarmony = 0;       // harmony version last given to the voice effects (Halo)
         Instrument::LiveGesture gesture;
         bool gestureDirty = false;
         bool droneOn = false;

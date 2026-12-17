@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "Scenes.h"
+#include "presets/PresetApply.h"
 #include "Version.h"
 
 namespace pnb {
@@ -61,23 +62,56 @@ std::string layoutJson(const Engine& eng) {
             std::snprintf(buf, sizeof buf, "%s%d", e ? "," : "", eng.engineParamFirst(t, e));
             g_str += buf;
         }
-        g_str += "]}";
+        std::snprintf(buf, sizeof buf, "],\"vfx\":%d}", eng.vfxParam(t, 0));
+        g_str += buf;
     }
     std::snprintf(buf, sizeof buf, "],\"global\":%d,\"lfo\":[%d,%d,%d,%d]", eng.globalParam(0), eng.lfoParamFirst(0),
                   eng.lfoParamFirst(1), eng.lfoParamFirst(2), eng.lfoParamFirst(3));
     g_str += buf;
+    // engines and their factory presets (values with ids relative to the track: "x", "vfx.x", "mix.x")
+    g_str += ",\"engines\":[";
+    for (int e = 0; e < kNumEngineTypes; ++e) {
+        const EngineDesc& d = engineDesc(e);
+        if (e) g_str += ',';
+        g_str += "{\"id\":"; jsonEscape(g_str, d.id);
+        g_str += ",\"name\":"; jsonEscape(g_str, d.name);
+        g_str += ",\"presets\":[";
+        for (int k = 0; k < numPresets(e); ++k) {
+            const Preset& p = *presetOf(e, k);
+            if (k) g_str += ',';
+            g_str += "{\"name\":"; jsonEscape(g_str, p.name ? p.name : "");
+            g_str += ",\"category\":"; jsonEscape(g_str, p.category ? p.category : "");
+            g_str += ",\"description\":"; jsonEscape(g_str, p.description ? p.description : "");
+            g_str += ",\"values\":[";
+            for (size_t v = 0; v < p.values.size(); ++v) {
+                g_str += v ? ",[" : "[";
+                jsonEscape(g_str, p.values[v].id);
+                std::snprintf(buf, sizeof buf, ",%g]", p.values[v].value);
+                g_str += buf;
+            }
+            g_str += "]}";
+        }
+        g_str += "]}";
+    }
+    g_str += "]";
     g_str += ",\"scenes\":[";
     for (int s = 0; s < numScenes(); ++s) {
         const auto& sc = scene(s);
         if (s) g_str += ',';
         g_str += "{\"name\":"; jsonEscape(g_str, sc.name);
         g_str += ",\"desc\":"; jsonEscape(g_str, sc.description);
+        // values: the presets the scene names (their values), then its own (presets/PresetApply.h: sceneChanges)
         g_str += ",\"values\":[";
         bool first = true;
-        for (const auto& kv : sc.values) {
-            const int idx = L.indexOf(kv.first);
-            if (idx < 0) continue;
-            std::snprintf(buf, sizeof buf, "%s[%d,%g]", first ? "" : ",", idx, kv.second);
+        for (const auto& kv : sceneChanges(eng, sc)) {
+            std::snprintf(buf, sizeof buf, "%s[%d,%g]", first ? "" : ",", kv.first, kv.second);
+            g_str += buf;
+            first = false;
+        }
+        g_str += "],\"presets\":[";  // [track, engine index, preset index]
+        first = true;
+        for (const auto& sp : scenePresets(sc)) {
+            std::snprintf(buf, sizeof buf, "%s[%d,%d,%d]", first ? "" : ",", sp.first, sp.second.first, sp.second.second);
             g_str += buf;
             first = false;
         }
