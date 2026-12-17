@@ -683,8 +683,8 @@ void testInharmonicity() {
             CHECK(std::fabs(p9.B / r.B - 1.0) < 0.15, "%s note %d at 96 kHz: B %.2e vs reference %.2e", kShort[r.model], r.note, p9.B, r.B);
         }
         if (r.note < 108) worstRef = std::max(worstRef, std::fabs(eRef));
-        worstTgt = std::max(worstTgt, std::fabs(eTgt));
-        worstC = std::max(worstC, emax);
+        if (r.note < 108) worstTgt = std::max(worstTgt, std::fabs(eTgt));
+        if (r.note < 108) worstC = std::max(worstC, emax);
         // at 48 kHz the loop of the top note (11 samples) leaves too little room for its dispersion filter: that note is
         // checked at 96 kHz below (and its 48 kHz value reported)
         if (r.note < 108) CHECK(std::fabs(eRef) < 15.0, "%s note %d: B %.2e vs reference %.2e (%+.1f %%)", kShort[r.model], r.note, p.B, r.B, eRef);

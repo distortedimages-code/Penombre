@@ -221,11 +221,11 @@ void Voice::design(const NoteSetup& s) {
         ++K;
     }
     // stages: as many as the amount of dispersion to fit needs (deviation of the last partial from harmonic, in
-    // cents, ~ 866 B K^2; about 5 cents of it per stage keeps the error within a few cents)
+    // cents, ~ 866 B K^2; about 6 cents of it per stage keeps the error of the strong partials within a few cents)
     int M = 0;
     if (B > 1e-7 && K > 1) {
         const double X = 866.0 * B * (double)K * (double)K;
-        M = std::max(1, std::min(std::max(0, s.maxStages), (int)std::ceil(X / 5.0)));
+        M = std::max(1, std::min(std::max(0, s.maxStages), (int)std::ceil(X / 6.0)));
     }
     const double lpk = lpK_;
     int Mst = 0;  // stages of the candidate being evaluated
@@ -430,6 +430,9 @@ void Voice::start(const NoteSetup& s, bool keep) {
             longGain_ = s.longLevel * 0.02f / (s.Z * (float)std::max(1, s.strings));
         }
         gain_ = gainTarget_ = s.gain;
+        zA_ = kZones - 2;  // the pair of zones holding the (triangular) weights; the top key lies on the last zone
+        for (int z = 0; z < kZones - 1; ++z)
+            if (s.zone[z] > 0.f) { zA_ = z; break; }
         fade_ = 1.f;
         fadeStep_ = 0.f;
         fading_ = false;
@@ -570,6 +573,9 @@ void Voice::render(int n, const VoiceBus& bus) {
     }
     // smooth gain
     const float gStep = (gainTarget_ - gain_) / (float)n;
+    float* zoneA = bus.zone[zA_];
+    float* zoneB = bus.zone[std::min(zA_ + 1, kZones - 1)];
+    const float wA = s_.zone[zA_], wB = zA_ + 1 < kZones ? s_.zone[zA_ + 1] : 0.f;
     float acc = 0.f;
     float peak = 0.f;
     float waveSq = 0.f;
@@ -593,7 +599,7 @@ void Voice::render(int n, const VoiceBus& bus) {
         if (longGain_ > 0.f) {
             const float FV = zV * (fb[0] + fb[1] + fb[2]);
             const float d = longHp_.hp(FV * FV * longGain_);
-            out += longR1_.tick(d) + 0.6f * longR2_.tick(d) + 0.15f * d;
+            out += longR1_.tick(d) + 0.15f * d;
         }
         F4 x = (vb - a) * splat(dampMul_);
         // ---- dispersion, losses, fractional delay
@@ -688,7 +694,8 @@ void Voice::render(int n, const VoiceBus& bus) {
             g *= fade_ * fade_;
         }
         const float o = out * g;
-        for (int z = 0; z < kZones; ++z) bus.zone[z][i] += o * s_.zone[z];
+        zoneA[i] += o * wA;
+        zoneB[i] += o * wB;
         if (hamState_ != kHamIdle || Ftot_ != 0.0) {
             const float F = (float)Ftot_;
             bus.thock[i] += (F - prevF_) * s_.thock * g;

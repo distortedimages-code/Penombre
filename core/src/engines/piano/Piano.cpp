@@ -209,7 +209,7 @@ NoteSetup Piano::makeSetup(float note, float vel, const NoteVariation& nv, float
     s.t60Prompt = kp.t60Prompt * kd * (1.f - 0.2f * wear);
     s.hfCorner = kp.hfCorner * (1.f - 0.45f * mod) * (1.f - 0.25f * wear);
     s.strike = clampf(kp.strike * std::exp2(0.5f * p_[kStrike] * 0.01f) * (1.f + 0.7f * nv.position), 0.03f, 0.3f);
-    s.maxStages = quality_ <= 0 ? 12 : kMaxStages;
+    s.maxStages = quality_ <= 0 ? 10 : 24;
     s.t60Mul = std::pow(3.f, (p_[kSustain] - 50.f) / 50.f);
     s.hfMul = std::pow(2.5f, (p_[kBrightness] - 50.f) / 50.f);
     s.polCouple = 0.5f + 0.4f * wear;
@@ -250,7 +250,8 @@ NoteSetup Piano::makeSetup(float note, float vel, const NoteVariation& nv, float
     // ---- nonlinear string
     s.glide = glideScale;
     s.longRatio = kp.longRatio;
-    s.longLevel = p_[kPhantom] * 0.02f * (S.grand ? 1.f : 0.7f) * (n < 84.f ? 1.f : std::max(0.f, (96.f - n) / 12.f));
+    // phantom partials matter in the bass and low middle (Bank & Sujbert 2005); fade them out above C4
+    s.longLevel = p_[kPhantom] * 0.02f * (S.grand ? 1.f : 0.7f) * (n < 52.f ? 1.f : std::max(0.f, (64.f - n) / 12.f));
     // ---- dampers
     s.hasDamper = note <= (float)S.damperTop + 0.5f;
     s.damperT60 = 0.25f * std::exp2((60.f - n) / 24.f) * std::pow(3.f, (50.f - p_[kDamper]) / 50.f) * (1.f + 1.5f * wear);

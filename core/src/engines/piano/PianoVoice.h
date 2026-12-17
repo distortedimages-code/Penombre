@@ -192,6 +192,7 @@ private:
     OnePole longHp_;
     float longGain_ = 0.f;
     float hRad_ = 0.35f;
+    int zA_ = 0;  // the two soundboard zones the voice feeds (triangular weights): zA_, zA_ + 1
 
     // output
     float gain_ = 1.f, gainTarget_ = 1.f, fade_ = 1.f, fadeStep_ = 0.f;

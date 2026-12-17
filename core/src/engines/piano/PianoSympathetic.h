@@ -55,9 +55,11 @@ private:
     bool busy_[kStrings] = {};
     float out_[kStrings] = {};  // muting gain (ramped)
     float zw_[kStrings][kZones] = {};
+    int z0_[kStrings] = {};  // the two zones a string feeds (triangular weights): z0_, z0_ + 1
     float energy_[kStrings] = {};
     float dc_[kStrings] = {};  // slow mean of the wave: the loop's DC mode is inaudible and must not keep it awake
     bool asleep_[kStrings] = {};
+    int dampedFor_[kStrings] = {};  // blocks spent fully damped (after ~1 s only the loop's DC mode is left)
     int awake_ = 0;
     float hpX_ = 0.f, hpY_ = 0.f, hpR_ = 0.998f;  // drive high-pass (no DC into the loops: their DC mode barely decays)
     std::vector<float> in_;

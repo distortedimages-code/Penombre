@@ -56,6 +56,9 @@ void Sympathetic::prepare(float sampleRate) {
     hpR_ = 1.f - kTwoPi * 12.f / fs_;
     for (int i = 0; i < kStrings; ++i) {
         zoneWeights((float)(21 + i), zw_[i]);
+        z0_[i] = kZones - 2;
+        for (int z = 0; z < kZones - 1; ++z)
+            if (zw_[i][z] > 0.f) { z0_[i] = z; break; }
         if (pitch_[i] == 0.f) setString(i, (float)(21 + i), 10.f, 0.2f, 1500.f, 2.f, 0.f);
     }
     reset();
@@ -68,6 +71,7 @@ void Sympathetic::reset() {
     for (int i = 0; i < kStrings; ++i) {
         y1_[i] = 0.f;
         dc_[i] = 0.f;
+        dampedFor_[i] = 0;
         damp_[i] = target_[i] = 1.f;
         out_[i] = busy_[i] ? 0.f : 1.f;
         energy_[i] = 0.f;
@@ -146,7 +150,9 @@ void Sympathetic::process(const float* in, float level, int n, float* const* zon
         }
         const float outT = busy_[i] ? 0.f : 1.f;
         // asleep: quiet and either damped or not driven
-        if (energy_[i] < 1e-8f && (damp_[i] >= 0.999f || !driven)) {  // about -150 dBFS
+        dampedFor_[i] = damp_[i] >= 0.999f ? dampedFor_[i] + 1 : 0;
+        const bool longDamped = (float)dampedFor_[i] * (float)n > fs_;
+        if ((energy_[i] < 1e-8f && (damp_[i] >= 0.999f || !driven)) || longDamped) {  // about -150 dBFS
             if (!asleep_[i]) {
                 std::memset(&buf_[(size_t)off_[i]], 0, sizeof(float) * (size_t)(mask_[i] + 1));
                 y1_[i] = 0.f;
@@ -168,7 +174,10 @@ void Sympathetic::process(const float* in, float level, int n, float* const* zon
         const float zo = -z_[i] * (1.f / 2.3f);  // force on the bridge ~ Z (a - r) = -Z (arr + r)
         float og = out_[i];
         const float ostep = (outT - og) / (float)n;
-        const float w0z = zw_[i][0], w1z = zw_[i][1], w2z = zw_[i][2], w3z = zw_[i][3];
+        const int za = z0_[i];
+        const float wa = zw_[i][za], wb = zw_[i][za + 1];
+        float* zA = zones[za];
+        float* zB = zones[za + 1];
         float e = 0.f, dc = dc_[i];
         const float dck = dcK;
         uint32_t w = w0;
@@ -184,10 +193,8 @@ void Sympathetic::process(const float* in, float level, int n, float* const* zon
             b[w & m] = r;
             const float o = zo * (arr + r) * og;
             og += ostep;
-            zones[0][t] += o * w0z;
-            zones[1][t] += o * w1z;
-            zones[2][t] += o * w2z;
-            zones[3][t] += o * w3z;
+            zA[t] += o * wa;
+            zB[t] += o * wb;
             dc += dck * (r - dc);
             e = std::max(e, std::fabs(r - dc));
             ++w;
