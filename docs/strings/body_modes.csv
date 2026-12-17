@@ -1,0 +1,18 @@
+model,mode,published_hz,model_hz,cents,source
+violin,A0,274.0,270.23,-24.0,Bissinger 2008
+violin,CBR,405.0,409.15,17.7,Bissinger 2008
+violin,B1-,472.0,470.27,-6.3,Bissinger 2008
+violin,B1+,541.0,552.19,35.4,Bissinger 2008
+violin,A1,460.0,472.44,46.2,Bissinger 2008
+viola,A0,230.0,229.48,-3.9,Woodhouse 2014 (scaled)
+viola,B1+,455.0,467.47,46.8,Woodhouse 2014 (scaled)
+cello,A0,102.0,103.89,31.8,Bynum & Rossing 1997
+cello,B1-,172.0,169.65,-23.8,Bynum & Rossing 1997
+cello,B1+,208.0,208.72,6.0,Bynum & Rossing 1997
+bass,A0,58.0,55.74,-68.9,Askenfelt 1982
+bass,main wood,98.0,98.10,1.8,Askenfelt 1982
+nylon,(1,1)1,97.0,100.39,59.4,Torres / flamenco mobility
+nylon,(1,1)2,199.0,194.45,-40.0,Torres / flamenco mobility
+nylon,(1,1)3,407.0,408.94,8.2,flamenco mobility
+steel,A0,105.0,105.25,4.1,Rossing
+steel,T(1,1),190.0,186.91,-28.4,Rossing

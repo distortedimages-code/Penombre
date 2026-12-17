@@ -22,3 +22,10 @@ target_link_libraries(penombre_test_convolver PRIVATE penombre_toolsupport)
 if(NOT MSVC)
     target_compile_options(penombre_test_convolver PRIVATE -O2 -Wall -Wextra)
 endif()
+
+# "Strings" engine (docs/strings/README.md): tests, measurements and renders (run from the repository root).
+add_executable(penombre_test_strings ../tests/engines/strings/test_strings.cpp)
+target_link_libraries(penombre_test_strings PRIVATE penombre_core)
+if(NOT MSVC)
+    target_compile_options(penombre_test_strings PRIVATE -O2 -Wall -Wextra)
+endif()

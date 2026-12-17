@@ -1,0 +1,6 @@
+model,changes,mean_ms,max_ms
+violin,20,40.2,113.0
+viola,19,78.9,243.6
+cello,20,120.6,440.6
+bass,21,129.2,458.5
+viol,17,127.9,458.5
