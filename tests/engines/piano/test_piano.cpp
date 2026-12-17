@@ -833,6 +833,8 @@ void testHammer() {
 }
 
 // ---------------------------------------------------------------------------
+/// Reference peak of a single note at velocity 0.8: -15 dBFS + the 4 dB of kOutCal (Piano.cpp, 0.0072 / 0.0045).
+constexpr double kLevelRef = -15.0 + 4.08;
 /// Levels: a single note at velocity 0.8 (default parameters, Life 0) should peak around -15 dBFS over the whole
 /// range; "calib" prints the per-register trim table for PianoModels.cpp (added to the current one).
 void testLevels(bool calib) {
@@ -855,11 +857,11 @@ void testLevels(bool calib) {
                 rig.render(1.2, L, R);
                 pk += 0.5 * db(peakOf(L, R));
             }
-            newTrim[i] = levelTrimDb(m, key) + (-15.0 - pk);
+            newTrim[i] = levelTrimDb(m, key) + (kLevelRef - pk);
             std::printf(" %5.1f", pk);
             if (f) std::fprintf(f, "%s,%.0f,%.2f\n", kShort[m], key, pk);
-            if (key <= 108.f) worst = std::max(worst, std::fabs(pk + 15.0));
-            if (!calib) CHECK(std::fabs(pk + 15.0) < 2.5, "%s key %.0f: %.1f dBFS", kShort[m], key, pk);
+            if (key <= 108.f) worst = std::max(worst, std::fabs(pk - kLevelRef));
+            if (!calib) CHECK(std::fabs(pk - kLevelRef) < 2.5, "%s key %.0f: %.1f dBFS", kShort[m], key, pk);
         }
         std::printf("\n");
         if (calib) {
@@ -872,7 +874,7 @@ void testLevels(bool calib) {
         }
     }
     if (f) std::fclose(f);
-    std::printf("  worst deviation from -15 dBFS: %.2f dB\n", worst);
+    std::printf("  worst deviation from %.1f dBFS: %.2f dB\n", kLevelRef, worst);
 }
 
 // ---------------------------------------------------------------------------

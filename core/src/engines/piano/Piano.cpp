@@ -12,7 +12,9 @@ namespace pnb {
 using namespace piano;
 
 namespace {
-constexpr float kOutCal = 0.0045f;   // bridge force (N) -> output, before the per-model calibration
+constexpr float kOutCal = 0.0072f;   // bridge force (N) -> output, before the per-model calibration (+4 dB over the
+                                     // common -15 dBFS reference: the piano's wide velocity range left it ~6 dB
+                                     // under the other engines on the same phrase, tools/audition.cpp)
 constexpr float kMechCal = 0.045f;   // action noises
 constexpr float kThockCal = 0.05f;   // hammer impact radiation
 constexpr float kLimit = 0.89f;      // safety limiter ceiling (-1 dBFS)
