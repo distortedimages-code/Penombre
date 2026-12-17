@@ -679,7 +679,7 @@ const std::vector<Preset>& Electric::presets() {
           {"vfx.reverb", 1}, {"vfx.rvmix", 12}, {"vfx.rvdecay", 1.4f}}},
         // ---- bell tines
         {"Glass Bells", "Bells", "Bare tines tuned for bells: a clear octave shimmer over a glassy, ringing bar",
-         {{"model", 4}, {"level", 8}, {"hardness", 58}, {"bell", 70}, {"decay", 66}, {"pickup", 55}, {"voicing", 48}, {"coil", 55},
+         {{"model", 4}, {"level", 4}, {"hardness", 58}, {"bell", 70}, {"decay", 66}, {"pickup", 55}, {"voicing", 48}, {"coil", 55},
           {"tone", 5}, {"speaker", 35}, {"damper", 40}, {"life", 50},
           {"vfx.chorus", 1}, {"vfx.chrate", 0.3f}, {"vfx.chdepth", 30}, {"vfx.chmix", 25},
           {"vfx.reverb", 1}, {"vfx.rvmix", 25}, {"vfx.rvdecay", 3.0f}, {"vfx.rvsize", 55}}},

@@ -41,3 +41,10 @@ target_link_libraries(penombre_test_organic PRIVATE penombre_core)
 if(NOT MSVC)
     target_compile_options(penombre_test_voicefx PRIVATE -O2 -Wall -Wextra)
 endif()
+
+# Preset audition: every factory preset of an engine through the full engine, on a short phrase
+add_executable(penombre_audition audition.cpp)
+target_link_libraries(penombre_audition PRIVATE penombre_toolsupport)
+if(NOT MSVC)
+    target_compile_options(penombre_audition PRIVATE -O2 -Wall -Wextra)
+endif()
