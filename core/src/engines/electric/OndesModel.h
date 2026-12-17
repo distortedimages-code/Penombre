@@ -94,7 +94,7 @@ private:
         float pc = 1.f, ps = 0.f;                // phasor
         float bright = 0.f;
         int delay = 0;
-        float bpS1 = 0.f, bpS2 = 0.f;            // breath band-pass state
+        float bpS1 = 0.f, bpS2 = 0.f, bpT1 = 0.f, bpT2 = 0.f;  // breath band-pass states (two in series)
         Rng rng{1u};
         float hA[kOHarm] = {}, hB[kOHarm] = {};  // harmonic amplitudes of the last sub-block (interpolated)
         int hN = 0;
@@ -135,8 +135,10 @@ private:
     // gong
     int nGong_ = kGong;
     float gongF_[kGong] = {}, gq_[kGong] = {}, gp_[kGong] = {}, ga2_[kGong] = {}, gA_[kGong] = {}, gb_[kGong] = {},
-          gL_[kGong] = {}, gR_[kGong] = {}, gnl_[kGong] = {}, gw_[kGong] = {};
+          gL_[kGong] = {}, gR_[kGong] = {}, gnl_[kGong] = {}, gw_[kGong] = {}, gRr_[kGong] = {};
+    float stretch_ = 0.f, riseApplied_ = 1.f, vLp_ = 0.f, vA_ = 0.1f;
     float energy_ = 0.f, quiet_ = 0.f;
+    float dispLp_ = 0.f, dispA_ = 0.01f;   // the plate's displacement under the transducer (Metallique)
     float sP_ = 0.f, sPa_ = 0.f, sM_ = 0.f, sTone_ = 0.f, sDrive_ = 0.f, sGong_ = 0.f;  // smoothed mix settings
     uint32_t seed_ = 1u;
     Rng nz_{0x51F15EEDu};

@@ -12,7 +12,10 @@ namespace electric {
 
 namespace {
 constexpr float kOutGain = 0.30f;      // calibration: velocity 0.8, Principal, about -15 dBFS peak
-constexpr float kGongGain = 0.9f;
+constexpr float kGongGain = 0.7f;
+constexpr float kGongIn = 20.f;      // resonant gain of one mode (a harmonic exactly on it)
+constexpr int kGongLow = 6, kGongMid = 18;  // the cascade: low modes -> middle and high, middle -> high
+constexpr float kGongNl = 14.f, kGongDisp = 3.f, kGongDirect = 0.8f;
 constexpr float kPalmeGain = 0.55f;
 inline float smooth01(float x) { x = clampf(x, 0.f, 1.f); return x * x * (3.f - 2.f * x); }
 }  // namespace
@@ -51,6 +54,8 @@ void OndesSynth::prepare(float fs) {
     paLp_.set(Biquad::LowPass, 5000.f, 0.7f, 0.f, fs);
     paPk_.set(Biquad::Peak, 3200.f, 1.5f, 5.f, fs);
     meHp_.set(Biquad::HighPass, 120.f, 0.8f, 0.f, fs);
+    dispA_ = 1.f - std::exp(-kTwoPi * 180.f / fs);
+    vA_ = 1.f - std::exp(-kTwoPi * 2500.f / fs);
     mePk_.set(Biquad::Peak, 3600.f, 1.2f, 6.f, fs);
     toneApplied_ = 99.f;
     setInstance(seed_);
@@ -71,13 +76,16 @@ void OndesSynth::setInstance(uint32_t seed) {
         const float s = std::sin(kPi * gongF_[i] * k_);
         ga2_[i] = r * r;
         gA_[i] = -(1.f - r) * (1.f - r) - 4.f * r * s * s;
+        gRr_[i] = r;  // (kept: the stiffening retunes A from it)
         const float sign = hash01(h ^ 0x55u) < 0.5f ? -1.f : 1.f;
         gb_[i] = k_ * (1.f + r * r) * sig * sign * (0.6f + 0.4f * hash01(h ^ 0x77u)) * std::pow(f / 500.f, -0.25f);
         gL_[i] = (hash01(h ^ 0x99u) < 0.5f ? -1.f : 1.f) * (0.5f + 0.5f * hash01(h ^ 0xaau));
         gR_[i] = (hash01(h ^ 0xbbu) < 0.5f ? -1.f : 1.f) * (0.5f + 0.5f * hash01(h ^ 0xccu));
         // the low modes' displacement (in velocity-like units) feeds the high ones squared
-        gw_[i] = i < 6 ? kTwoPi * gongF_[i] * k_ * (hash01(h ^ 0xddu) < 0.5f ? -1.f : 1.f) : 0.f;
-        gnl_[i] = i >= 6 ? k_ * sig * (hash01(h ^ 0xeeu) < 0.5f ? -1.f : 1.f) * (0.5f + hash01(h ^ 0xffu)) : 0.f;
+        // displacement of the low and middle modes in velocity-like units (they stretch the plate)
+        gw_[i] = i < kGongMid ? kTwoPi * gongF_[i] * k_ * (hash01(h ^ 0xddu) < 0.5f ? -1.f : 1.f) : 0.f;
+        // how strongly that stretching forces the higher modes
+        gnl_[i] = i >= kGongLow ? k_ * sig * (hash01(h ^ 0xeeu) < 0.5f ? -1.f : 1.f) * (0.5f + hash01(h ^ 0xffu)) : 0.f;
     }
     for (int s = 0; s < kPalme; ++s) {
         const uint32_t h = seed * 0x2545F491u + (uint32_t)s * 0x9E3779B9u;
@@ -91,6 +99,7 @@ void OndesSynth::setInstance(uint32_t seed) {
 void OndesSynth::reset() {
     for (auto& v : vo_) v = Voice{};
     for (int i = 0; i < kGong; ++i) gq_[i] = gp_[i] = 0.f;
+    stretch_ = 0.f; riseApplied_ = 0.f; vLp_ = 0.f; dispLp_ = 0.f;
     sP_ = set_.principal; sPa_ = set_.palme; sM_ = set_.metal; sTone_ = set_.tone; sDrive_ = set_.drive; sGong_ = set_.gong;
     prHp_.reset(); prPk_.reset(); prLp_.reset(); paHp_.reset(); paLp_.reset(); paPk_.reset(); meHp_.reset(); mePk_.reset();
     for (auto& s : str_) {
@@ -427,7 +436,13 @@ void OndesSynth::renderVoice(Voice& vo, int n, float* out) {
             const float v2 = vo.bpS2 + ba2 * vo.bpS1 + ba3 * v3;
             vo.bpS1 = 2.f * v1 - vo.bpS1;
             vo.bpS2 = 2.f * v2 - vo.bpS2;
-            out[pos + i] += amp * (acc2 + breath * v1 * 2.2f);
+            // a second band-pass in series: the breath stays a band around the note
+            const float u3 = v1 - vo.bpT2;
+            const float u1 = ba1 * vo.bpT1 + ba2 * u3;
+            const float u2 = vo.bpT2 + ba2 * vo.bpT1 + ba3 * u3;
+            vo.bpT1 = 2.f * u1 - vo.bpT1;
+            vo.bpT2 = 2.f * u2 - vo.bpT2;
+            out[pos + i] += amp * (acc2 + breath * u1 * 4.f);
         }
         const float nr = 1.f / std::sqrt(pc * pc + ps * ps);
         vo.pc = pc * nr;
@@ -507,18 +522,27 @@ void OndesSynth::render(int n, float* L, float* R) {
         // Metallique: transducer -> gong modes (+ the low modes' stretching feeding the high ones)
         {
             const float v = meHp_.tick(xd) * M;
-            float wsum = 0.f;
-            for (int g = 0; g < 6; ++g) wsum += gw_[g] * gq_[g];
-            const float fnl = gamma * wsum * wsum * 40.f;
+            // the transducer's coil and the plate's mass: the modes are fed below about 2.5 kHz
+            vLp_ += vA_ * (v - vLp_);
+            // the plate's stretching (von Karman-like, quadratic, saturating): low -> middle/high, middle -> high
+            // (the plate's overall displacement under the transducer, plus its low modes)
+            dispLp_ += dispA_ * (v - dispLp_);
+            float w1 = kGongDisp * dispLp_, w2 = 0.f;
+            for (int g = 0; g < kGongLow; ++g) w1 += gw_[g] * gq_[g];
+            for (int g = kGongLow; g < kGongMid; ++g) w2 += gw_[g] * gq_[g];
+            const float s1 = w1 * w1, s2 = w2 * w2;
+            const float f1 = gamma * kGongNl * s1 / (1.f + 2.f * s1), f2 = gamma * kGongNl * s2 / (1.f + 2.f * s2);
             float gl = 0.f, gr = 0.f;
             for (int g = 0; g < nGong_; ++g) {
-                const float p = ga2_[g] * gp_[g] + gA_[g] * gq_[g] + gb_[g] * v * 60.f + gnl_[g] * fnl;
+                const float fnl = g < kGongMid ? f1 : f1 + f2;
+                const float p = ga2_[g] * gp_[g] + gA_[g] * gq_[g] + gb_[g] * vLp_ * kGongIn + gnl_[g] * fnl;
                 gp_[g] = p;
                 gq_[g] += p;
                 gl += gL_[g] * p;
                 gr += gR_[g] * p;
             }
-            const float d = mePk_.tick(v) * 0.18f;
+            // the plate's broadband radiation under the transducer (the modes add the ringing halo)
+            const float d = mePk_.tick(v) * kGongDirect;
             l += gl * kGongGain + M * d;
             r += gr * kGongGain + M * d;
         }
@@ -542,6 +566,21 @@ void OndesSynth::render(int n, float* L, float* R) {
         }
     }
     for (int g = 0; g < nGong_; ++g) { gq_[g] = flushDenorm(gq_[g]); gp_[g] = flushDenorm(gp_[g]); }
+    // stiffening: a plate driven hard stretches and every mode rises a little (the gong's pitch glide), more with "Gong"
+    {
+        float e = 0.f;
+        for (int g = 0; g < kGongLow; ++g) { const float w = gw_[g] * gq_[g]; e += w * w; }
+        stretch_ += 0.2f * (std::min(e, 4.f) - stretch_);
+        const float rise = 1.f + 0.012f * gg * stretch_;
+        if (std::fabs(rise - riseApplied_) > 2e-5f) {
+            riseApplied_ = rise;
+            for (int g = 0; g < nGong_; ++g) {
+                const float sn = std::sin(kPi * std::min(gongF_[g] * rise, 0.45f * fs_) * k_);
+                const float r = gRr_[g];
+                gA_[g] = -(1.f - r) * (1.f - r) - 4.f * r * sn * sn;
+            }
+        }
+    }
     energy_ = peak;
     if (!any && peak < 2e-6f) quiet_ += (float)n * k_;
     else quiet_ = 0.f;

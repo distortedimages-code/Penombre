@@ -8,6 +8,7 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -17,6 +18,7 @@
 
 #include "../../../core/src/dsp/Oversampler.h"
 #include "../../../core/src/engines/electric/Electric.h"
+#include "../../../core/src/fx/CloudsReverb.h"
 #include "../../TestUtil.h"
 
 // ---- allocation counter (the audio thread must not allocate)
@@ -48,10 +50,11 @@ using namespace pnb;
 using EL = Electric;
 using electric::TineSetup;
 
-const std::string kOut = "renders/electric/";
+const std::string kOut = "build/electric_wav/";   // (ignored by git) MP3s: renders/electric_mp3/
+const std::string kMp3 = "renders/electric_mp3/";
 const std::string kDoc = "docs/electric/";
 int gFail = 0;
-bool gQuick = false, gVerbose = false;
+bool gQuick = false, gVerbose = false, gMp3 = false;
 
 #define CHECK(cond, ...)                \
     do {                                \
@@ -122,6 +125,12 @@ struct Rig {
     void note(double t, double dur, float n, float v) { on(t, n, v); off(t + dur, n); }
     void param(double t, const char* id, float v) { ev.push_back({t, 2, (float)idx(id), v, 0, 0}); }
     void expr(double t, float n, float pr, float tb, float bend) { ev.push_back({t, 3, n, pr, tb, bend}); }
+    /// A chord change (root first) for the engines that resonate with the harmony (Palme strings).
+    std::vector<std::vector<float>> chords;
+    void harmony(double t, std::vector<float> chord) {
+        chords.push_back(std::move(chord));
+        ev.push_back({t, 4, (float)(chords.size() - 1), 0, 0, 0});
+    }
     void render(double secs, std::vector<float>& L, std::vector<float>& R) {
         std::stable_sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.t < b.t; });
         const int nb = (int)(secs * host / 32.0);
@@ -139,6 +148,13 @@ struct Rig {
                 if (ev[k].type == 0) eng->noteOn(ev[k].a, ev[k].b);
                 else if (ev[k].type == 1) eng->noteOff(ev[k].a);
                 else if (ev[k].type == 3) eng->noteExpression(ev[k].a, ev[k].b, ev[k].c, ev[k].d);
+                else if (ev[k].type == 4) {
+                    const auto& c = chords[(size_t)ev[k].a];
+                    float sc[7];
+                    static const int kMinor[7] = {0, 2, 3, 5, 7, 8, 10};
+                    for (int i = 0; i < 7; ++i) sc[i] = 57.f + (float)kMinor[i];  // A minor around the 4th register
+                    eng->setHarmonyPitches(c.data(), (int)c.size(), sc, 7, 12.f);
+                }
             }
             if (hook) hook(t, *eng);
             std::fill(iL.begin(), iL.end(), 0.f);
@@ -950,6 +966,298 @@ void testCpu() {
     if (f) std::fclose(f);
 }
 
+
+// ---------------------------------------------------------------------------
+// Renders: every preset on a short phrase, demonstrations
+// ---------------------------------------------------------------------------
+void mp3(const std::string& wavName, const std::string& mp3Name) {
+    if (!gMp3) return;
+    const std::string cmd = "ffmpeg -loglevel error -y -i " + kOut + wavName + " -b:a 192k " + kMp3 + mp3Name + " < /dev/null";
+    if (std::system(cmd.c_str()) != 0) std::printf("  ffmpeg failed for %s\n", wavName.c_str());
+}
+
+/// The project's send reverb (Clouds, fx/CloudsReverb.h) at a modest level: a stand-in for the track's voice reverb
+/// (vfx.reverb, built separately), so that the presets are heard in a room rather than completely dry.
+void addRoom(std::vector<float>& L, std::vector<float>& R, float send, float time) {
+    if (send <= 0.f) return;
+    ParamLayout lay;
+    auto P = pnbtest::defaultParams(CloudsReverb::addParams, lay, "fx.rv.");
+    P[CloudsReverb::kTime] = time;
+    P[CloudsReverb::kPreDelay] = 14.f;
+    P[CloudsReverb::kDamping] = 55.f;
+    std::unique_ptr<CloudsReverb> rv(new CloudsReverb());
+    rv->prepare(48000.0, 32);
+    rv->setParams(P.data());
+    std::vector<float> a(32), b(32);
+    for (size_t i = 0; i + 32 <= L.size(); i += 32) {
+        for (int k = 0; k < 32; ++k) { a[(size_t)k] = L[i + (size_t)k] * send; b[(size_t)k] = R[i + (size_t)k] * send; }
+        rv->process(a.data(), b.data(), 32);
+        for (int k = 0; k < 32; ++k) { L[i + (size_t)k] += a[(size_t)k]; R[i + (size_t)k] += b[(size_t)k]; }
+    }
+}
+
+struct Humanize {
+    Rng r{0x5EEDu};
+    double t(double x) { return x + 0.008 * (r.uni() - 0.5); }
+    float v(float x) { return clampf(x + 0.05f * (r.uni() - 0.5f), 0.05f, 1.f); }
+};
+
+const std::vector<std::vector<float>> kProg = {{45, 52, 59, 60}, {41, 48, 57, 64}, {40, 55, 60, 64}, {43, 50, 59, 62}};
+const std::vector<std::vector<float>> kProgPcs = {{57, 60, 64}, {53, 57, 60}, {60, 64, 67}, {55, 59, 62}};
+
+/// Keys: bass and left hand held, an arpeggio in the right hand, a few melody notes on top (Am - F - C/E - G).
+void keysPhrase(Rig& r, float transpose, bool sparse) {
+    Humanize h;
+    const double C = 4.4;
+    const float arp[4][6] = {{64, 69, 71, 72, 71, 69}, {65, 69, 72, 76, 72, 69}, {64, 67, 72, 76, 74, 72}, {62, 67, 71, 74, 71, 67}};
+    const float mel[4] = {76, 77, 79, 74};
+    for (int c = 0; c < 4; ++c) {
+        const double t0 = 0.3 + C * c;
+        r.harmony(t0, kProgPcs[(size_t)c]);
+        const double hold = c == 3 ? 6.0 : C - 0.15;
+        if (!sparse || transpose < 12.f) r.note(h.t(t0), hold, kProg[(size_t)c][0] + transpose, h.v(0.55f));
+        r.note(h.t(t0 + 0.03), hold - 0.1, kProg[(size_t)c][1] + transpose, h.v(0.42f));
+        r.note(h.t(t0 + 0.05), hold - 0.1, kProg[(size_t)c][2] + transpose, h.v(0.40f));
+        const int n = sparse ? 4 : 6;
+        const double step = sparse ? 1.1 : 0.55;
+        for (int k = 0; k < n; ++k) {
+            const float vel = 0.38f + 0.18f * std::sin(3.14159f * (float)k / (float)n);
+            r.note(h.t(t0 + 0.55 + step * k), sparse ? 1.6 : 0.95, arp[c][k * (sparse ? 1 : 1) % 6] + transpose, h.v(vel));
+        }
+        if (c % 2 == 1 || c == 3) r.note(h.t(t0 + 2.2), c == 3 ? 4.5 : 2.0, mel[c] + transpose, h.v(0.62f));
+    }
+}
+
+/// Organ: sustained four-voice chords, a melody on top; percussion presets re-strike detached chords.
+void organPhrase(Rig& r, bool detached) {
+    Humanize h;
+    const double C = 4.4;
+    const float top[4][2] = {{69, 71}, {69, 72}, {67, 72}, {67, 71}};
+    for (int c = 0; c < 4; ++c) {
+        const double t0 = 0.3 + C * c;
+        const double hold = c == 3 ? 5.5 : C + 0.03;
+        if (detached) {
+            for (int k = 0; k < 3; ++k) {
+                const double t = t0 + 1.45 * k;
+                for (size_t j = 0; j < kProg[(size_t)c].size(); ++j)
+                    r.note(h.t(t + 0.004 * j), k == 2 ? (c == 3 ? 4.0 : 1.2) : 1.1, kProg[(size_t)c][j] + (j == 0 ? 0.f : 0.f), 0.8f);
+                r.note(h.t(t + 0.02), k == 2 ? (c == 3 ? 4.0 : 1.2) : 1.1, top[c][k % 2], 0.8f);
+            }
+        } else {
+            for (size_t j = 0; j < kProg[(size_t)c].size(); ++j) r.note(h.t(t0), hold, kProg[(size_t)c][j], 0.8f);
+            r.note(h.t(t0 + 0.05), 2.2, top[c][0], 0.8f);
+            r.note(h.t(t0 + 2.25), c == 3 ? 3.2 : 2.15, top[c][1], 0.8f);
+        }
+    }
+}
+
+/// Ondes: a slow sung line, legato (the ribbon slides) with a few breaths, over Am - F - C - G.
+void ondesPhrase(Rig& r, float transpose) {
+    struct N { double t, d; float p, v; };
+    const N mel[] = {{0.3, 2.1, 69, 0.62f}, {2.3, 1.5, 72, 0.7f}, {3.7, 2.4, 76, 0.8f}, {6.2, 1.0, 74, 0.7f},
+                     {7.1, 1.3, 72, 0.66f}, {8.3, 1.5, 71, 0.62f}, {9.7, 2.6, 69, 0.58f},
+                     {12.7, 1.4, 64, 0.55f}, {14.0, 1.6, 67, 0.65f}, {15.5, 1.2, 71, 0.72f}, {16.6, 3.6, 69, 0.6f}};
+    for (int c = 0; c < 4; ++c) r.harmony(0.3 + 4.4 * c, kProgPcs[(size_t)c]);
+    for (const auto& n : mel) r.note(n.t, n.d, n.p + transpose, n.v);
+}
+
+void testRenderPresets() {
+    std::printf("\n== Presets: each on a short phrase (send reverb stand-in for the voice reverb)\n");
+    const auto& pr = EL::presets();
+    for (size_t i = 0; i < pr.size(); ++i) {
+        Rig r;
+        r.preset(pr[i]);
+        const int m = (int)r.P[0];
+        float rvmix = 20.f, rvdecay = 2.5f;
+        for (const auto& v : pr[i].values) {
+            if (!std::strcmp(v.id, "vfx.rvmix")) rvmix = v.value;
+            if (!std::strcmp(v.id, "vfx.rvdecay")) rvdecay = v.value;
+        }
+        double secs = 22.0;
+        if (m == EL::kOrgan) organPhrase(r, r.P[(size_t)r.idx("perc")] >= 0.5f);
+        else if (m == EL::kOndes) ondesPhrase(r, 0.f);
+        else if (m == EL::kBellTines) keysPhrase(r, 12.f, true);
+        else keysPhrase(r, 0.f, false);
+        std::vector<float> L, R;
+        r.render(secs, L, R);
+        addRoom(L, R, 0.012f * rvmix, clampf(35.f + 9.f * rvdecay, 30.f, 92.f));
+        std::string name = std::string("preset_") + std::to_string(i + 1 < 10 ? 0 : 1) + std::to_string((i + 1) % 10) + "_";
+        for (const char* c = pr[i].name; *c; ++c) {
+            const unsigned char u = (unsigned char)*c;
+            if (std::isalnum(u)) name += (char)std::tolower(u);
+            else if (*c == ' ') name += '_';
+            else if (u == 0xC3) { ++c; name += 'e'; }  // é
+        }
+        save(name + ".wav", L, R);
+        mp3(name + ".wav", name + ".mp3");
+        const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
+        const double rms = db(0.5 * (a.rms + b.rms));
+        std::printf("    rms %.1f dBFS -> suggested level %+.0f dB (now %+.0f)\n", rms, r.P[(size_t)r.idx("level")] - 22.0 - rms,
+                    r.P[(size_t)r.idx("level")]);
+    }
+}
+
+void testRenderDemos() {
+    std::printf("\n== Demonstrations\n");
+    std::vector<float> L, R;
+    auto out = [&](const char* name) { save(std::string(name) + ".wav", L, R); mp3(std::string(name) + ".wav", std::string(name) + ".mp3"); };
+    // velocity ladders: the bark of the tines, the bite of the reeds
+    renderLadder(EL::kTinePiano, "demo_tine_bark_ladder_e4.wav", 64.f);
+    mp3("demo_tine_bark_ladder_e4.wav", "demo_tine_bark_ladder_e4.mp3");
+    renderLadder(EL::kTinePiano, "demo_tine_bark_ladder_c3.wav", 48.f);
+    mp3("demo_tine_bark_ladder_c3.wav", "demo_tine_bark_ladder_c3.mp3");
+    renderLadder(EL::kReedPiano, "demo_reed_bite_ladder_c4.wav", 60.f);
+    mp3("demo_reed_bite_ladder_c4.wav", "demo_reed_bite_ladder_c4.mp3");
+    renderLadder(EL::kBellTines, "demo_bell_tines_ladder_c5.wav", 72.f);
+    mp3("demo_bell_tines_ladder_c5.wav", "demo_bell_tines_ladder_c5.mp3");
+    // organ registrations on one chord
+    {
+        Rig r;
+        r.set("model", EL::kOrgan);
+        const int regs[7][9] = {{8, 8, 8, 0, 0, 0, 0, 0, 0}, {0, 0, 8, 0, 0, 0, 0, 0, 0}, {0, 0, 8, 8, 0, 0, 0, 0, 0},
+                                {0, 0, 6, 8, 0, 2, 0, 0, 0}, {8, 3, 8, 0, 0, 0, 0, 0, 3}, {8, 8, 8, 8, 8, 8, 8, 8, 8},
+                                {0, 0, 8, 0, 8, 0, 6, 0, 0}};
+        const char* ids[9] = {"db16", "db513", "db8", "db4", "db223", "db2", "db135", "db113", "db1"};
+        for (int k = 0; k < 7; ++k) {
+            const double t = 0.2 + 2.8 * k;
+            for (int j = 0; j < 9; ++j) r.param(t - 0.1, ids[j], (float)regs[k][j]);
+            for (float n : {57.f, 60.f, 64.f, 45.f}) r.note(t, 2.4, n, 0.8f);
+        }
+        r.render(0.2 + 2.8 * 7 + 0.5, L, R);
+        out("demo_organ_registrations");
+    }
+    // key click: none, medium, full (bouncing contacts)
+    {
+        Rig r;
+        r.set("model", EL::kOrgan);
+        for (int k = 0; k < 3; ++k) {
+            r.param(0.1 + 3.2 * k, "click", 50.f * k);
+            for (int j = 0; j < 5; ++j) r.note(0.2 + 3.2 * k + 0.6 * j, 0.4, 60.f + (j % 2 ? 7.f : 0.f), 0.8f);
+        }
+        r.render(10.0, L, R);
+        out("demo_organ_key_click_0_50_100");
+    }
+    // percussion: second fast, third fast, third slow, third soft; then legato (single trigger: only the first)
+    {
+        Rig r;
+        r.set("model", EL::kOrgan);
+        r.set("perc", 1);
+        r.set("db513", 0);
+        const float h[4] = {0, 1, 1, 1}, d[4] = {0, 0, 1, 0}, v[4] = {0, 0, 0, 1};
+        for (int k = 0; k < 4; ++k) {
+            const double t = 0.2 + 3.0 * k;
+            r.param(t - 0.1, "percharm", h[k]);
+            r.param(t - 0.1, "percdecay", d[k]);
+            r.param(t - 0.1, "percvol", v[k]);
+            for (int j = 0; j < 3; ++j)
+                for (float n : {48.f, 55.f, 60.f, 64.f}) r.note(t + 0.9 * j, 0.7, n + (float)(j * 2), 0.8f);
+        }
+        r.param(12.1, "percharm", 1);
+        r.param(12.1, "percdecay", 0);
+        r.param(12.1, "percvol", 0);
+        const float leg[6] = {60, 62, 64, 65, 67, 72};
+        for (int j = 0; j < 6; ++j) r.note(12.2 + 0.5 * j, 0.55, leg[j], 0.8f);  // overlapping: one trigger
+        r.render(16.5, L, R);
+        out("demo_organ_percussion");
+    }
+    // scanner vibrato and chorus
+    {
+        Rig r;
+        r.set("model", EL::kOrgan);
+        for (int k = 0; k < 7; ++k) r.param(0.1 + 2.5 * k, "scanner", (float)k);
+        for (float n : {48.f, 55.f, 60.f, 64.f, 67.f}) r.note(0.2, 17.5, n, 0.8f);
+        r.render(18.0, L, R);
+        out("demo_organ_scanner_off_v1_v2_v3_c1_c2_c3");
+    }
+    // Ondes: ribbon glissandi, the Palme strings tuned to the changing harmony
+    {
+        Rig r;
+        const auto& pr = EL::presets();
+        for (const auto& p : pr)
+            if (!std::strcmp(p.name, "Ondes Palme Halo")) r.preset(p);
+        const float gl[] = {57, 69, 64, 76, 72, 81, 69, 62, 74, 67, 79, 71, 69};
+        for (int c = 0; c < 4; ++c) r.harmony(0.2 + 4.0 * c, kProgPcs[(size_t)c]);
+        for (int k = 0; k < 13; ++k) r.note(0.2 + 1.2 * k, 1.35, gl[k], 0.7f);
+        r.render(19.0, L, R);
+        addRoom(L, R, 0.2f, 70.f);
+        out("demo_ondes_ribbon_glissandi_palme");
+    }
+    // Ondes: the same line through each loudspeaker
+    {
+        Rig r;
+        r.set("model", EL::kOndes);
+        const float spk[3][3] = {{100, 0, 0}, {35, 90, 0}, {25, 0, 95}};
+        for (int k = 0; k < 3; ++k) {
+            const double t = 0.2 + 7.0 * k;
+            r.param(t - 0.15, "principal", spk[k][0]);
+            r.param(t - 0.15, "palme", spk[k][1]);
+            r.param(t - 0.15, "metal", spk[k][2]);
+            r.param(t - 0.15, "gong", 55);
+            r.note(t, 1.6, 69, 0.7f);
+            r.note(t + 1.5, 1.3, 72, 0.75f);
+            r.note(t + 2.7, 2.4, 76, 0.8f);
+            r.note(t + 5.0, 1.0, 74, 0.6f);
+        }
+        r.render(22.5, L, R);
+        out("demo_ondes_principal_palme_metallique");
+    }
+    // Ondes Metallique: long notes, the gong driven harder each time (the shimmer blooms)
+    {
+        Rig r;
+        r.set("model", EL::kOndes);
+        r.set("wave", 1);
+        r.set("principal", 30);
+        r.set("metal", 90);
+        for (int k = 0; k < 4; ++k) {
+            r.param(0.1 + 4.0 * k, "gong", 15.f + 28.f * k);
+            r.note(0.2 + 4.0 * k, 3.0, 62.f + (k % 2 ? 5.f : 0.f), 0.85f);
+        }
+        r.render(17.5, L, R);
+        out("demo_ondes_metallique_gong_drive");
+    }
+    // organic variation: 8 identical notes at Life 50 %, then 8 at Life 0 %
+    {
+        Rig r;
+        for (int k = 0; k < 16; ++k) {
+            if (k == 8) r.param(0.1 + 1.1 * k, "life", 0.f);
+            r.note(0.2 + 1.1 * k, 0.8, 60.f, 0.7f);
+        }
+        r.render(18.5, L, R);
+        out("demo_organic_8_notes_life50_then_life0");
+    }
+    // the tone bar's slow beat on a long low note, then a chord ringing out
+    {
+        Rig r;
+        r.set("decay", 70);
+        r.set("bar", 70);
+        r.note(0.2, 9.0, 43.f, 0.7f);
+        for (float n : {52.f, 55.f, 59.f, 62.f}) r.note(9.6, 6.0, n, 0.6f);
+        r.render(17.0, L, R);
+        out("demo_tine_tonebar_beat");
+    }
+}
+
+
+void testSpeakers() {
+    std::printf("\n== Ondes loudspeakers alone (C4 then A4, velocity 0.8, 2 s each): peak / rms dBFS\n");
+    struct C { const char* name; float pr, pa, me, gong; int wave; };
+    const C cs[] = {{"principal", 100, 0, 0, 40, 0}, {"palme", 0, 100, 0, 40, 0}, {"metal gong 0", 0, 0, 100, 0, 0},
+                    {"metal gong 50", 0, 0, 100, 50, 0}, {"metal gong 100", 0, 0, 100, 100, 0},
+                    {"metal peak g60", 0, 0, 100, 60, 1}, {"principal peak", 100, 0, 0, 40, 1}};
+    for (const auto& c : cs) {
+        Rig r;
+        r.set("model", EL::kOndes);
+        r.set("principal", c.pr); r.set("palme", c.pa); r.set("metal", c.me); r.set("gong", c.gong); r.set("wave", (float)c.wave);
+        r.note(0.1, 2.0, 60.f, 0.8f);
+        r.note(2.3, 2.0, 69.f, 0.8f);
+        std::vector<float> L, R;
+        r.render(5.5, L, R);
+        const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
+        std::printf("  %-16s peak %6.1f  rms %6.1f\n", c.name, db(std::max(a.peak, b.peak)), db(0.5 * (a.rms + b.rms)));
+        if (gVerbose) pnbtest::writeWav(kOut + "speaker_" + std::string(c.name) + ".wav", L, R, 48000);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -957,11 +1265,12 @@ int main(int argc, char** argv) {
     for (int a = 1; a < argc; ++a) {
         if (!std::strcmp(argv[a], "quick")) gQuick = true;
         else if (!std::strcmp(argv[a], "verbose")) gVerbose = true;
+        else if (!std::strcmp(argv[a], "mp3")) gMp3 = true;
         else if (!std::strcmp(argv[a], "only")) continue;
         else only.push_back(argv[a]);
     }
     auto want = [&](const char* n) { return only.empty() || std::find(only.begin(), only.end(), n) != only.end(); };
-    if (std::system(("mkdir -p " + kOut + " " + kDoc).c_str()) != 0) std::printf("cannot create %s\n", kOut.c_str());
+    if (std::system(("mkdir -p " + kOut + " " + kDoc + " " + kMp3).c_str()) != 0) std::printf("cannot create %s\n", kOut.c_str());
     if (want("params")) testParams();
     if (want("calib")) testCalib();
     if (want("diag")) testDiag();
@@ -974,6 +1283,9 @@ int main(int argc, char** argv) {
     if (want("alloc")) testAllocations();
     if (want("cpu")) testCpu();
     if (want("basics")) testRenderBasics();
+    if (want("speakers")) testSpeakers();
+    if (want("presets")) testRenderPresets();
+    if (want("demos")) testRenderDemos();
     std::printf("\n%s (%d failures)\n", gFail ? "FAILED" : "OK", gFail);
     return gFail ? 1 : 0;
 }

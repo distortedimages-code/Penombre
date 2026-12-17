@@ -50,7 +50,7 @@ inline float t60ToSigma(float t60) { return 6.9078f / std::max(t60, 1e-3f); }
 // amplifier and loudspeaker of each model
 const AmpVoicing kAmpTine{30.f, 0.12f, 26.f, 180.f, 2500.f, 75.f, 0.85f, 2200.f, 1.0f, 2.5f, 5200.f, 0.75f, 1.2f};
 const AmpVoicing kAmpBell{30.f, 0.10f, 22.f, 180.f, 3000.f, 70.f, 0.8f, 2600.f, 1.0f, 2.0f, 7500.f, 0.7f, 1.0f};
-const AmpVoicing kAmpReed{60.f, 0.35f, 30.f, 250.f, 3000.f, 170.f, 1.1f, 1300.f, 0.9f, 4.5f, 6200.f, 0.8f, 1.5f};
+const AmpVoicing kAmpReed{60.f, 0.35f, 30.f, 250.f, 3000.f, 140.f, 1.0f, 1300.f, 0.9f, 4.5f, 6200.f, 0.8f, 1.5f};
 const AmpVoicing kAmpOrgan{40.f, 0.18f, 30.f, 150.f, 3500.f, 55.f, 0.8f, 1600.f, 0.8f, 1.5f, 7000.f, 0.7f, 1.6f};
 
 // output calibration of the struck models (velocity 0.8, defaults: about -15 dBFS peak)
@@ -86,7 +86,7 @@ void Electric::addParams(ParamBuilder& b) {
     b.f("drive", "Drive", 0.f, 100.f, 15.f, 1.f, "%");
     b.f("tone", "Tone", -100.f, 100.f, 0.f, 1.f, "%");
     b.f("speaker", "Speaker", 0.f, 100.f, 50.f, 1.f, "%");
-    b.f("level", "Level", -24.f, 6.f, 0.f, 1.f, "dB");
+    b.f("level", "Level", -24.f, 12.f, 0.f, 1.f, "dB");
     b.setSection("Drawbars");
     b.i("db16", "16'", 0, 8, 8);
     b.i("db513", "5⅓'", 0, 8, 8);
@@ -111,7 +111,7 @@ void Electric::addParams(ParamBuilder& b) {
     b.setSection("Ondes");
     b.choice("wave", "Wave", {"Sine", "Peak", "Square", "Creux", "Nasal"}, 0);
     b.f("bright", "Brightness", 0.f, 100.f, 50.f, 1.f, "%");
-    b.f("breath", "Breath", 0.f, 100.f, 5.f, 1.f, "%");
+    b.f("breath", "Breath", 0.f, 100.f, 3.f, 1.f, "%");
     b.f("touch", "Touch", 0.f, 100.f, 35.f, 1.f, "%");
     b.f("release", "Release", 0.f, 100.f, 40.f, 1.f, "%");
     b.choice("hands", "Players", {"Solo", "Duo"}, 0);
@@ -270,9 +270,9 @@ void Electric::setParams(const float* p) {
 // -----------------------------------------------------------------------------------------------------------------
 float Electric::tineTrim(int model, float pitch) {
     // level across the range, measured (tests/engines/electric/test_electric.cpp "calib"): dB at C1 .. C8 in octaves
-    static const float kTine[8] = {-6.3f, -4.0f, 0.1f, 1.0f, -0.1f, 0.1f, 3.0f, 9.8f};
-    static const float kBell[8] = {4.5f, 1.6f, -1.2f, 0.3f, 1.7f, 2.0f, 1.7f, 2.1f};
-    static const float kReed[8] = {6.0f, 6.5f, 4.0f, 4.8f, 6.7f, 10.7f, 15.8f, 19.7f};
+    static const float kTine[8] = {-8.1f, -6.9f, -3.4f, -1.9f, -2.0f, -2.5f, -0.8f, 4.8f};
+    static const float kBell[8] = {5.8f, 1.3f, -1.9f, 0.3f, 1.9f, 2.3f, 1.6f, 1.9f};
+    static const float kReed[8] = {0.5f, -1.2f, -4.6f, 0.6f, 1.8f, 4.0f, 8.5f, 13.2f};
     const float* T = model == kReedPiano ? kReed : (model == kBellTines ? kBell : kTine);
     const float x = clampf((pitch - 24.f) / 12.f, 0.f, 6.999f);
     const int i = (int)x;
@@ -339,7 +339,7 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
         // the tone bar's own overtone, heard through the weld: the "bell" of the attack
         const float rtb = bellM ? 4.0f * (1.f + 0.0015f * organic_.keyGauss(note, 23))
                                 : 5.1f + 0.5f * std::tanh(oct * 0.5f) + 0.15f * uneven * organic_.keyGauss(note, 23);
-        const float ctb = (bellM ? 0.35f : 0.12f) * (0.15f + 1.7f * bell);
+        const float ctb = (bellM ? 0.35f : 0.3f) * (0.15f + 1.7f * bell);
         add(f0 * rtb, (bellM ? 3.f : 0.9f) * std::exp2(-0.4f * oct), M[0] * 0.8f, phi[0] * ctb * 2.f, 0.f, ctb, 0.f, bellM ? 0.6f : 0.3f);
         // the sideways polarisation
         add(f0 * (1.f + polSplit), T1 * 0.9f, M[0], 0.f, phi[0] * obliq, 0.f, 1.f, 1.f);
@@ -359,8 +359,8 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
     const float hardF = std::pow(4.f, 2.f * hard - 1.f) * std::exp(3.f * v.hardness);
     if (reed) {
         S.hMass = clampf(0.008f * std::exp2(-0.25f * oct), 0.003f, 0.02f);
-        S.K = 1.2e9f * std::exp2(0.8f * oct) * hardF;
-        S.p = 2.8f;
+        S.K = 2e8f * std::exp2(0.8f * oct) * hardF;   // felt
+        S.p = 2.3f;
         S.lambda = 0.5f;
     } else if (bellM) {
         S.hMass = clampf(0.008f * std::exp2(-0.25f * oct), 0.003f, 0.02f);
@@ -369,8 +369,8 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
         S.lambda = 0.25f;
     } else {
         S.hMass = clampf(0.011f * std::exp2(-0.25f * oct), 0.004f, 0.03f);
-        S.K = 4e9f * std::exp2(0.9f * oct) * hardF;
-        S.p = 2.6f;
+        S.K = 5e8f * std::exp2(0.9f * oct) * hardF;  // neoprene: a rubber tip whose contact area grows (p = 2)
+        S.p = 2.0f;
         S.lambda = 0.35f;
     }
     const float vmax = 4.f;
@@ -386,8 +386,8 @@ void Electric::designStrike(TineSetup& S, int model, float note, float velocity,
     const float treble = std::exp2((reed ? -0.5f : -0.25f) * std::max(0.f, oct));
     if (reed) {
         S.pickup = kElectrostatic;
-        S.d = aRef * 1.6f * std::exp(-1.0f * (2.f * pick - 1.f)) * keyGap * treble;
-        S.soft = 0.45f * S.d;
+        S.d = aRef * 1.0f * std::exp(-1.0f * (2.f * pick - 1.f)) * keyGap * treble;
+        S.soft = 0.4f * S.d;
         S.x0 = S.d * (0.5f + 0.6f * voic + keyOff);
         S.gain = kReedGain * fs_ / w1;
     } else {
@@ -646,12 +646,88 @@ void Electric::process(float* outL, float* outR, int numSamples) {
 
 // -----------------------------------------------------------------------------------------------------------------
 const std::vector<Preset>& Electric::presets() {
+    // vfx ids: chorus 0 Off 1 Chorus I 2 Chorus II 3 Ensemble 4 Dimension 5 Vibrato; color 0 Off 1 Tape 2 Dust 3 Rotary
+    // 4 Tremolo 5 Halo 6 Swell; reverb 0 Off 1 Plate 2 Hall 3 Chamber 4 Wood Room 5 Cloud 6 Shimmer 7 Spring
     static const std::vector<Preset> kPresets = {
-        {"Lullaby Tines", "Keys", "A soft, warm tine piano, far pickups and a slow tremolo: lullabies, quiet chords",
-         {{"model", 0}, {"hardness", 32}, {"pickup", 30}, {"voicing", 62}, {"coil", 40}, {"drive", 8}, {"tone", -20},
-          {"speaker", 45}, {"decay", 62}, {"bell", 35}, {"damper", 45}, {"life", 55}, {"wear", 35},
-          {"vfx.color", 4}, {"vfx.coloramt", 25}, {"vfx.colorrate", 28}, {"vfx.reverb", 1}, {"vfx.rvmix", 18},
+        // ---- tine piano
+        {"Lullaby Tines", "Keys", "Soft, warm tines: far pickups, round voicing, a slow tremolo; lullabies and quiet chords",
+         {{"model", 0}, {"level", 7}, {"hardness", 30}, {"pickup", 28}, {"voicing", 64}, {"coil", 38}, {"drive", 8}, {"tone", -22},
+          {"speaker", 45}, {"decay", 64}, {"bell", 38}, {"damper", 42}, {"mech", 12}, {"life", 55}, {"wear", 35},
+          {"vfx.color", 4}, {"vfx.coloramt", 22}, {"vfx.colorrate", 25}, {"vfx.reverb", 1}, {"vfx.rvmix", 18},
           {"vfx.rvdecay", 2.2f}, {"vfx.rvsize", 45}}},
+        {"Velvet Stage", "Keys", "The stage tine piano: sweet when soft, it barks when you dig in",
+         {{"model", 0}, {"level", 2}, {"hardness", 50}, {"pickup", 58}, {"voicing", 50}, {"coil", 52}, {"drive", 22}, {"tone", 0},
+          {"speaker", 60}, {"decay", 55}, {"bell", 50}, {"life", 50}, {"wear", 40},
+          {"vfx.reverb", 3}, {"vfx.rvmix", 14}, {"vfx.rvdecay", 1.6f}, {"vfx.rvsize", 40}}},
+        {"Dream Tines", "Pads", "Long-ringing tines through a slow chorus and a large hall: suspended, weightless chords",
+         {{"model", 0}, {"level", 6}, {"hardness", 34}, {"pickup", 36}, {"voicing", 58}, {"coil", 44}, {"drive", 10}, {"tone", -10},
+          {"speaker", 50}, {"decay", 78}, {"bell", 46}, {"damper", 30}, {"bar", 45}, {"life", 55},
+          {"vfx.chorus", 1}, {"vfx.chrate", 0.45f}, {"vfx.chdepth", 45}, {"vfx.chmix", 40},
+          {"vfx.reverb", 2}, {"vfx.rvmix", 24}, {"vfx.rvdecay", 4.2f}, {"vfx.rvsize", 70}}},
+        {"Suitcase Tremolo", "Keys", "A tine piano in its own cabinet, the stereo tremolo swinging gently",
+         {{"model", 0}, {"level", 3}, {"hardness", 48}, {"pickup", 55}, {"voicing", 46}, {"coil", 50}, {"drive", 28}, {"tone", 5},
+          {"speaker", 75}, {"decay", 55}, {"bell", 48}, {"wear", 45},
+          {"vfx.color", 4}, {"vfx.coloramt", 55}, {"vfx.colorrate", 45}, {"vfx.reverb", 3}, {"vfx.rvmix", 12},
+          {"vfx.rvdecay", 1.4f}}},
+        {"Night Bark", "Keys", "Close pickups and a hot amp: a growling, gritty tine piano for dark grooves",
+         {{"model", 0}, {"level", -2}, {"hardness", 66}, {"pickup", 82}, {"voicing", 40}, {"coil", 60}, {"drive", 45}, {"tone", 8},
+          {"speaker", 70}, {"decay", 50}, {"bell", 55}, {"mech", 30}, {"wear", 55},
+          {"vfx.reverb", 1}, {"vfx.rvmix", 12}, {"vfx.rvdecay", 1.4f}}},
+        // ---- bell tines
+        {"Glass Bells", "Bells", "Bare tines tuned for bells: a clear octave shimmer over a glassy, ringing bar",
+         {{"model", 4}, {"level", 8}, {"hardness", 58}, {"bell", 70}, {"decay", 66}, {"pickup", 55}, {"voicing", 48}, {"coil", 55},
+          {"tone", 5}, {"speaker", 35}, {"damper", 40}, {"life", 50},
+          {"vfx.chorus", 1}, {"vfx.chrate", 0.3f}, {"vfx.chdepth", 30}, {"vfx.chmix", 25},
+          {"vfx.reverb", 1}, {"vfx.rvmix", 25}, {"vfx.rvdecay", 3.0f}, {"vfx.rvsize", 55}}},
+        {"Music Box Tines", "Bells", "Small, hard-struck tines that ring on after the key: a music box in a quiet room",
+         {{"model", 4}, {"level", 10}, {"hardness", 78}, {"strike", 70}, {"bell", 85}, {"decay", 46}, {"damper", 22}, {"pickup", 55},
+          {"voicing", 40}, {"coil", 62}, {"speaker", 25}, {"drive", 5},
+          {"vfx.color", 5}, {"vfx.coloramt", 20}, {"vfx.reverb", 2}, {"vfx.rvmix", 28}, {"vfx.rvdecay", 3.5f},
+          {"vfx.rvsize", 60}}},
+        // ---- reed piano
+        {"Gritty Reeds", "Keys", "The reed piano pushed: close pickup, small amplifier biting at every accent",
+         {{"model", 1}, {"level", 0}, {"hardness", 60}, {"pickup", 70}, {"voicing", 45}, {"coil", 55}, {"drive", 50}, {"tone", 10},
+          {"speaker", 75}, {"decay", 50}, {"wear", 50},
+          {"vfx.reverb", 3}, {"vfx.rvmix", 12}, {"vfx.rvdecay", 1.3f}}},
+        {"Classroom Reeds", "Keys", "A gentle reed piano with its built-in tremolo, as in an old school room",
+         {{"model", 1}, {"level", 4}, {"hardness", 40}, {"pickup", 40}, {"voicing", 55}, {"coil", 45}, {"drive", 14}, {"tone", -10},
+          {"speaker", 65}, {"decay", 56}, {"life", 55}, {"wear", 45},
+          {"vfx.color", 4}, {"vfx.coloramt", 35}, {"vfx.colorrate", 52}, {"vfx.reverb", 4}, {"vfx.rvmix", 16},
+          {"vfx.rvdecay", 1.2f}}},
+        // ---- tonewheel organ
+        {"Gospel Slow Rotary", "Organ", "Full bass drawbars, third percussion, chorus scanner and a slow rotating speaker",
+         {{"model", 2}, {"level", -3}, {"db16", 8}, {"db513", 8}, {"db8", 8}, {"db4", 6}, {"db223", 0}, {"perc", 1}, {"percharm", 1},
+          {"percdecay", 0}, {"scanner", 6}, {"click", 60}, {"drive", 32}, {"leakage", 35}, {"tone", 0}, {"speaker", 0},
+          {"vfx.color", 3}, {"vfx.coloramt", 70}, {"vfx.colorrate", 22}, {"vfx.reverb", 3}, {"vfx.rvmix", 12},
+          {"vfx.rvdecay", 1.6f}}},
+        {"Soft Chapel", "Organ", "Flute drawbars, a little chorus, a large hall: a soft organ for hymns and long chords",
+         {{"model", 2}, {"level", -4}, {"db16", 0}, {"db513", 0}, {"db8", 8}, {"db4", 6}, {"db223", 0}, {"db2", 3}, {"scanner", 4},
+          {"click", 20}, {"drive", 4}, {"tone", -25}, {"leakage", 25}, {"speaker", 30},
+          {"vfx.reverb", 2}, {"vfx.rvmix", 30}, {"vfx.rvdecay", 4.5f}, {"vfx.rvsize", 75}}},
+        {"Dark Drone Organ", "Drones", "Sub-octave and fifth, dark tone, slow rotary and a long hall: a drone to sit inside",
+         {{"model", 2}, {"level", -5}, {"db16", 8}, {"db513", 5}, {"db8", 6}, {"db4", 2}, {"scanner", 5}, {"click", 10}, {"drive", 18},
+          {"tone", -45}, {"leakage", 55}, {"speaker", 20}, {"life", 60}, {"wear", 60},
+          {"vfx.color", 3}, {"vfx.coloramt", 45}, {"vfx.colorrate", 12}, {"vfx.reverb", 2}, {"vfx.rvmix", 35},
+          {"vfx.rvdecay", 6.5f}, {"vfx.rvsize", 85}}},
+        {"Jazz Percussion", "Organ", "Three drawbars, quick third percussion, crisp key click, a rotary turning",
+         {{"model", 2}, {"level", -2}, {"db16", 8}, {"db513", 8}, {"db8", 8}, {"db4", 0}, {"perc", 1}, {"percharm", 1}, {"percdecay", 0},
+          {"scanner", 6}, {"click", 70}, {"drive", 26}, {"leakage", 30}, {"speaker", 0},
+          {"vfx.color", 3}, {"vfx.coloramt", 60}, {"vfx.colorrate", 30}, {"vfx.reverb", 1}, {"vfx.rvmix", 10},
+          {"vfx.rvdecay", 1.2f}}},
+        // ---- Ondes
+        {"Ondes Palme Halo", "Soloist", "The ribbon's sine through the Palme: its strings, tuned to the harmony, glow around every note",
+         {{"model", 3}, {"level", -4}, {"wave", 0}, {"bright", 45}, {"principal", 55}, {"palme", 80}, {"palmetuning", 1}, {"palmering", 68},
+          {"vibdepth", 42}, {"vibrate", 5.4f}, {"vibdelay", 30}, {"glide", 48}, {"touch", 42}, {"release", 45},
+          {"breath", 4}, {"life", 55},
+          {"vfx.reverb", 2}, {"vfx.rvmix", 30}, {"vfx.rvdecay", 4.5f}, {"vfx.rvsize", 70}}},
+        {"Ondes Métallique", "Soloist", "Pulses through the gong loudspeaker: a metallic shimmer that blooms on long notes",
+         {{"model", 3}, {"level", -5}, {"wave", 1}, {"bright", 40}, {"principal", 40}, {"palme", 0}, {"metal", 85}, {"gong", 60},
+          {"vibdepth", 32}, {"vibrate", 5.2f}, {"glide", 35}, {"touch", 45}, {"release", 55},
+          {"vfx.reverb", 2}, {"vfx.rvmix", 24}, {"vfx.rvdecay", 5.0f}, {"vfx.rvsize", 70}}},
+        {"Ondes Creux Voice", "Soloist", "The hollow timbre, close and vocal, sung with the finger's vibrato on the ribbon",
+         {{"model", 3}, {"level", -3}, {"wave", 3}, {"bright", 52}, {"principal", 90}, {"palme", 25}, {"vibdepth", 48}, {"vibrate", 5.8f},
+          {"vibdelay", 40}, {"glide", 38}, {"breath", 10}, {"touch", 35}, {"release", 40},
+          {"vfx.reverb", 3}, {"vfx.rvmix", 20}, {"vfx.rvdecay", 2.4f}}},
     };
     return kPresets;
 }
