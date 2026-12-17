@@ -60,6 +60,7 @@ struct NoteSetup {
     float hamMass = 0.0085f, hamK = 1e9f, hamP = 2.6f, hamLambda = 0.25f;
     float hamSpeed = 2.f;           ///< m/s
     float laneFelt[3] = {1.f, 1.f, 1.f};  ///< felt share per vertical string (una corda: 0 = not struck)
+    float laneLevel[3] = {0.f, 0.f, 0.f}; ///< height of each string under the hammer (m): strings never perfectly level
     float hKappa = 0.08f;           ///< share of the hammer force that excites the horizontal polarisation
     float moderator = 0.f;          ///< felt strip thickness 0..1
     float modRest = 0.f;            ///< dashpot of the strip resting on the strings (fraction of the string impedance)
@@ -123,6 +124,12 @@ public:
     int loopNut() const { return Ln_; }
     int loopBridge(int lane) const { return Lb_[lane]; }
     float bridgeCoupling() const { return cV_; }
+    float damperState() const { return damper_; }
+    float t60Multiplier() const { return t60Mul_; }
+    /// Test hook: when set, the total hammer force (N) of every voice is written here, sample by sample from the
+    /// start of the strike (up to debugForceLen samples).
+    static float* debugForce;
+    static int debugForceLen;
 
 private:
     enum HamState { kHamIdle = 0, kHamWait, kHamContact, kHamFree };
@@ -188,8 +195,8 @@ private:
 
     // output
     float gain_ = 1.f, gainTarget_ = 1.f, fade_ = 1.f, fadeStep_ = 0.f;
-    float level_ = 0.f, levelAcc_ = 0.f;
-    int quiet_ = 0;
+    float level_ = 0.f, levelAcc_ = 0.f, dcOut_ = 0.f, dcK_ = 0.001f;
+    int quiet_ = 0, faint_ = 0;
     float prevF_ = 0.f;  // hammer force, for the thock (derivative)
     Rng rng_;
 };

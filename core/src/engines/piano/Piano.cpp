@@ -233,6 +233,13 @@ NoteSetup Piano::makeSetup(float note, float vel, const NoteVariation& nv, float
     s.hamSpeed = speed;
     for (int k = 0; k < 3; ++k) s.laneFelt[k] = 1.f;
     if (S.grand && N >= 2) s.laneFelt[0] = 1.f - uc;  // una corda: the shifted hammer misses one string
+    // string levelling: the strings of a unison are never at exactly the same height under the hammer (+-20 um on a
+    // regulated piano, more when worn); the hammer meets them a few tens of microseconds apart, which smears the
+    // nulls of the force spectrum; each string's felt groove is also a little different
+    for (int k = 0; k < 3; ++k) {
+        s.laneLevel[k] = 2e-5f * (1.f + 2.f * wear) * organic_.keyGauss(note, 30u + (uint32_t)k);
+        s.laneFelt[k] *= std::max(0.3f, 1.f + (0.08f + 0.15f * wear) * organic_.keyGauss(note, 40u + (uint32_t)k));
+    }
     // the horizontal polarisation: excited by the hammer's obliquity / felt grooves (5..20 % of the vertical
     // amplitude in measurements), more on worn hammers; single-string bass notes rely on it for their aftersound
     s.hKappa = (N == 1 ? 0.14f : 0.08f) + 0.04f * std::fabs(organic_.keyGauss(note, 22u)) + 0.08f * wear + 1.5f * std::fabs(nv.position);
@@ -525,7 +532,7 @@ void Piano::process(float* outL, float* outR, int numSamples) {
         bs.lid = p_[kLid] * 0.01f;
         bs.distance = p_[kDistance] * 0.01f;
         bs.width = p_[kWidth] * 0.01f;
-        bs.mech = 1.f;
+        bs.mech = p_[kMechanics] / 40.f;  // the hammer impact radiation follows the Mechanics control (40 % = nominal)
         bs.moderator = effModerator();
         body_.setSettings(bs);
         body_.process(zones, thock_.data(), mechL_.data(), mechR_.data(), n, outL_.data(), outR_.data());

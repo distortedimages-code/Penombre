@@ -82,6 +82,9 @@ inline uint32_t mix32(uint32_t h) {
 
 }  // namespace
 
+float* Voice::debugForce = nullptr;
+int Voice::debugForceLen = 0;
+
 // ---------------------------------------------------------------------------------------------------------------
 void Voice::allocate(float sampleRate, float minHz) {
     fs_ = sampleRate;
@@ -107,7 +110,9 @@ void Voice::reset() {
     damper_ = damperTarget_ = 0.f;
     dampMul_ = 1.f;
     level_ = levelAcc_ = 0.f;
-    quiet_ = 0;
+    dcOut_ = 0.f;
+    dcK_ = 1.f - std::exp(-kTwoPi * 4.f / fs_);
+    quiet_ = faint_ = 0;
     fade_ = 1.f; fadeStep_ = 0.f;
     vm_ = xm_ = xr_ = vr_ = Fr_ = xp_ = vp_ = yj_ = Fc_ = 0.0;
     longR1_.reset(); longR2_.reset(); longHp_.reset();
@@ -207,12 +212,12 @@ void Voice::design(const NoteSetup& s) {
     double wk[32], swk[32], cwk[32], tauk[32], wt[32];
     for (int k = 1; k <= 24; ++k) {
         const double fk = k * f1 * std::sqrt((1.0 + B * k * k) / (1.0 + B));
-        if (k > 1 && (fk > 0.45 * fs || fk > 6000.0)) break;
+        if (k > 1 && (fk > 0.45 * fs || (k > 3 && fk > 6000.0))) break;  // the treble: its first partials anyway
         wk[K] = 2.0 * kPiD * fk / fs;
         swk[K] = std::sin(wk[K]);
         cwk[K] = std::cos(wk[K]);
         tauk[K] = 2.0 * kPiD * k / wk[K];
-        wt[K] = 1.0 / std::sqrt((double)k);
+        wt[K] = 1.0 / (double)k;  // the low partials carry the pitch and most of the energy
         ++K;
     }
     // stages: as many as the amount of dispersion to fit needs (deviation of the last partial from harmonic, in
@@ -223,18 +228,32 @@ void Voice::design(const NoteSetup& s) {
         M = std::max(1, std::min(std::max(0, s.maxStages), (int)std::ceil(X / 5.0)));
     }
     const double lpk = lpK_;
+    int Mst = 0;  // stages of the candidate being evaluated
     auto fixedTau = [&](double a, int i, int lane) {
         // phase delay of every filter of the loop at partial i (lane: loss filter of that lane)
         double t = lossDelay(lossA_[lane], wk[i], swk[i], cwk[i]) + bridgeDelay(kappa, lpk, wk[i], swk[i], cwk[i]);
-        if (M > 0) t += M * apDelay(a, wk[i], swk[i], cwk[i]);
+        if (Mst > 0) t += Mst * apDelay(a, wk[i], swk[i], cwk[i]);
         return t;
     };
-    const double budget = tauk[0] - fixedInt - 1.0 - 0.6;  // room for the all-passes: Lb >= 1, fractional >= 0.6
-    double a = 0.0;
-    if (M > 0 && budget > 0.5) {
-        // feasibility: the stages' delay at partial 1 must fit in the budget
+    const double budget = tauk[0] - fixedInt - 1.0 - 0.4;  // room for the all-passes: Lb >= 1, fractional >= 0.4
+    // each stage costs at least about one sample of delay at partial 1 (a <= 0): short treble loops take fewer
+    const int cap = std::max(0, std::min(std::max(0, s.maxStages), (int)std::floor(0.75 * budget)));
+    double wsum = 0.0;
+    for (int i = 1; i < K; ++i) wsum += wt[i];
+    auto cost = [&](double x) {
+        const double D = tauk[0] - fixedTau(x, 0, 0);
+        double c = 0.0, mx = 0.0;
+        for (int i = 1; i < K; ++i) {
+            const double e = 1731.234 * (D + fixedTau(x, i, 0) - tauk[i]) / tauk[i];  // cents (approx.)
+            c += wt[i] * e * e;
+            mx = std::max(mx, std::fabs(e));
+        }
+        return c / std::max(wsum, 1e-9) + 0.25 * mx * mx;
+    };
+    // best coefficient for Mst stages (golden section within the delay budget); returns the cost
+    auto fitStages = [&](double& aOut) {
         double aMin = -0.995;
-        auto delay1 = [&](double x) { return M * apDelay(x, wk[0], swk[0], cwk[0]) + lossDelay(lossA_[0], wk[0], swk[0], cwk[0]); };
+        auto delay1 = [&](double x) { return Mst * apDelay(x, wk[0], swk[0], cwk[0]) + lossDelay(lossA_[0], wk[0], swk[0], cwk[0]); };
         if (delay1(aMin) > budget) {
             double lo = aMin, hi = 0.0;
             for (int it = 0; it < 40; ++it) {
@@ -244,19 +263,6 @@ void Voice::design(const NoteSetup& s) {
             }
             aMin = hi;
         }
-        double wsum = 0.0;
-        for (int i = 1; i < K; ++i) wsum += wt[i];
-        auto cost = [&](double x) {
-            const double D = tauk[0] - fixedTau(x, 0, 0);
-            double c = 0.0, mx = 0.0;
-            for (int i = 1; i < K; ++i) {
-                const double e = 1731.234 * (D + fixedTau(x, i, 0) - tauk[i]) / tauk[i];  // cents (approx.)
-                c += wt[i] * e * e;
-                mx = std::max(mx, std::fabs(e));
-            }
-            return c / std::max(wsum, 1e-9) + 0.25 * mx * mx;
-        };
-        // golden-section search on the coefficient
         double lo = aMin, hi = 0.0;
         const double g = 0.6180339887;
         double x1 = hi - g * (hi - lo), x2 = lo + g * (hi - lo);
@@ -265,10 +271,33 @@ void Voice::design(const NoteSetup& s) {
             if (c1 < c2) { hi = x2; x2 = x1; c2 = c1; x1 = hi - g * (hi - lo); c1 = cost(x1); }
             else { lo = x1; x1 = x2; c1 = c2; x2 = lo + g * (hi - lo); c2 = cost(x2); }
         }
-        a = 0.5 * (lo + hi);
+        aOut = 0.5 * (lo + hi);
+        return cost(aOut);
+    };
+    double a = 0.0;
+    M = std::min(M, cap);
+    if (M > 0 && budget > 0.5) {
+        if (K <= 6) {
+            // treble: few partials, a cheap search over the number of stages too (the budget is what limits)
+            static const int kCand[9] = {1, 2, 3, 4, 6, 8, 12, 16, 24};
+            double best = 1e300;
+            int bestM = 0;
+            for (int c : kCand) {
+                if (c > cap) break;
+                Mst = c;
+                double ac;
+                const double cc = fitStages(ac);
+                if (cc < best) { best = cc; bestM = c; a = ac; }
+            }
+            M = bestM;
+        } else {
+            Mst = M;
+            fitStages(a);
+        }
     } else {
         M = 0;
     }
+    Mst = M;
     stages_ = M;
     apA_ = (float)a;
 
@@ -279,7 +308,7 @@ void Voice::design(const NoteSetup& s) {
         double tf = lossDelay(lossA_[k], w, sw, cw) + bridgeDelay(k == 3 ? (double)cH_ : kappa, lpk, w, sw, cw);
         if (M > 0) tf += M * apDelay(a, w, sw, cw);
         double D = fs / fk - tf - fixedInt;
-        int Lb = (int)std::floor(D - 0.6);
+        int Lb = (int)std::floor(D - 0.4);
         if (Lb < 1) Lb = 1;
         double d = D - Lb;
         if (d < 0.1) d = 0.1;  // only when the note is above what the loop can reach (pitch then sharp)
@@ -409,7 +438,7 @@ void Voice::start(const NoteSetup& s, bool keep) {
         // the same strings struck again: hammer and organic hammer parameters only
         s_.hamMass = s.hamMass; s_.hamK = s.hamK; s_.hamP = s.hamP; s_.hamLambda = s.hamLambda;
         s_.hamSpeed = s.hamSpeed; s_.hKappa = s.hKappa; s_.delay = s.delay; s_.thock = s.thock;
-        for (int k = 0; k < 3; ++k) s_.laneFelt[k] = s.laneFelt[k];
+        for (int k = 0; k < 3; ++k) { s_.laneFelt[k] = s.laneFelt[k]; s_.laneLevel[k] = s.laneLevel[k]; }
         gainTarget_ = s.gain;
         fading_ = false;
         fade_ = 1.f;
@@ -426,7 +455,7 @@ void Voice::start(const NoteSetup& s, bool keep) {
     peakForce_ = 0.f;
     damperTarget_ = 0.f;
     active_ = true;
-    quiet_ = 0;
+    quiet_ = faint_ = 0;
 }
 
 void Voice::startFade(float seconds) {
@@ -469,7 +498,7 @@ F4 Voice::junction(F4 w, int i) {
             ymin = std::min(ymin, ysk);
             if (hamK_[k] <= 0.f) continue;
             ++struck;
-            const double c = yHn - (ysk + T * (double)w[k]);
+            const double c = yHn - (ysk + T * (double)w[k]) - (double)s_.laneLevel[k];
             double u;
             const double Fk = solveContact(c, a, (double)hamK_[k], (double)s_.hamP, lamT, uPrev_[k], u);
             uPrev_[k] = u > 0.0 ? u : 0.0;
@@ -481,6 +510,7 @@ F4 Voice::junction(F4 w, int i) {
         vH_ -= T * F / (double)s_.hamMass;
         yH_ = yHn;
         Ftot_ = F;
+        if (debugForce && hamSamples_ < debugForceLen) debugForce[hamSamples_] = (float)F;
         if (F > 0.0) {
             if (contactStart_ < 0) contactStart_ = hamSamples_;
             if (contactEnd_ < 0) contactTime_ = (float)(hamSamples_ - contactStart_ + 1) * T_;  // first contact
@@ -667,7 +697,8 @@ void Voice::render(int n, const VoiceBus& bus) {
             bus.thock[i] -= prevF_ * s_.thock * g;
             prevF_ = 0.f;
         }
-        acc += o * o;
+        dcOut_ += dcK_ * (o - dcOut_);  // the loop's (inaudible) DC mode must not keep the voice alive
+        acc += (o - dcOut_) * (o - dcOut_);
         const float ay = std::fabs(ys_[0]);
         peak = std::max(peak, ay);
     }
@@ -690,6 +721,15 @@ void Voice::render(int n, const VoiceBus& bus) {
         }
     } else {
         quiet_ = 0;
+    }
+    // below -110 dBFS for 3 s: nothing audible is left
+    if (rms < 3e-6f && hamState_ == kHamIdle) {
+        if (++faint_ > (int)(3.f * fs_ / (float)n)) {
+            reset();
+            return;
+        }
+    } else {
+        faint_ = 0;
     }
     if (!std::isfinite(rms)) reset();
 }

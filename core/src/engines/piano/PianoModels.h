@@ -76,6 +76,9 @@ struct KeyPhysics {
     float trim;         ///< level trim of the register (linear)
 };
 KeyPhysics keyPhysics(int model, float note);
+/// Test hook (tuning of the hammers): when set, 9 values replace every model's hammer anchors
+/// (mass g at 21/60/108, exponent at 21/60/108, force at 1 mm at 21/60/108).
+extern const float* hammerOverride;
 
 /// Inharmonicity of a model at a note.
 float inharmonicity(int model, float note);
