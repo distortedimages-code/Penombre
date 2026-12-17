@@ -1,0 +1,13 @@
+style,souffle_pct,HNR_dB
+Choral,0,40.27
+Choral,25,20.84
+Choral,60,10.73
+Classical,0,35.63
+Classical,25,19.68
+Classical,60,7.96
+Intimate,0,21.91
+Intimate,25,13.14
+Intimate,60,6.34
+Breath,0,-2.71
+Breath,25,-2.94
+Breath,60,-3.00

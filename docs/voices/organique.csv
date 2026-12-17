@@ -1,0 +1,7 @@
+type,life,centroide_moy_Hz,centroide_ecart_pct,hauteur_ecart_cents,niveau_ecart_dB
+Alto,0,891.5,0.000,0.000,0.000
+Alto,50,890.8,1.376,1.697,0.915
+Alto,100,888.4,2.455,3.162,1.872
+Tenor,0,647.4,0.000,0.000,0.000
+Tenor,50,643.4,2.836,1.388,0.626
+Tenor,100,638.4,5.267,4.068,1.217
