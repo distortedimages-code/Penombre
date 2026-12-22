@@ -117,6 +117,25 @@ int main() {
                 break;
             }
     }
+    // factory scenes: every preset, parameter and range exists, and each scene gives every track a sound
+    for (int k = 0; k < numScenes(); ++k) {
+        const Scene& sc = scene(k);
+        CHECK(scenePresets(sc).size() == sc.presets.size(), "scene %s: %zu of %zu presets found", sc.name.c_str(),
+              scenePresets(sc).size(), sc.presets.size());
+        for (const auto& v : sc.values) {
+            const int i = L.indexOf(v.first);
+            CHECK(i >= 0, "scene %s: unknown parameter %s", sc.name.c_str(), v.first.c_str());
+            if (i >= 0) CHECK(v.second >= L.def(i).min - 1e-4f && v.second <= L.def(i).max + 1e-4f, "scene %s: %s = %g out of range",
+                              sc.name.c_str(), v.first.c_str(), v.second);
+        }
+        for (const auto& m : sc.mods) CHECK(L.indexOf(m.paramId) >= 0, "scene %s: unknown LFO target %s", sc.name.c_str(), m.paramId.c_str());
+        for (int t = 0; t < kNumTracks; ++t) {
+            bool named = false;
+            for (const auto& q : sc.presets) if (q.track == t) named = true;
+            CHECK(named, "scene %s: track %d has no preset", sc.name.c_str(), t + 1);
+        }
+    }
+    std::printf("%d scenes checked\n", numScenes());
     // the layout JSON lists engines, presets and the voice-effect offsets
     {
         const std::string j = layoutJson(e);
