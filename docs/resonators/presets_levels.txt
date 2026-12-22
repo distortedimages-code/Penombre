@@ -1,0 +1,17 @@
+== Resonators (16 presets)
+   1 Vesper Bell              Bells      peak   -6.1 dBFS  rms  -25.2 dBFS
+   2 Tintinnabuli             Bells      peak   -6.2 dBFS  rms  -22.5 dBFS
+   3 Old Tower                Bells      peak   -6.9 dBFS  rms  -23.4 dBFS
+   4 Drowned Bells            Textures   peak   -6.3 dBFS  rms  -21.1 dBFS
+   5 Singing Bowl             Bowls      peak   -6.5 dBFS  rms  -19.7 dBFS
+   6 Bowl Garden              Bowls      peak   -6.7 dBFS  rms  -21.1 dBFS
+   7 Armonica                 Glass      peak   -7.2 dBFS  rms  -21.2 dBFS
+   8 Crystal Halo             Glass      peak   -5.1 dBFS  rms  -21.1 dBFS
+   9 Night Tam-tam            Bass       peak   -5.1 dBFS  rms  -22.0 dBFS
+  10 Bowed Tam-tam            Drones     peak   -6.5 dBFS  rms  -22.3 dBFS
+  11 Opera Gong Rise          Gongs      peak   -4.7 dBFS  rms  -25.6 dBFS
+  12 Iron Plate               Metal      peak   -6.8 dBFS  rms  -22.9 dBFS
+  13 Kettle Thunder           Bass       peak   -5.6 dBFS  rms  -28.9 dBFS
+  14 Frame Drum Hands         Drums      peak   -4.3 dBFS  rms  -36.9 dBFS
+  15 Slit Drum Garden         Wood & Stone peak   -4.7 dBFS  rms  -29.7 dBFS
+  16 River Stones             Wood & Stone peak   -4.4 dBFS  rms  -33.2 dBFS
