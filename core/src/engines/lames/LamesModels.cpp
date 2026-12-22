@@ -151,7 +151,7 @@ const ModelSpec kModels[kNumModels] = {
      1.4f, 262.f, 0.75f, 0.0055f, 2.f,
      kAuto, {0.5f, 0.42f, 0.1f}, 0.3f, 15.f, 0.12f, 0.f,
      1, 40.f, 1.0f,
-     0.25f, 0.7f, 0.1468f, 1.28f, 1.f, 0.35f, 0.f,
+     0.25f, 0.7f, 0.1524f, 0.95f, 1.f, 0.35f, 0.f,
      {4, {{96.f, 12.f, 1.5f, 0.35f, -0.3f, 0.f}, {171.f, 14.f, 1.2f, 0.3f, 0.3f, 0.f}, {283.f, 16.f, 1.f, 0.25f, -0.1f, 0.f},
           {455.f, 18.f, 0.8f, 0.2f, 0.2f, 0.f}},
       0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 250.f},
@@ -162,7 +162,7 @@ const ModelSpec kModels[kNumModels] = {
      20.f, 175.f, 0.65f, 3e-4f, 3.f,
      kAuto, {0.5f, 0.42f, 0.08f}, 0.3f, 27.f, 0.1f, 0.f,
      1, 45.f, 1.0f,
-     0.3f, 0.7f, 0.1445f, 1.59f, 1.f, 0.3f, 0.f,
+     0.3f, 0.7f, 0.1455f, 0.79f, 1.f, 0.3f, 0.f,
      {4, {{118.f, 20.f, 2.f, 0.3f, -0.3f, 0.f}, {203.f, 22.f, 1.6f, 0.25f, 0.3f, 0.f}, {347.f, 25.f, 1.2f, 0.2f, -0.1f, 0.f},
           {612.f, 28.f, 1.f, 0.15f, 0.2f, 0.f}},
       0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 300.f},
@@ -375,7 +375,7 @@ const ExciterSpec& autoExciterOf(int m) {
 }
 
 // second-order level calibration (dB / octave^2), fitted with the gain and the tilt
-const float kGainCurve[kNumModels] = {-0.36f, 0.76f, -0.1f, 0.03f, -1.95f, 1.98f, -0.33f, 0.57f, 3.89f, -3.43f, 0.25f, 0.04f};
+const float kGainCurve[kNumModels] = {-0.36f, 0.76f, -0.1f, 0.03f, -1.95f, 1.98f, -0.33f, 0.57f, 3.89f, -3.43f, 0.28f, 0.02f};
 
 float gainCurve(int m) { return kGainCurve[std::max(0, std::min(m, kNumModels - 1))]; }
 
