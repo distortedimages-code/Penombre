@@ -614,14 +614,24 @@ void testClicks() {
         report("voice stealing (bells, 4 voices)", L, R, 40.0);
         save("click_stealing.wav", L, R);
     }
-    for (int m : {kHandbell, kFrameDrum, kTimpani, kSlitDrum}) {   // releases damped by the hand
+    for (int m : {kHandbell, kFrameDrum, kTimpani, kSlitDrum, kSingingBowl}) {   // releases damped by the hand
+        // (measured around the note-offs only: a strike after silence is a real transient, not a click)
         Rig r;
         r.set("model", (float)m);
         r.set("damper", 80);
-        for (int k = 0; k < 6; ++k) r.note(0.05 + 0.6 * k, 0.3, kTypical[m] + 2.f * (float)k, 0.8f);
+        const double dur = (m == kHandbell || m == kSingingBowl) ? 0.3 : 0.06;
+        for (int k = 0; k < 6; ++k) r.note(0.05 + 0.6 * k, dur, kTypical[m] + 2.f * (float)k, 0.8f);
         std::vector<float> L, R;
         r.render(4.5, L, R);
-        report((std::string("damped releases ") + kShort[m]).c_str(), L, R, 40.0);
+        double sc = 0;
+        for (int k = 0; k < 6; ++k) {
+            const size_t off = (size_t)((0.05 + dur + 0.6 * k) * 48000);
+            sc = std::max(sc, std::max(clickScore(L, off - 1200, off + 2880), clickScore(R, off - 1200, off + 2880)));
+        }
+        const std::string nm = std::string("damped releases ") + kShort[m];
+        std::printf("  %-36s %6.1f\n", nm.c_str(), sc);
+        if (f) std::fprintf(f, "%s,%.2f\n", nm.c_str(), sc);
+        CHECK(sc < 40.0, "%s: click score %.1f", nm.c_str(), sc);
     }
     {   // model change while objects ring
         Rig r;
