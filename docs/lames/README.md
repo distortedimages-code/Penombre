@@ -247,26 +247,26 @@ Niveaux **mesurés** avec `build/tools/penombre_audition lames` (phrase de l'out
 
 | # | Nom | Catégorie | Modèle et réglages | Effets de voix | Crête / RMS (dBFS) |
 |---|---|---|---|---|---|
-| 1 | Rosewood Lullaby | Marimba | laine douce, tubes 0,55 | Halo 22 %, Wood Room 1,6 s | −3,7 / −28,8 |
-| 2 | Glass Pulse | Marimba | maillets moyens, Life 40 | Chamber 1,3 s | −3,6 / −29,0 |
-| 3 | Rolled Dusk | Pads | Roll 0,45, maillets doux | Swell 40 %, Hall 3,5 s | −3,7 / −19,4 |
-| 4 | Woody Bass | Bass | octave +1, maillets très doux, tubes 0,6 | Wood Room 1,2 s | −5,1 / −20,4 |
-| 5 | Midnight Vibes | Vibraphone | moteur 3,2 Hz, pédale | Hall 2,8 s | −5,2 / −25,0 |
-| 6 | Still Vibes | Vibraphone | moteur arrêté, demi-pédale | Plate 2,2 s | −4,0 / −24,4 |
-| 7 | Halo Bars | Ambient | frappe au centre, très doux, pédale | Halo 50 %, Cloud 7 s | −4,1 / −23,7 |
-| 8 | Moonlit Blend | Ambient | marimba + vibraphone en parallèle, moteur 2,2 Hz | Dimension, Hall 4 s | −4,0 / −27,6 |
-| 9 | Music Box Memory | Toys | boîte à musique, régulateur, Wear 45 | Tape 35 %, Wood Room | −5,3 / −27,3 |
-| 10 | Nursery Toy Piano | Toys | piano jouet, grésillement, Wear 60 | Wood Room 1,2 s | −4,4 / −29,8 |
-| 11 | Celesta Snow | Bells | célesta | Swell 25 %, Hall 3 s | −4,7 / −26,2 |
-| 12 | Glockenspiel Stars | Bells | glockenspiel, octave +2, plastique doux | Shimmer 4 s | −5,1 / −26,7 |
-| 13 | Kalimba Hearth | Plucked | kalimba, capsules | Tape 18 %, Wood Room | −5,3 / −28,4 |
-| 14 | Handpan Tide | World | handpan + 25 % tambour à langues, sympathie | Cloud 5 s | −5,0 / −20,4 |
-| 15 | Gendèr Ombak | World | gendèr, ombak nominal | Hall 2,8 s | −3,4 / −24,5 |
-| 16 | Glass Harmonics | Ambient | verres + 25 % crotales | Halo 40 %, Cloud 6 s | −4,6 / −23,8 |
+| 1 | Rosewood Lullaby | Marimba | laine douce, tubes 0,55 | Halo 22 %, Wood Room 1,6 s | −3,7 / −29,4 |
+| 2 | Glass Pulse | Marimba | maillets moyens, Life 40 | Chamber 1,3 s | −3,6 / −29,6 |
+| 3 | Rolled Dusk | Pads | Roll 0,45, maillets doux | Swell 40 %, Hall 3,5 s | −4,5 / −20,1 |
+| 4 | Woody Bass | Bass | octave +1, maillets très doux, tubes 0,6 | Wood Room 1,2 s | −5,3 / −20,4 |
+| 5 | Midnight Vibes | Vibraphone | moteur 3,2 Hz, pédale | Hall 2,8 s | −6,3 / −25,6 |
+| 6 | Still Vibes | Vibraphone | moteur arrêté, demi-pédale | Plate 2,2 s | −4,7 / −25,1 |
+| 7 | Halo Bars | Ambient | frappe au centre, très doux, pédale | Halo 50 %, Cloud 7 s | −5,1 / −24,4 |
+| 8 | Moonlit Blend | Ambient | marimba + vibraphone en parallèle, moteur 2,2 Hz | Dimension, Hall 4 s | −4,0 / −28,2 |
+| 9 | Music Box Memory | Toys | boîte à musique, régulateur, Wear 45 | Tape 35 %, Wood Room | −6,0 / −27,8 |
+| 10 | Nursery Toy Piano | Toys | piano jouet, grésillement, Wear 60 | Wood Room 1,2 s | −4,4 / −30,1 |
+| 11 | Celesta Snow | Bells | célesta | Swell 25 %, Hall 3 s | −5,3 / −26,7 |
+| 12 | Glockenspiel Stars | Bells | glockenspiel, octave +2, plastique doux | Shimmer 4 s | −5,4 / −26,8 |
+| 13 | Kalimba Hearth | Plucked | kalimba, capsules | Tape 18 %, Wood Room | −5,7 / −29,0 |
+| 14 | Handpan Tide | World | handpan + 25 % tambour à langues, sympathie | Cloud 5 s | −6,6 / −21,3 |
+| 15 | Gendèr Ombak | World | gendèr, ombak nominal | Hall 2,8 s | −3,5 / −25,0 |
+| 16 | Glass Harmonics | Ambient | verres + 25 % crotales | Halo 40 %, Cloud 6 s | −5,2 / −24,2 |
 
 Les sons courts et secs (marimba, piano jouet, kalimba) ont un RMS plus bas que les nappes : c'est la phrase, pas le
 niveau des notes. Le handpan est intrinsèquement fort quand ses notes se superposent (T60 ~7 s, l'octave qui
-s'épanouit) : son preset est à −19 dB.
+s'épanouit) : son preset est à −19 dB. (Mesures après la fusion de `main` du 22 décembre.)
 
 ---
 
@@ -296,15 +296,15 @@ Hôte 48 kHz, qualité Haute (2×) sauf mention. Toutes les valeurs ci-dessous s
 
 | Cas | natif (`cpu.csv`, g++ -O2) | WebAssembly (`cpu_wasm.csv`, em++ -O3 -msimd128, node 22) |
 |---|---|---|
-| Marimba | 3,86 % | 3,64 % |
-| Vibraphone (moteur en marche) | 3,04 % | 3,43 % |
-| Gendèr (paires : deux fois plus de modes) | 4,82 % | 4,28 % |
-| Autres modèles | 2,3 à 3,8 % | 2,2 à 3,4 % |
-| Marimba / vibraphone en Éco (1×) | 1,96 / 2,59 % | 1,90 / 1,85 % |
-| Vibraphone 48 modes | 5,23 % | — |
-| Mélange parallèle gendèr × crotales | 8,54 % | 5,45 % |
+| Marimba | 4,31 % (3,6 à 4,3 % selon les exécutions) | 3,64 % |
+| Vibraphone (moteur en marche) | 3,08 % | 3,43 % |
+| Gendèr (paires : deux fois plus de modes) | 4,80 % | 4,28 % |
+| Autres modèles | 2,1 à 3,3 % | 2,2 à 3,4 % |
+| Marimba / vibraphone en Éco (1×) | 1,95 / 1,63 % | 1,90 / 1,85 % |
+| Vibraphone 48 modes | 3,14 % (jusqu'à 5,2 % mesuré) | — |
+| Mélange parallèle gendèr × crotales | 6,42 % (jusqu'à 8,5 % mesuré) | 5,45 % |
 
-Machine partagée (4 cœurs) : ±20 % d'une exécution à l'autre (le mélange gendèr × crotales a mesuré 6,4 % puis 8,5 %).
+Machine partagée (4 cœurs) : ±20 % d'une exécution à l'autre ; le tableau donne la dernière exécution complète.
 Réglages par défaut : sous les 5 % demandés, en natif comme en WebAssembly ; un mélange coûte deux objets par note.
 Banc WebAssembly : `tests/engines/lames/bench_lames.cpp` (commande en tête du fichier).
 
@@ -382,6 +382,7 @@ Aucun code tiers n'est repris : tout est écrit à partir de ces publications.
 * Étalonnage du niveau : une parabole en octaves par modèle, mesurée sur trois notes ; hors de l'étendue mesurée les
   niveaux suivent la physique. Les maillets autres que « Auto » ne sont pas étalonnés (un maillet de caoutchouc sur un
   glockenspiel aigu est bien plus faible : c'est physique).
-* Processeur : mesuré sur une machine partagée (±20 %) ; le gendèr (paires) est le plus près de la limite (4,8 %).
+* Processeur : mesuré sur une machine partagée (±20 %) ; le gendèr (paires) et le marimba sont les plus près de la
+  limite (4,8 et 4,3 % au plus mauvais de la dernière exécution).
 * valgrind : `valgrind --show-mismatched-frees=no build/tools/penombre_test_lames valgrind` → 0 erreur (l'option est
   nécessaire parce que le test remplace `operator new` pour compter les allocations).
