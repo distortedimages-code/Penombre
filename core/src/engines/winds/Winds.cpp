@@ -44,37 +44,37 @@ const ReedRank kAccordionRanks[kRanks] = {
 
 // ---- calibration (tests/engines/winds/test_winds.cpp "calibrate"): output level of each model across its range
 // (dB at 7 points from lo to hi, velocity 0.8 -> about -15 dBFS peak), residual pitch of the organ pipes and of the
-// free reeds (cents at reed pitches 24, 38, 52, 66, 80, 94, 108; organ pipes 24 .. 92 in 6 steps), removed when the
+// free reeds (cents at reed pitches 24, 38, 52, 66, 80, 94, 108; organ pipes 24, 35 .. 90), removed when the
 // pipe / reed is voiced.
 const float kCalDb[kNumModels][7] = {
-    {40, 38.1, 34, 24.5, 20.9, 14.2, 7.2},
-    {43, 40.5, 36.9, 27.7, 23.9, 18.7, 12},
-    {46.9, 44, 40.6, 31.8, 28.1, 23.7, 18.6},
-    {32.8, 32.3, 31.9, 34.1, 32.5, 32.3, 32.2},
-    {36.9, 35.6, 35.2, 37.3, 37, 36.2, 37.4},
-    {29.7, 29.1, 29, 29.2, 31.8, 29.3, 29.6},
-    {31, 30.8, 30.7, 30.5, 33.9, 31.4, 31.4},
-    {33.9, 33.7, 34, 34.9, 34.8, 36.4, 35.4},
-    {39.7, 37, 34.2, 25, 22.2, 18.3, 12.5},
-    {36.8, 31.2, 30.2, 25.9, 21.7, 16.8, 11.7},
-    {38.7, 37, 34.2, 25.8, 23.2, 18.3, 13.2},
-    {42.2, 40.3, 37.6, 28.3, 24.9, 21.2, 14.5},
-    {20.5, 17.9, 14.8, 11.8, 8.5, 5.3, 2.2},
-    {-37.8, -29.5, -20.5, -10.3, -1.1, 5.7, 10.2},
-    {-35.1, -28.3, -21, -12.9, -7.9, -2.5, 0.7},
-    {48.5, 41.9, 38.4, 32.9, 27.8, 21.8, 23.1},
+    {40.1, 38.2, 34, 24.7, 20.9, 15.9, 9},
+    {43.1, 41, 36.9, 27.7, 23.9, 18.7, 12},
+    {46.9, 45, 41.2, 31.8, 28.1, 23.9, 18.6},
+    {32.8, 32.3, 32, 34.2, 32.4, 31.7, 29.6},
+    {36.9, 35.6, 35.2, 37.3, 36.9, 35.9, 34.9},
+    {29.6, 29.1, 29, 29.2, 31.9, 29.1, 29.1},
+    {31.5, 30.9, 30.7, 30.5, 34, 31.3, 30.8},
+    {34, 34.2, 34.1, 35, 34.6, 36.3, 35},
+    {39.9, 37.8, 34.5, 25.6, 23.2, 20.1, 15.7},
+    {36.9, 33.6, 30.2, 25.9, 21.8, 16.8, 11.8},
+    {38.7, 37.1, 34.2, 25.8, 23.3, 19.6, 14.8},
+    {42.4, 40.3, 37.9, 28.4, 24.9, 22, 15},
+    {20.5, 17.9, 14.8, 11.8, 8.5, 5.3, 2.3},
+    {-37, -28.7, -19.7, -9.2, 0.2, 7.7, 12.2},
+    {-34.3, -27.4, -20, -11.9, -6.5, -0.7, 2.5},
+    {48.9, 43.5, 39.3, 33.9, 28, 22, 23.5},
 };
 const float kOrganCal[kRanks][7] = {
-    {1.1, 0.9, 1.3, 2.7, 5.5, 11.3, 25.9},
-    {3.1, 2.4, 1.9, 3.2, 5.3, 9, 18.2},
-    {0.8, 1.8, 1.4, 2.6, 5.5, 10.5, 21.6},
-    {3.9, 4.1, 4.9, 4.8, 7, 9.9, 14},
-    {2, 2, 3.1, 3, 4.8, 9.2, 17.1},
-    {0.6, 0.6, 0.6, 3.3, 4.8, 9, 17.1},
+    {1.1, 0.9, 2.1, 2.4, 5.4, 9.8, 21.7},
+    {3.1, 1.6, 2.8, 2.8, 5.3, 8, 15.7},
+    {0.8, 1.8, 1.4, 2.7, 5, 9.6, 19.5},
+    {3.9, 4.1, 3.7, 4.9, 6.6, 9.3, 13.6},
+    {1.9, 1.9, 1.9, 3.1, 4.9, 8.4, 15.6},
+    {2.8, 2.8, 2.8, 2.8, 5, 8.3, 16},
 };
 const float kFreeCal[2][7] = {
-    {7.5, 6.9, 6.9, 6.2, 4.5, 4.9, 6.6},
-    {6.9, 6.9, 6.9, 6.2, 4.5, 4.9, 6.6},
+    {6.8, 6.1, 5.9, 5.1, 3.2, 3.5, 5.3},
+    {6.1, 6.1, 5.9, 5.1, 3.2, 3.5, 5.3},
 };
 
 float interp7(const float* t, float x) {  // x in 0..6
@@ -84,7 +84,7 @@ float interp7(const float* t, float x) {  // x in 0..6
     return t[i] + (t[i + 1] - t[i]) * f;
 }
 float pitchCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / 14.f); }
-float organCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / (68.f / 6.f)); }  // pipes 24..92
+float organCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / 11.f); }  // pipes 24..90
 
 double wrapPi(double e) {
     while (e > kPiD) e -= 2.0 * kPiD;
@@ -407,8 +407,10 @@ void Winds::setupColumn(Voice& v, Pipe& p, int model, float fSound, int mult, in
         if (!reedEnd && !stopped) r *= std::exp(-0.25 * ka * ka);  // the mouth radiates too
         return r;
     };
-    const double f2 = std::min(6.0 * fb, 0.4 * fs);
-    b.loss = designLoss(mag(fb), kTwoPi * fb / fs, mag(f2), kTwoPi * f2 / fs);
+    // second design point: 6 x the fundamental, at most 0.3 fs (a short column at a low rate would otherwise get a
+    // loss filter whose phase delay exceeds its round trip)
+    const double f2 = std::max(1.5 * fb, std::min(6.0 * fb, 0.3 * fs));
+    b.loss = designLoss(mag(fb), kTwoPi * fb / fs, mag(f2), kTwoPi * f2 / fs, fb > 0.02 * fs ? 0.75 : 0.995);
     b.loss.y = 0.f;
     b.useLattice = cutoff > 0.f;
     if (b.useLattice) {
@@ -489,7 +491,9 @@ void Winds::setupJet(Voice& v, Pipe& p, float f, float xi, float y0, float gainT
     const float lp = 1.f / (1.f + 1.f / (jlpm * jlpm));
     p.Ag = gainT * std::max(0.002f, 1.f - g) / (2.f * p.K * lp);
     p.cv = std::max(0.002f, 1.f - g);  // vortex losses scaled like the column's own losses
-    p.tau0 = xi / f * fs;
+    // the discrete loop adds a fixed latency (derivative, low-pass, read-before-write): taken out of the jet delay
+    static const float kLat = getenv("JLAT") ? (float)std::atof(getenv("JLAT")) : 0.f;
+    p.tau0 = std::max(2.f, xi / f * fs - kLat);
     p.tau = p.tau0;
     p.v1 = p.lp1 = p.lp2 = p.out1 = p.u1 = p.outc = 0.f;
     p.s1 = fastTanh(-p.y0);  // the jet at rest: no step at the first sample
@@ -557,7 +561,9 @@ void Winds::setupRanks(Voice& v) {
             if (lv <= 0.001f) continue;
             const RankSpec& rs = kOrganRanks[r];
             float pitch = v.pitch + rs.octave;
-            while (pitch > 92.f) pitch -= 12.f;  // repetition: the smallest pipes break back an octave
+            // repetition: open pipes above G#6 break back an octave (the smallest open pipes do not speak in the
+            // model); stopped pipes keep their compass
+            while (pitch > (rs.stopped ? 96.f : 92.f)) pitch -= 12.f;
             const float cents = (r == 3 ? p_[kDetune] : 0.f) + organic_.keyCents(pitch + 0.37f * (float)r) * 0.6f +
                                 1.2f * organic_.wear() * organic_.keyGauss(v.pitch, 40u + (uint32_t)r);
             const float f = midiToHz(pitch + (cents - organCal(kOrganCal[r], pitch)) * 0.01f);
@@ -687,6 +693,7 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
     v.earT = 0.f;
     v.earCount = 0;
     v.earAge = 0.f;
+    v.earH = 1.f;
     v.earBp.bandpass(v.f0, 1.5, fs_);
     v.earBp.reset();
     v.lpOut = 0.f;
@@ -777,7 +784,7 @@ void Winds::windUpdate(float dt) {
         p *= 1.f + 0.05f * wp * (pump - 0.64f) + 0.10f * trem * std::sin(w.trPh);
     } else if (m == kAccordion) {
         // bellows: travel while reeds speak; at the end the player turns them (a short breath, the other reeds)
-        if (wp > 0.01f && demand > 0.f) w.travel += dt * demand * (0.03f + 0.25f * wp * wp) / std::max(1.f, 0.5f + 0.15f * demand);
+        if (wp > 0.01f && demand > 0.f) w.travel += dt * demand * (0.02f + 0.12f * wp * wp) / (1.f + 0.25f * demand);
         if (w.travel > 1.f && w.reversal <= 0.f) {
             w.reversal = 0.14f;
             w.travel = 0.f;
@@ -807,8 +814,14 @@ void Winds::earUpdate(Voice& v, float dt) {
     v.earAge = 0.f;
     const float fm = fs_ / std::max(Tm, 1.f);
     const float intended = v.tuneF / v.earCorr;
-    const float ratio = fm / std::max(intended, 1.f);
+    float ratio = fm / std::max(intended, 1.f);
+    // an overblown harmonic of the fingering is lipped into tune with the harmonic series
+    if (p_[kOverblow] > 1.f && ratio > 1.5f) ratio /= std::round(ratio);
     if (v.env2 < 0.35f || !v.held || ratio < 0.85f || ratio > 1.18f) return;
+    if (p_[kOverblow] > 1.f) {
+        const float h = std::max(1.f, std::round(fm / std::max(intended, 1.f)));
+        if (std::fabs(h - v.earH) > 0.5f) { v.earH = h; v.earBp.bandpass(v.f0 * h, 1.5, fs_); }
+    }
     const float tau = v.time < 0.35f ? 0.10f : 0.30f;
     const float k = std::min(1.f, age / tau);
     v.earCorr *= std::pow(1.f / ratio, k);
@@ -882,7 +895,10 @@ void Winds::control(Voice& v, float dt, int n) {
     const float air = p_[kAir] * 0.01f;
     const float chiffEnv = v.chiffAmt * std::exp(-std::max(0.f, local) / 0.035f) * (gate ? 1.f : 0.f);
     if (v.family == kReed) {
-        float g = s.gLo + (s.gHi - s.gLo) * u + 0.25f * overblow;
+        const float pos = (v.pitch - s.lo) / std::max(1.f, s.hi - s.lo);
+        const float gLo = s.gLo + 0.08f * clampf((pos - 0.55f) / 0.45f, 0.f, 1.f);  // high notes need more breath
+        const float gHi = s.gHi - (s.cone ? 0.04f * clampf(1.f - pos / 0.12f, 0.f, 1.f) : 0.f);
+        float g = gLo + (gHi - gLo) * u + 0.25f * overblow;
         v.gam = g * v.blow;
         v.zeta += (v.zetaT * (v.expr ? std::pow(2.f, (v.xT - 0.5f) * 0.8f) : 1.f) - v.zeta) * onePole(dt, 0.02f);
         v.nzAmt = (0.25f * air + 0.05f) * s.noise * 4.f * (1.f + v.var.noise * 4.f) + chiffEnv;
@@ -915,7 +931,8 @@ void Winds::control(Voice& v, float dt, int n) {
         v.nzAmt = (0.4f * air + 0.05f) * s.noise + chiffEnv * 1.2f;
         v.airAmt = chiffEnv * 0.05f;
     } else {  // free reeds: the wind supply, the player's attack of each key
-        const float pk = (0.55f + 0.8f * (0.4f + 0.6f * u)) * (1.f + 4.f * v.var.hardness + 3.f * v.var.brightness);
+        // velocity matters little on a reed organ (the bellows make the dynamics): a narrow range
+        const float pk = (0.8f + 0.45f * u) * (1.f + 4.f * v.var.hardness + 3.f * v.var.brightness);
         v.gam = wind_.p * pk * v.blow;
         v.nzAmt = air * s.noise;
         v.airAmt = 0.f;

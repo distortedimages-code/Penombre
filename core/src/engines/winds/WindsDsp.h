@@ -109,7 +109,7 @@ struct Bq {
 };
 
 /// One-pole loss filter g (1 - a) / (1 - a z^-1) whose magnitude is G1 at w1 and G2 at w2 (G2 <= G1 < 1).
-inline OnePoleLp designLoss(double G1, double w1, double G2, double w2) {
+inline OnePoleLp designLoss(double G1, double w1, double G2, double w2, double maxA = 0.995) {
     OnePoleLp f;
     G1 = std::min(G1, 0.99995);
     G2 = std::min(G2, G1 * 0.99999);
@@ -122,7 +122,7 @@ inline OnePoleLp designLoss(double G1, double w1, double G2, double w2) {
         const double r1 = (-B + std::sqrt(disc)) / (2.0 * A), r2 = (-B - std::sqrt(disc)) / (2.0 * A);
         a = (r1 >= 0.0 && r1 < 1.0) ? r1 : ((r2 >= 0.0 && r2 < 1.0) ? r2 : 0.0);
     }
-    a = std::min(a, 0.995);
+    a = std::min(a, maxA);
     const double mag1 = (1.0 - a) / std::sqrt(1.0 - 2.0 * a * c1 + a * a);
     const double g = G1 / std::max(mag1, 1e-9);
     f.a = (float)a;

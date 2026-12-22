@@ -85,11 +85,12 @@ float keyCentsOf(int model, float note, float wear = 0.f) {
     return o.keyCents(n);
 }
 
-/// The note as played by the model (folded into its range).
+/// The note as played by the model (folded into its range; the organ's open 8' breaks back above G#6).
 float folded(int model, float note) {
     const ModelSpec& s = modelSpec(model);
     while (note < s.lo - 12.f) note += 12.f;
     while (note > s.hi + (s.family == kReed ? 0.f : 12.f)) note -= 12.f;
+    if (model == kOrgan) while (note > 92.f) note -= 12.f;
     return note;
 }
 
@@ -451,6 +452,213 @@ void testAlloc() {
 }
 
 // ===========================================================================
+// wind: the shared wind supply (organ sag and sway, harmonium pedals, accordion bellows)
+void testWind() {
+    std::printf("[wind] shared wind: pressure sag when a chord enters, pitch of a held note, bellows reversals\n");
+    FILE* f = csv("wind.csv", "case,wind_pct,min_pressure,held_pitch_shift_cents,reversals");
+    for (float wp : {0.f, 30.f, 60.f, 95.f}) {
+        Rig r;
+        r.set("model", kOrgan);
+        r.set("r8", 100);
+        r.set("r8b", 100);
+        r.set("r4", 100);
+        r.set("wind", wp);
+        r.set("life", 0);
+        r.note(0.1, 4.0, 69, 0.7f);  // the held note
+        for (float n : {45.f, 52.f, 57.f, 60.f, 64.f, 67.f, 72.f}) r.note(2.0, 2.0, n, 0.7f);
+        float pmin = 2.f;
+        r.hook = [&](double t, Winds& e) { if (t > 1.5) pmin = std::min(pmin, e.wind().p); };
+        std::vector<float> L, R;
+        r.render(4.2, L, R);
+        // pitch of the held A4 before and during the chord (its own partials dominate at 440 Hz)
+        const auto mo = mono(L, R);
+        const double before = pitchOf(mo, (size_t)(1.2 * 48000), 16384, 440.0, 48000, 30, 1);
+        const double during = pitchOf(mo, (size_t)(2.15 * 48000), 8192, 440.0, 48000, 30, 1);
+        const double dc = 1200.0 * std::log2(during / before);
+        std::printf("  organ, wind %3.0f %%: chord of 7 notes x 3 ranks -> pressure min %.3f, held A4 shifts %+.1f ct\n", wp, pmin, dc);
+        if (f) std::fprintf(f, "organ,%.0f,%.4f,%.2f,0\n", wp, pmin, dc);
+    }
+    {
+        Rig r;
+        r.set("model", kAccordion);
+        r.set("wind", 100);
+        r.set("r8b", 90);
+        r.set("r8c", 90);
+        for (float n : {55.f, 62.f, 67.f, 71.f}) r.note(0.1, 12.0, n, 0.7f);
+        int rev = 0;
+        float last = 1.f;
+        r.hook = [&](double, Winds& e) { if (e.wind().dir != last) { ++rev; last = e.wind().dir; } };
+        std::vector<float> L, R;
+        r.render(12.2, L, R);
+        std::printf("  accordion, wind 100 %%: %d bellows reversals in a 12 s chord\n", rev);
+        if (f) std::fprintf(f, "accordion,100,0,0,%d\n", rev);
+        CHECK(rev >= 1, "the bellows never turn");
+    }
+    if (f) std::fclose(f);
+}
+
+// ===========================================================================
+// renders: demonstrations (dry: the voice effects of the presets are heard in renders/winds_mp3/winds_NN_*.mp3)
+void testRenders() {
+    std::printf("[renders] demonstrations -> %s\n", kWav.c_str());
+    {   // the same note eight times: Life 50 % (eight notes of one player), then Life 0 % (a machine)
+        for (int m : {kFlute, kOboe}) {
+            for (float life : {50.f, 0.f}) {
+                Rig r;
+                r.set("model", (float)m);
+                r.set("life", life);
+                for (int k = 0; k < 8; ++k) r.note(0.2 + 1.3 * k, 1.0, m == kFlute ? 69 : 67, 0.7f);
+                std::vector<float> L, R;
+                r.render(11.0, L, R);
+                save(std::string("demo_repeated_") + (m == kFlute ? "flute" : "oboe") + "_life" + (life > 0 ? "50" : "0") + ".wav", L, R);
+            }
+        }
+    }
+    {   // breath crescendo (MPE pressure 0 -> 1 -> 0) on a flute, a clarinet and an oboe: timbre and loudness
+        for (int m : {kFlute, kClarinet, kOboe}) {
+            Rig r;
+            r.set("model", (float)m);
+            const float note = m == kClarinet ? 57.f : 67.f;
+            r.note(0.2, 7.5, note, 0.5f);
+            for (int k = 0; k <= 140; ++k) {
+                const double t = 0.25 + 0.05 * k;
+                const float x = (float)k / 140.f;
+                r.expr(t, note, std::sin(3.14159f * x), 0.5f, 0.f);
+            }
+            std::vector<float> L, R;
+            r.render(8.5, L, R);
+            save(std::string("demo_crescendo_") + (m == kFlute ? "flute" : (m == kClarinet ? "clarinet" : "oboe")) + ".wav", L, R);
+        }
+    }
+    {   // overblowing: a low flute note, the jet pushed faster (Overblow) -> octave, twelfth, double octave
+        Rig r;
+        r.set("model", kFlute);
+        r.set("vibrato", 20);
+        r.set("level", -9);
+        r.note(0.2, 9.0, 62, 0.7f);
+        const float ob[] = {0, 30, 55, 70, 85, 100, 60, 0};
+        for (int k = 0; k < 8; ++k) r.param(0.2 + 1.1 * k, "overblow", ob[k]);
+        std::vector<float> L, R;
+        r.render(10.0, L, R);
+        save("demo_overblow_flute.wav", L, R);
+    }
+    {   // the clarinet's register break: chalumeau, the register vent opens (clarion), and back
+        Rig r;
+        r.set("model", kClarinet);
+        const float line[] = {60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 76, 74, 72, 71, 69, 67, 65, 64, 62, 60};
+        for (int k = 0; k < 21; ++k) r.note(0.2 + 0.42 * k, 0.4, line[k], 0.65f);
+        std::vector<float> L, R;
+        r.render(9.8, L, R);
+        save("demo_clarinet_registers.wav", L, R);
+    }
+    {   // shakuhachi: muraiki attacks, nayashi (notes rising from below), meri / kari bends (MPE bend), yuri
+        Rig r;
+        r.set("model", kShakuhachi);
+        r.set("air", 65);
+        r.set("chiff", 80);
+        r.set("bendin", 55);
+        r.set("vibrato", 45);
+        r.set("wander", 70);
+        const float line[] = {62, 65, 67, 69, 67};
+        double t = 0.2;
+        for (int k = 0; k < 5; ++k) {
+            r.note(t, 2.0, line[k], 0.6f + 0.08f * (float)(k % 2));
+            t += 2.2;
+        }
+        // a long note with meri (down) and kari (up)
+        r.note(t, 4.5, 69, 0.7f);
+        for (int k = 0; k <= 90; ++k) {
+            const float x = (float)k / 90.f;
+            const float bend = x < 0.4f ? -0.9f * std::sin(3.14159f * x / 0.4f) : (x < 0.8f ? 0.35f * std::sin(3.14159f * (x - 0.4f) / 0.4f) : 0.f);
+            r.expr(t + 0.3 + 0.045 * k, 69, 0.55f, 0.5f, bend);
+        }
+        std::vector<float> L, R;
+        r.render(t + 5.5, L, R);
+        save("demo_shakuhachi.wav", L, R);
+    }
+    {   // organ: stops added one by one on a held chord (8' principal, + 8' flute, + 4', + 2', + 16'), then the wind
+        Rig r;
+        r.set("model", kOrgan);
+        r.set("r8", 100);
+        r.set("level", -12);
+        const char* stops[] = {"r8b", "r4", "r2", "r16"};
+        for (int k = 0; k < 4; ++k) r.param(2.2 + 2.2 * k, stops[k], 100);
+        for (int k = 0; k < 5; ++k) for (float n : {57.f, 64.f, 69.f, 72.f}) r.note(0.2 + 2.2 * k, 2.0, n, 0.7f);
+        std::vector<float> L, R;
+        r.render(11.8, L, R);
+        save("demo_organ_stops.wav", L, R);
+    }
+    {   // organ wind: a melody over a held pedal, then a big chord on a flexible wind (sag and sway), the tremulant
+        Rig r;
+        r.set("model", kOrgan);
+        r.set("r8", 100);
+        r.set("r8b", 80);
+        r.set("r4", 70);
+        r.set("wind", 95);
+        r.set("level", -12);
+        r.note(0.2, 8.0, 45, 0.7f);
+        const float mel[] = {69, 72, 71, 69, 67, 69};
+        for (int k = 0; k < 6; ++k) r.note(0.4 + 0.6 * k, 0.55, mel[k], 0.7f);
+        for (float n : {57.f, 60.f, 64.f, 67.f, 72.f, 76.f}) r.note(4.2, 3.6, n, 0.7f);  // sudden chord: the wind sags
+        r.param(8.4, "tremolo", 55);
+        for (float n : {57.f, 64.f, 69.f}) r.note(8.6, 3.5, n, 0.7f);
+        std::vector<float> L, R;
+        r.render(13.0, L, R);
+        save("demo_organ_wind.wav", L, R);
+    }
+    {   // accordion: dry -> swing -> wet musette on the same chord, then bellows shake, then the bellows turning
+        Rig r;
+        r.set("model", kAccordion);
+        r.set("r8", 100);
+        r.set("r8b", 90);
+        r.set("r8c", 90);
+        r.set("level", -11);
+        const float det[] = {0, 8, 22};
+        for (int k = 0; k < 3; ++k) {
+            r.param(0.15 + 2.6 * k, "detune", det[k]);
+            for (float n : {57.f, 64.f, 69.f}) r.note(0.2 + 2.6 * k, 2.4, n, 0.7f);
+        }
+        r.param(7.9, "tremolo", 45);
+        r.param(7.9, "tremrate", 6.f);
+        for (float n : {57.f, 64.f, 69.f}) r.note(8.0, 2.4, n, 0.7f);
+        r.param(10.5, "tremolo", 0);
+        r.param(10.5, "wind", 100);  // a short bellows: it turns during the long chord
+        for (float n : {55.f, 62.f, 67.f, 71.f}) r.note(10.6, 9.0, n, 0.7f);
+        std::vector<float> L, R;
+        r.render(20.5, L, R);
+        save("demo_accordion_musette.wav", L, R);
+    }
+    {   // harmonium: 8' alone, + celeste, + 16' and 4'; a chord on the pedals' breathing wind
+        Rig r;
+        r.set("model", kHarmonium);
+        r.set("wind", 70);
+        r.set("level", -10);
+        const char* add[] = {"r8c", "r16", "r4"};
+        for (int k = 0; k < 3; ++k) r.param(2.75 + 2.75 * k, add[k], 80);
+        for (int k = 0; k < 4; ++k) for (float n : {53.f, 60.f, 65.f, 69.f}) r.note(0.2 + 2.75 * k, 2.6, n, 0.7f);
+        std::vector<float> L, R;
+        r.render(11.5, L, R);
+        save("demo_harmonium_stops.wav", L, R);
+    }
+    {   // tour: every model plays the same short figure in its own register
+        Rig r;
+        double t = 0.2;
+        for (int m = 0; m < kNumModels; ++m) {
+            const ModelSpec& sp = modelSpec(m);
+            r.param(t - 0.1, "model", (float)m);
+            const float base = std::round(sp.lo + 0.3f * (sp.hi - sp.lo));
+            const float fig[4][2] = {{0, 0.55f}, {3, 0.5f}, {7, 0.6f}, {5, 1.3f}};
+            double tt = t;
+            for (const auto& x : fig) { r.note(tt, x[1] - 0.05, base + x[0], 0.65f); tt += x[1]; }
+            t = tt + 0.9;
+        }
+        std::vector<float> L, R;
+        r.render(t + 1.0, L, R);
+        save("demo_tour_of_models.wav", L, R);
+    }
+}
+
+// ===========================================================================
 // spectra: each model at a low and a middle note, p and f, default breath noise: harmonics, centroid, noise ratio
 double noiseRatioDb(const std::vector<float>& x, size_t a, double f0) {
     const int n = 32768;
@@ -525,7 +733,8 @@ void testCalibrate() {
             r.note(0.05, 1.5, note, 0.8f);
             std::vector<float> L, R;
             r.render(1.8, L, R);
-            std::printf("%s%.1f", k ? ", " : "", -15.0 - db(peakOf(L, R)));
+            // the sustained part (an attack overshoot of a slow-speaking pipe is not the note's level)
+            std::printf("%s%.1f", k ? ", " : "", -15.0 - db(peakOf(L, R, (size_t)(0.6 * 48000), (size_t)(1.5 * 48000))));
         }
         std::printf("},  // %s\n", s.name);
     }
@@ -534,10 +743,10 @@ void testCalibrate() {
         float last = 0.f;
         std::vector<float> row;
         for (int k = 0; k < 7; ++k) {
-            const float pp = organ ? 24.f + (68.f / 6.f) * (float)k : 24.f + 14.f * (float)k;
+            const float pp = organ ? 24.f + 11.f * (float)k : 24.f + 14.f * (float)k;
             const float key = pp - octave;
             const ModelSpec& s = modelSpec(m);
-            bool ok = key >= s.lo - 12.f && key <= s.hi + 12.f && (!organ || pp <= 92.01f);
+            bool ok = key >= s.lo - 12.f && key <= s.hi + 12.f && (!organ || pp <= 96.01f);
             float c = NAN;
             if (ok) {
                 Rig r(1, 48000.0, kSeed);
@@ -634,6 +843,8 @@ int main(int argc, char** argv) {
     if (want("fuzz")) testFuzz();
     if (want("alloc")) testAlloc();
     if (want("cpu")) testCpu();
+    if (want("wind")) testWind();
+    if (want("renders")) testRenders();
     std::printf("%s (%d failure%s)\n", gFail ? "FAILED" : "OK", gFail, gFail == 1 ? "" : "s");
     return gFail ? 1 : 0;
 }

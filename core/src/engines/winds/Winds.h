@@ -99,6 +99,7 @@ struct Voice {
     float earX1 = 0.f, earLast = -1.f, earSum = 0.f, earT = 0.f;
     int earCount = 0;
     float earAge = 0.f;
+    float earH = 1.f;                 // harmonic of the fingering the ear listens to (overblowing)
     float earCorr = 1.f;              // tuning factor applied to the loop
     float tuneF = 440.f, tuneFPrev = 440.f;
     // per-sample ramps
