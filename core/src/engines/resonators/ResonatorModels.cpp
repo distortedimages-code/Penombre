@@ -350,9 +350,9 @@ void addBands(Ctx& c, int nb, float q, float T0, float alpha, float kappa) {
 
 /// Nonlinear plate: S low-rank stress directions, random per instrument (fixed for a key), weighted towards the
 /// high modes (in-plane strain grows with curvature).
-void addNonlinear(Ctx& c, float thick, float strength) {
+void addNonlinear(Ctx& c, float thick, float strength, int stresses = 3) {
     VoiceSetup& S = c.S;
-    const int ns = c.P.quality <= 0 ? 2 : 3;
+    const int ns = c.P.quality <= 0 ? std::min(2, stresses) : (c.P.quality >= 2 ? stresses + 1 : stresses);
     S.nStress = ns;
     S.thick = thick;
     for (int s = 0; s < ns; ++s) {
@@ -706,7 +706,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
             const float T0 = clampf(5.f * std::pow(f0 / 350.f, -0.4f), 2.f, 12.f);
             const float rs = clampf(natural(P.position, 0.f, 0.12f, 0.8f) + 2.f * v.position, 0.f, 0.97f);
             designFreePlate(c, 1, rs, 0.002f, 0.f, T0, 0.8f, true);
-            addNonlinear(c, 1.2e-3f, 15.f * P.bloom * P.bloom);
+            addNonlinear(c, 1.2e-3f, 15.f * P.bloom * P.bloom, 2);
             addBands(c, 3, 1.5f, T0, 0.8f, M.bandKappa);
             // amplitude-dependent pitch (Fletcher 1985): + glide = flat when loud, rising back as it decays
             const float J = c.hMass * M.vmax * 1.6f;
@@ -718,7 +718,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
         } break;
         case kBellPlate:
             designRectPlate(c);
-            addNonlinear(c, 3e-3f, 40.f * P.bloom * P.bloom);
+            addNonlinear(c, 3e-3f, 40.f * P.bloom * P.bloom, 2);
             break;
         case kFrameDrum: {
             const float air = P.air <= 0.5f ? 2.f * P.air : 1.f + 1.2f * (P.air - 0.5f);

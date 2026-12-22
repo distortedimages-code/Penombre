@@ -145,6 +145,7 @@ void ResonatorVoice::start(const VoiceSetup& s, bool keepMotion) {
         for (int i = 0; i < n_; ++i) u_[st][i] = st < nS_ ? s.u[st][i] : 0.f;
     if (nS_ <= 0 || nlC_ <= 0.f) nS_ = 0;
     nlOn_ = false;
+    nlPeak_ = 0.f;
     for (int st = 0; st < kMaxStress; ++st) psi_[st] = 0.f;
     // glide
     glideSemis_ = s.glideSemis;
@@ -289,8 +290,10 @@ void ResonatorVoice::coefs(bool all) {
         }
     }
     if (all) {
-        for (int s = 0; s < nS_; ++s)
+        for (int s = 0; s < nS_; ++s) {
             for (int t = 0; t < nS_; ++t) U_[s][t] = dot(bu_[s], u_[t], nPad_);
+            uBS_[s] = dot(u_[s], bS_, nPad_);
+        }
         if (contact_) Ac_ = k_ * k_ / hm_ + dot(bS_, phiS_, nPad_);
         if (rubKind_ != kRubNone) rubGeometry(rubKind_ == kRubSpin ? theta_ - rot_ : theta_);
         decayApplied_ = decayScale_;
@@ -327,6 +330,10 @@ void ResonatorVoice::rubGeometry(float theta) {
         y += bc_[i] * pc_[i];
     }
     Yc_ = y * fs_;
+    for (int s = 0; s < nS_; ++s) {
+        uBC_[s] = dot(u_[s], bc_, nPad_);
+        uBR_[s] = dot(u_[s], br_, nPad_);
+    }
 }
 
 /// Microphones of a spinning object (glass harmonica): they turn the other way in the object's frame.
@@ -431,60 +438,67 @@ float ResonatorVoice::rubForce(const float* pf, float& fnOut) {
     return f;
 }
 
-void ResonatorVoice::nonlinear(float* pf) {
-    const int S = nS_;
-    float z[kMaxStress], y[kMaxStress], gz[kMaxStress], rhs[kMaxStress];
-    float M[kMaxStress][kMaxStress];
-    for (int s = 0; s < S; ++s) {
-        z[s] = dot(u_[s], q_, nPad_);
-        y[s] = dot(u_[s], p_, nPad_) + dot(u_[s], pf, nPad_);
-        gz[s] = 2.f * nlC_ * z[s] * invH2_;
-        rhs[s] = psi_[s] + 0.25f * gz[s] * y[s];
-    }
-    for (int s = 0; s < S; ++s)
-        for (int t = 0; t < S; ++t) M[s][t] = (s == t ? 1.f : 0.f) + 0.25f * gz[s] * gz[t] * U_[s][t];
-    solveSmall(M, rhs, S);
-    float c[kMaxStress] = {0.f, 0.f, 0.f, 0.f};
-    for (int s = 0; s < S; ++s) {
-        c[s] = gz[s] * rhs[s];
-        psi_[s] = 2.f * rhs[s] - psi_[s];
-    }
-    for (int i = 0; i < nPad_; i += kLanes)
-        for (int j = 0; j < kLanes; ++j) {
-            const int k = i + j;
-            float d = c[0] * bu_[0][k];
-            for (int s = 1; s < S; ++s) d += c[s] * bu_[s][k];
-            pf[k] -= d;
-        }
-}
-
 // -----------------------------------------------------------------------------------------------------------------
+/// Free vibration: each group of 8 modes keeps its state in registers while the samples of the block run past; the
+/// outputs are accumulated lane by lane and summed once per sample at the end (vectorises without reassociation).
 void ResonatorVoice::renderFree(int n, float* L, float* R) {
-    for (int s = 0; s < n; ++s) {
-        float aL[kLanes] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-        float aR[kLanes] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-        for (int i = 0; i < nPad_; i += kLanes)
+    alignas(32) float accL[kVBlock][kLanes], accR[kVBlock][kLanes];
+    std::memset(accL, 0, sizeof(float) * kLanes * (size_t)n);
+    std::memset(accR, 0, sizeof(float) * kLanes * (size_t)n);
+    for (int g = 0; g < nPad_; g += kLanes) {
+        float pp[kLanes], qq[kLanes], a2[kLanes], AA[kLanes], ol[kLanes], orr[kLanes];
+        for (int j = 0; j < kLanes; ++j) {
+            pp[j] = p_[g + j]; qq[j] = q_[g + j]; a2[j] = a2_[g + j]; AA[j] = A_[g + j]; ol[j] = oL_[g + j]; orr[j] = oR_[g + j];
+        }
+        for (int s = 0; s < n; ++s) {
+            float* __restrict al = accL[s];
+            float* __restrict ar = accR[s];
             for (int j = 0; j < kLanes; ++j) {
-                const int k = i + j;
-                const float pn = a2_[k] * p_[k] + A_[k] * q_[k];
-                p_[k] = pn;
-                q_[k] += pn;
-                aL[j] += oL_[k] * pn;
-                aR[j] += oR_[k] * pn;
+                const float pn = a2[j] * pp[j] + AA[j] * qq[j];
+                pp[j] = pn;
+                qq[j] += pn;
+                al[j] += ol[j] * pn;
+                ar[j] += orr[j] * pn;
             }
-        L[s] += hsum8(aL);
-        R[s] += hsum8(aR);
+        }
+        for (int j = 0; j < kLanes; ++j) { p_[g + j] = pp[j]; q_[g + j] = qq[j]; }
+    }
+    for (int s = 0; s < n; ++s) {
+        L[s] += hsum8(accL[s]);
+        R[s] += hsum8(accR[s]);
     }
 }
 
 void ResonatorVoice::renderForced(int n, float* L, float* R) {
+    switch (nlOn_ ? nS_ : 0) {
+        case 1: forced<1>(n, L, R); break;
+        case 2: forced<2>(n, L, R); break;
+        case 3: forced<3>(n, L, R); break;
+        case 4: forced<4>(n, L, R); break;
+        default: forced<0>(n, L, R); break;
+    }
+}
+
+/// Forced vibration, sample by sample: (1) the free prediction and the stress projections, (2) the contact forces,
+/// (3) the S x S solve of the energy-quadratised nonlinear plate, (4) correction, update and output.
+template <int S>
+void ResonatorVoice::forced(int n, float* L, float* R) {
     const bool rub = rubKind_ != kRubNone && rubF_ > 0.f;
     const bool rotating = rub && (rubKind_ == kRubRim || rubKind_ == kRubSpin);
+    constexpr int SS = S > 0 ? S : 1;
     for (int s = 0; s < n; ++s) {
+        float zl[SS][kLanes], wl[SS][kLanes];
+        for (int t = 0; t < SS; ++t)
+            for (int j = 0; j < kLanes; ++j) zl[t][j] = wl[t][j] = 0.f;
         for (int i = 0; i < nPad_; i += kLanes)
             for (int j = 0; j < kLanes; ++j) {
                 const int k = i + j;
-                pf_[k] = a2_[k] * p_[k] + A_[k] * q_[k];
+                const float pf = a2_[k] * p_[k] + A_[k] * q_[k];
+                pf_[k] = pf;
+                for (int t = 0; t < S; ++t) {
+                    zl[t][j] += u_[t][k] * q_[k];
+                    wl[t][j] += u_[t][k] * (p_[k] + pf);
+                }
             }
         float Fs = 0.f, Ff = 0.f, Fn = 0.f;
         if (contact_) {
@@ -498,19 +512,32 @@ void ResonatorVoice::renderForced(int n, float* L, float* R) {
             }
             Ff = rubForce(pf_, Fn);
         }
-        if (Fs != 0.f || Ff != 0.f || Fn != 0.f)
-            for (int i = 0; i < nPad_; i += kLanes)
-                for (int j = 0; j < kLanes; ++j) {
-                    const int k = i + j;
-                    pf_[k] += bS_[k] * Fs + bc_[k] * Ff - br_[k] * Fn;
-                }
-        if (nlOn_) nonlinear(pf_);
+        float c[SS];
+        for (int t = 0; t < SS; ++t) c[t] = 0.f;
+        if (S > 0) {
+            float gz[SS], rhs[SS];
+            float M[kMaxStress][kMaxStress];
+            for (int t = 0; t < S; ++t) {
+                const float z = hsum8(zl[t]);
+                const float y = hsum8(wl[t]) + Fs * uBS_[t] + Ff * uBC_[t] - Fn * uBR_[t];
+                gz[t] = 2.f * nlC_ * z * invH2_;
+                rhs[t] = psi_[t] + 0.25f * gz[t] * y;
+            }
+            for (int a = 0; a < S; ++a)
+                for (int b = 0; b < S; ++b) M[a][b] = (a == b ? 1.f : 0.f) + 0.25f * gz[a] * gz[b] * U_[a][b];
+            solveSmall(M, rhs, S);
+            for (int t = 0; t < S; ++t) {
+                c[t] = gz[t] * rhs[t];
+                psi_[t] = 2.f * rhs[t] - psi_[t];
+            }
+        }
         float aL[kLanes] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
         float aR[kLanes] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
         for (int i = 0; i < nPad_; i += kLanes)
             for (int j = 0; j < kLanes; ++j) {
                 const int k = i + j;
-                const float pn = pf_[k];
+                float pn = pf_[k] + bS_[k] * Fs + bc_[k] * Ff - br_[k] * Fn;
+                for (int t = 0; t < S; ++t) pn -= c[t] * bu_[t][k];
                 p_[k] = pn;
                 q_[k] += pn;
                 aL[j] += oL_[k] * pn;
@@ -555,7 +582,7 @@ void ResonatorVoice::bands(int n, float* L, float* R) {
         const float target = std::sqrt(std::max(E, 0.f)) * bandGain_[b];
         const float a0 = bandAmp_[b];
         bandAmp_[b] = target;
-        if (a0 < 1e-9f && target < 1e-9f) continue;
+        if (a0 < 3e-7f && target < 3e-7f) { bandAmp_[b] = 0.f; continue; }   // below -130 dBFS
         const float da = (target - a0) / (float)n;
         float a = a0;
         Svf& fl = bandL_[b];
@@ -599,7 +626,11 @@ void ResonatorVoice::render(int n, float* L, float* R) {
             const float ps = nlC_ * z * z * invH2_;
             v += 0.5f * ps * ps;
         }
-        const bool want = contact_ || (e > 1e-9f * energyRef_ && v > 1e-6f * e);
+        // the stretching energy passes through zero twice a period: the gate follows its peak over ~0.2 s, with
+        // hysteresis (on at a strike or above 1e-3 of the vibration energy, off below 1e-4)
+        const float share = e > 0.f ? v / e : 0.f;
+        nlPeak_ = std::max(share, nlPeak_ * std::exp(-dt / 0.2f));
+        const bool want = contact_ || (e > 1e-9f * energyRef_ && nlPeak_ > (nlOn_ ? 1e-4f : 1e-3f));
         if (want && !nlOn_) {
             for (int s = 0; s < nS_; ++s) {
                 const float z = dot(u_[s], q_, nPad_);

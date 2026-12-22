@@ -140,9 +140,10 @@ private:
     void micGeometry(float rot);
     void renderFree(int n, float* L, float* R);
     void renderForced(int n, float* L, float* R);
+    template <int S>
+    void forced(int n, float* L, float* R);
     float strikeForce(const float* pf);
     float rubForce(const float* pf, float& fn);
-    void nonlinear(float* pf);
     void bands(int n, float* L, float* R);
     void glide();
 
@@ -194,7 +195,9 @@ private:
     float nlC_ = 0.f, invH2_ = 1.f;
     float psi_[kMaxStress] = {};
     float U_[kMaxStress][kMaxStress] = {};
+    float uBS_[kMaxStress] = {}, uBC_[kMaxStress] = {}, uBR_[kMaxStress] = {};   // u . (b phi) for the contact forces
     bool nlOn_ = false;
+    float nlPeak_ = 0.f;
     // statistical bands
     int nBands_ = 0;
     float bandE_[kMaxBands] = {}, bandT60_[kMaxBands] = {}, bandGain_[kMaxBands] = {}, bandAmp_[kMaxBands] = {};
