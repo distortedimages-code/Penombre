@@ -162,6 +162,240 @@ void testSurvey() {
 }
 
 // ===========================================================================
+// organic: 8 identical notes at Life 50 % / 0 % / 100 %: centroid and pitch spread (default vibrato off, then on)
+void testOrganic() {
+    std::printf("[organic] 8 identical notes (velocity 0.7, 1.8 s, analysis 0.7 .. 1.38 s): spread of centroid / pitch\n");
+    FILE* f = csv("organic.csv", "model,life,vibrato,note_index,centroid_hz,pitch_cents,rms_db");
+    struct C { int m; float note; } cs[] = {{kFlute, 67}, {kClarinet, 55}, {kOboe, 65}, {kShakuhachi, 64}, {kPanFlute, 69},
+                                            {kHarmonium, 57}, {kOrgan, 57}};
+    for (const C& c : cs) {
+        for (float vib : {0.f, 40.f}) {
+            for (float life : {50.f, 0.f, 100.f}) {
+                if (vib > 0.f && life != 50.f) continue;
+                Rig r(1, 48000.0, kSeed);
+                r.set("model", (float)c.m);
+                r.set("life", life);
+                r.set("vibrato", vib);
+                const double gap = 2.6;
+                for (int k = 0; k < 8; ++k) r.note(0.1 + gap * k, 1.8, c.note, 0.7f);
+                std::vector<float> L, R;
+                r.render(0.1 + gap * 8, L, R);
+                const auto mo = mono(L, R);
+                std::vector<double> cs2, ps, rs;
+                const double f0 = midiToHz(folded(c.m, c.note));
+                for (int k = 0; k < 8; ++k) {
+                    const size_t a = (size_t)((0.1 + gap * k + 0.7) * 48000);
+                    cs2.push_back(centroid(mo, a, 32768, 48000));
+                    ps.push_back(1200.0 * std::log2(pitchOf(mo, a, 32768, f0, 48000, 40) / f0));
+                    rs.push_back(db(rms(mo, a, a + 32768)));
+                    if (f) std::fprintf(f, "%s,%.0f,%.0f,%d,%.1f,%.3f,%.2f\n", modelName(c.m), life, vib, k, cs2.back(), ps.back(), rs.back());
+                }
+                auto sd = [](const std::vector<double>& x) {
+                    double m0 = 0; for (double v : x) m0 += v; m0 /= x.size();
+                    double q = 0; for (double v : x) q += (v - m0) * (v - m0);
+                    return std::make_pair(m0, std::sqrt(q / x.size()));
+                };
+                const auto ce = sd(cs2), p = sd(ps), q = sd(rs);
+                std::printf("  %-11s vib %2.0f Life %3.0f %%: centroid %6.0f Hz std %.2f %%, pitch std %.2f ct, level std %.2f dB\n",
+                            modelName(c.m), vib, life, ce.first, 100.0 * ce.second / ce.first, p.second, q.second);
+                if (life == 50.f && vib == 0.f) {
+                    CHECK(ce.second / ce.first > 0.008 && ce.second / ce.first < 0.035, "%s: centroid spread %.2f %%", modelName(c.m), 100.0 * ce.second / ce.first);
+                    CHECK(p.second < 2.0, "%s: pitch spread %.2f ct", modelName(c.m), p.second);
+                }
+                if (life == 0.f) CHECK(ce.second / ce.first < 0.003 && p.second < 0.1, "%s: Life 0 notes differ (%.3f %%, %.3f ct)",
+                                       modelName(c.m), 100.0 * ce.second / ce.first, p.second);
+            }
+        }
+    }
+    if (f) std::fclose(f);
+}
+
+// ===========================================================================
+// clicks: largest jump of the high-passed output relative to its local level, in situations prone to clicks
+double clickScore(const std::vector<float>& L, size_t a, size_t b) {
+    std::vector<double> w;
+    const size_t win = 48;
+    b = std::min(b, L.size());
+    for (size_t i = a + 2; i + win < b; i += win) {
+        double m = 0;
+        for (size_t j = i; j < i + win; ++j) m = std::max(m, (double)std::fabs(L[j] - 2.f * L[j - 1] + L[j - 2]));
+        w.push_back(m);
+    }
+    double worst = 0;
+    for (size_t k = 0; k < w.size(); ++k) {
+        const size_t lo = k > 60 ? k - 60 : 0, hi = std::min(w.size(), k + 60);
+        std::vector<double> nb(w.begin() + (long)lo, w.begin() + (long)hi);
+        std::nth_element(nb.begin(), nb.begin() + (long)nb.size() / 2, nb.end());
+        const double med = std::max(nb[nb.size() / 2], 1e-5);
+        if (w[k] > 1e-4) worst = std::max(worst, w[k] / med);
+    }
+    return worst;
+}
+
+void testClicks() {
+    std::printf("[clicks] largest local jump of the second difference (x median of its +-60 ms), lower is smoother\n");
+    FILE* f = csv("clicks.csv", "situation,score");
+    auto report = [&](const std::string& name, const std::vector<float>& L, const std::vector<float>& R, double limit) {
+        const double s = std::max(clickScore(L, 0, L.size()), clickScore(R, 0, R.size()));
+        std::printf("  %-40s %6.1f\n", name.c_str(), s);
+        if (f) std::fprintf(f, "%s,%.2f\n", name.c_str(), s);
+        CHECK(s < limit, "%s: click score %.1f", name.c_str(), s);
+    };
+    for (int m : {kFlute, kClarinet, kOboe, kPanFlute, kShakuhachi, kHarmonium, kAccordion, kOrgan}) {
+        {   // voice stealing: more notes than voices
+            Rig r;
+            r.set("model", (float)m);
+            r.set("voices", 4);
+            for (int k = 0; k < 24; ++k) r.note(0.05 + 0.18 * k, 1.2, 60.f + (float)((k * 5) % 19), 0.7f);
+            std::vector<float> L, R;
+            r.render(6.0, L, R);
+            report(std::string("voice stealing ") + modelName(m), L, R, 40.0);
+        }
+        {   // releases and re-attacks of the same note
+            Rig r;
+            r.set("model", (float)m);
+            for (int k = 0; k < 6; ++k) r.note(0.05 + 0.5 * k, k % 2 ? 0.48 : 0.3, 62.f + 2.f * (k / 2), 0.8f);
+            std::vector<float> L, R;
+            r.render(4.0, L, R);
+            report(std::string("releases / repeats ") + modelName(m), L, R, 40.0);
+        }
+    }
+    {   // parameter jumps on held notes
+        for (int m : {kFlute, kOboe, kHarmonium, kOrgan}) {
+            Rig r;
+            r.set("model", (float)m);
+            for (float n : {55.f, 62.f, 67.f}) r.note(0.05, 6.0, n, 0.7f);
+            const char* ids[] = {"breath", "air", "tone", "edge", "holes", "vibrato", "level", "wind", "tremolo", "detune",
+                                 "width", "overblow", "r4", "r16"};
+            double t = 1.0;
+            OrganicRng g;
+            g.seed(7);
+            for (int k = 0; k < 40; ++k) {
+                const char* id = ids[k % 14];
+                const int i = r.index(id);
+                const auto& d = r.layout.def(r.first + i);
+                r.param(t, id, d.min + (d.max - d.min) * g.uniform());
+                t += 0.11;
+            }
+            std::vector<float> L, R;
+            r.render(6.5, L, R);
+            report(std::string("parameter jumps ") + modelName(m), L, R, 40.0);
+        }
+    }
+    {   // model change while notes sound
+        Rig r;
+        for (int k = 0; k < 8; ++k) {
+            r.param(0.6 * k, "model", (float)((k * 5) % kNumModels));
+            r.note(0.6 * k + 0.05, 0.9, 60.f + (float)(k % 3) * 4.f, 0.7f);
+        }
+        std::vector<float> L, R;
+        r.render(6.0, L, R);
+        report("model changes", L, R, 40.0);
+    }
+    if (f) std::fclose(f);
+}
+
+// ===========================================================================
+// fuzz: random parameters, notes and expression at 44.1 .. 192 kHz, Eco and High: finite, bounded output
+void testFuzz() {
+    std::printf("[fuzz] random parameters / notes / expression, 44.1 .. 192 kHz, Eco and High\n");
+    int runs = 0, bad = 0;
+    float worst = 0.f;
+    for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
+        for (int q = 0; q < 2; ++q) {
+            for (int seed = 0; seed < (gQuick ? 2 : 4); ++seed) {
+                Rig r(q, rate, 0x1000u + (uint32_t)seed);
+                OrganicRng g;
+                g.seed((uint64_t)seed * 977u + (uint64_t)rate + (uint64_t)q);
+                const double secs = 3.0;
+                for (double t = 0.0; t < secs; t += 0.05) {
+                    const int i = (int)(g.uniform() * (float)Winds::kNumParams);
+                    const auto& d = r.layout.def(r.first + i);
+                    if (g.uniform() < 0.6f) r.param(t, d.id.substr(std::string("t2.winds.").size()), d.min + (d.max - d.min) * g.uniform());
+                    if (g.uniform() < 0.35f) r.note(t, 0.05 + 1.5 * g.uniform(), 10.f + 110.f * g.uniform(), g.uniform());
+                    if (g.uniform() < 0.1f) r.expr(t, 60.f, g.uniform(), g.uniform(), 4.f * (g.uniform() - 0.5f));
+                }
+                std::vector<float> L, R;
+                r.render(secs + 1.0, L, R);
+                const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
+                ++runs;
+                worst = std::max(worst, std::max(a.peak, b.peak));
+                if (!a.finite || !b.finite || a.peak > 1.0f || b.peak > 1.0f) ++bad;
+            }
+        }
+    }
+    std::printf("  %d runs, %d bad, worst peak %.2f\n", runs, bad, worst);
+    CHECK(bad == 0, "fuzz produced non-finite or unbounded output");
+}
+
+// ===========================================================================
+// cpu: real-time cost (one core), native
+double cpuOf(int model, int notes, int quality, const char* extra = nullptr, float extraV = 0.f) {
+    Rig r(quality);
+    r.set("model", (float)model);
+    r.set("voices", 12);
+    if (extra) r.set(extra, extraV);
+    const float chord[8] = {48, 55, 60, 64, 67, 71, 74, 79};
+    for (int i = 0; i < notes; ++i) r.on(0.0, chord[i] + (modelSpec(model).lo > 55 ? 12.f : 0.f), 0.7f);
+    std::vector<float> L, R;
+    r.render(1.0, L, R);
+    const std::clock_t c0 = std::clock();
+    r.render(5.0, L, R);
+    return 100.0 * (double)(std::clock() - c0) / CLOCKS_PER_SEC / 5.0;
+}
+
+void testCpu() {
+    std::printf("[cpu] one core, 48 kHz host, process CPU time (median of 3 runs)\n");
+    FILE* f = csv("cpu.csv", "case,quality,percent");
+    struct C { const char* name; int model; const char* extra; float v; } cs[] = {
+        {"8 notes, flute", kFlute, nullptr, 0}, {"8 notes, clarinet", kClarinet, nullptr, 0},
+        {"8 notes, oboe", kOboe, nullptr, 0}, {"8 notes, ocarina", kOcarina, nullptr, 0},
+        {"8 notes, harmonium 8'", kHarmonium, nullptr, 0}, {"8 notes, accordion musette (3 reeds)", kAccordion, "r8b", 100},
+        {"8 notes, organ 8' (1 rank)", kOrgan, nullptr, 0}, {"8 notes, organ 16'+8'+8'+4' (4 ranks)", kOrgan, "r16", 100}};
+    for (const C& c : cs) {
+        for (int q = 0; q < 2; ++q) {
+            double v[3];
+            for (double& x : v) {
+                if (c.model == kAccordion) { Rig* dummy = nullptr; (void)dummy; }
+                x = cpuOf(c.model, 8, q, c.extra, c.v);
+            }
+            std::sort(v, v + 3);
+            const char* qn = q == 0 ? "Eco" : "High";
+            std::printf("  %-40s %-5s %5.2f %%\n", c.name, qn, v[1]);
+            if (f) std::fprintf(f, "\"%s\",%s,%.3f\n", c.name, qn, v[1]);
+            if (q == 1 && std::strstr(c.name, "4 ranks") == nullptr) CHECK(v[1] < 5.0, "%s too expensive", c.name);
+        }
+    }
+    if (f) std::fclose(f);
+}
+
+// ===========================================================================
+// alloc: no allocation in setParams / noteOn / noteOff / process / expression
+void testAlloc() {
+    std::printf("[alloc] allocations on the audio thread\n");
+    Rig r;
+    std::vector<float> L(64), R(64);
+    std::vector<float> P = r.P;
+    gAllocs = 0;
+    gCount = true;
+    for (int b = 0; b < 4000; ++b) {
+        if (b % 97 == 0) P[(size_t)Winds::kModel] = (float)((b / 97) % kNumModels);
+        if (b % 53 == 0) { P[(size_t)Winds::kR16] = (float)((b / 53) % 2) * 100.f; P[(size_t)Winds::kR4] = (float)((b / 106) % 2) * 100.f; }
+        if (b % 61 == 0) P[(size_t)Winds::kMode] = (float)((b / 61) % 2);
+        r.eng.setParams(P.data());
+        if (b % 11 == 0) r.eng.noteOn(48.f + (float)(b % 31), 0.7f);
+        if (b % 17 == 0) r.eng.noteOff(48.f + (float)((b - 33) % 31));
+        if (b % 29 == 0) r.eng.noteExpression(48.f + (float)(b % 31), 0.6f, 0.3f, 0.5f);
+        std::fill(L.begin(), L.end(), 0.f);
+        std::fill(R.begin(), R.end(), 0.f);
+        r.eng.process(L.data(), R.data(), 64);
+    }
+    gCount = false;
+    std::printf("  %ld allocations in 4000 blocks\n", gAllocs.load());
+    CHECK(gAllocs.load() == 0, "the audio thread allocates");
+}
+
+// ===========================================================================
 // spectra: each model at a low and a middle note, p and f, default breath noise: harmonics, centroid, noise ratio
 double noiseRatioDb(const std::vector<float>& x, size_t a, double f0) {
     const int n = 32768;
@@ -331,6 +565,11 @@ int main(int argc, char** argv) {
     if (gOnly.count("calibrate")) testCalibrate();
     if (want("survey")) testSurvey();
     if (want("spectra")) testSpectra();
+    if (want("organic")) testOrganic();
+    if (want("clicks")) testClicks();
+    if (want("fuzz")) testFuzz();
+    if (want("alloc")) testAlloc();
+    if (want("cpu")) testCpu();
     std::printf("%s (%d failure%s)\n", gFail ? "FAILED" : "OK", gFail, gFail == 1 ? "" : "s");
     return gFail ? 1 : 0;
 }

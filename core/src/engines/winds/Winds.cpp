@@ -502,7 +502,7 @@ void Winds::setupReed(Voice& v) {
     // the player tightens the lips in the high register (the reed's resonance rises with the note)
     static const float kLipT = getenv("LIPT") ? (float)std::atof(getenv("LIPT")) : 0.6f;
     const float top = clampf((v.pitch - (s.lo + 0.55f * (s.hi - s.lo))) / (s.hi - s.lo), 0.f, 0.5f);
-    const float fr = s.reedF * std::pow(2.f, 0.5f * hard + 0.3f * v.var.hardness + kLipT * top);
+    const float fr = s.reedF * std::pow(2.f, 0.5f * hard + 1.2f * v.var.hardness + kLipT * top);
     // a warmed (recently played) reed is a little softer and more damped
     const float warm = std::min(1.f, v.memory) * organic_.life() * 2.f;
     const float qr = s.reedQ * (1.f - 0.25f * lips) * (1.f + 0.06f * warm);
@@ -510,7 +510,7 @@ void Winds::setupReed(Voice& v) {
     v.rc0 = (float)(1.0 / (A + B));
     v.rc1 = (float)(2.0 * A - 1.0);
     v.rc2 = (float)(A - B);
-    v.zeta = v.zetaT = s.zeta * std::pow(2.f, 0.6f * lips + 1.2f * v.var.brightness + organic_.keyBrightness(v.pitch));
+    v.zeta = v.zetaT = s.zeta * std::pow(2.f, 0.6f * lips + 3.5f * v.var.brightness + organic_.keyBrightness(v.pitch));
     v.psi = s.psi;
     v.ry1 = v.ry2 = v.rF1 = v.rhC = v.rhM = 0.f;
 }
@@ -553,7 +553,8 @@ void Winds::setupRanks(Voice& v) {
             // Toepfer scaling: the diameter halves every ~16.5 semitones
             const float radius = rs.radiusC2 * std::pow(2.f, -(pitch - 36.f) / 16.5f);
             setupColumn(v, p, m, f, 1, 0, false, rs.stopped != 0, radius * 0.25f + 0.004f, radius, 0.f, false);
-            const float y0 = rs.y0 + 0.25f * (p_[kEdge] - 50.f) * 0.01f + 0.08f * organic_.keyBrightness(pitch);
+            const float y0 = rs.y0 + 0.25f * (p_[kEdge] - 50.f) * 0.01f + 0.08f * organic_.keyBrightness(pitch) +
+                             2.5f * v.var.brightness;
             static const float kOxi = getenv("OXI") ? (float)std::atof(getenv("OXI")) : 0.6f;
             setupJet(v, p, f, kOxi, y0, 7.0f);
             p.on = true;
@@ -589,7 +590,7 @@ void Winds::setupRanks(Voice& v) {
         f.ws2 = ws * ws;
         f.damp = f.w / 200.f;
         f.X0 = -0.3f + rr[r].set + 0.25f * (p_[kTone] - 50.f) * 0.01f + 0.1f * organic_.keyBrightness(pitch) +
-               0.05f * v.var.brightness;
+               1.2f * v.var.brightness;
         static const float kNu = getenv("NU") ? (float)std::atof(getenv("NU")) : 0.1f;
         f.nu = kNu * clampf(std::pow(440.f / fr, 0.4f), 0.7f, 2.5f);
         f.X = f.X0;
@@ -690,7 +691,8 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
         p.mouthOut = s.stopped != 0;
         if (reed) setupReed(v);
         else {
-            const float y0 = s.y0 * (1.f + 0.8f * (p_[kEdge] - 50.f) * 0.01f) + 0.6f * v.var.position * 10.f * 0.1f;
+            // the lips' place on the edge for this note: offset of the jet (even harmonics, brightness)
+            const float y0 = s.y0 * (1.f + 0.8f * (p_[kEdge] - 50.f) * 0.01f) + 5.f * v.var.brightness + 4.f * v.var.position;
             static const float kGF = getenv("GF") ? (float)std::atof(getenv("GF")) : 1.f;
             setupJet(v, p, fStart, s.xi, y0, s.loopGain * kGF);
         }
@@ -871,7 +873,8 @@ void Winds::control(Voice& v, float dt, int n) {
         // articulation: a short pressure peak on a tongued note
         const float burst = 1.f + 0.35f * tg * std::exp(-std::max(0.f, local) / 0.03f) * (gate ? 1.f : 0.f);
         const float P = (s.pLo + (s.pHi - s.pLo) * u) * burst;
-        v.aperture += (0.3f + 1.3f * u - v.aperture) * onePole(dt, 0.03f);
+        // lip aperture: the dynamics, and this note's embouchure (brightness)
+        v.aperture += ((0.3f + 1.3f * u) * (1.f + 6.f * v.var.brightness) - v.aperture) * onePole(dt, 0.03f);
         v.gam = P * v.blow;
         const float U = std::sqrt(std::max(v.gam, 1e-4f));
         // jet travel time: the player keeps the jet near its optimum (lips follow the dynamics: only 35 % of the
@@ -885,16 +888,16 @@ void Winds::control(Voice& v, float dt, int n) {
         static const float kNzE = getenv("NZE") ? (float)std::atof(getenv("NZE")) : 2.0f;
         static const float kNzG = getenv("NZG") ? (float)std::atof(getenv("NZG")) : 0.5f;
         const float fk = std::pow(clampf(v.f0 / 523.f, 0.1f, 4.f), kNzE) * kNzG;
-        v.nzAmt = ((air * 1.4f + 0.1f) * s.noise * (1.f + 4.f * v.var.noise) * 0.5f + chiffEnv * 1.5f) * fk;
+        v.nzAmt = ((air * 1.4f + 0.1f) * s.noise * (1.f + 3.f * v.var.noise) * 0.5f + chiffEnv * 1.5f) * fk;
         v.airAmt = (air * s.noise * 0.12f * (1.f + 3.f * v.var.noise) + chiffEnv * 0.15f) * fk;
         // shakuhachi meri: the bend is partly a shadowing of the edge (darker)
     } else if (v.family == kPipes) {
         // the pallet opens (velocity: slightly faster speech); the pipe's foot pressure follows the wind chest
-        v.gam = wind_.p * v.blow;
+        v.gam = wind_.p * v.blow * (1.f + 1.0f * v.var.hardness);
         v.nzAmt = (0.4f * air + 0.05f) * s.noise + chiffEnv * 1.2f;
         v.airAmt = chiffEnv * 0.05f;
     } else {  // free reeds: the wind supply, the player's attack of each key
-        const float pk = 0.55f + 0.8f * (0.4f + 0.6f * u);
+        const float pk = (0.55f + 0.8f * (0.4f + 0.6f * u)) * (1.f + 4.f * v.var.hardness + 3.f * v.var.brightness);
         v.gam = wind_.p * pk * v.blow;
         v.nzAmt = air * s.noise;
         v.airAmt = 0.f;
