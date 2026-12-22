@@ -565,6 +565,9 @@ void OndesSynth::render(int n, float* L, float* R) {
         }
     }
     for (int g = 0; g < nGong_; ++g) { gq_[g] = flushDenorm(gq_[g]); gp_[g] = flushDenorm(gp_[g]); }
+    for (Biquad* b : {&prHp_, &prPk_, &prLp_, &paHp_, &paLp_, &paPk_, &meHp_, &mePk_}) b->flush();
+    vLp_ = flushDenorm(vLp_);
+    dispLp_ = flushDenorm(dispLp_);
     // stiffening: a plate driven hard stretches and every mode rises a little (the gong's pitch glide), more with "Gong"
     {
         float e = 0.f;

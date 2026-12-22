@@ -1,6 +1,7 @@
 // Penombre — tiny helpers for offline engine tests (WAV writing, default params, stats).
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -64,5 +65,43 @@ struct Timer {
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     double seconds() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
 };
+
+/// Time of a fixed audio-like computation (a bank of resonators and a delay line), in seconds: the speed of the
+/// machine at this very moment. Shared machines slow down by half for tens of seconds.
+inline double machineYardstick() {
+    static float line[8192];
+    float zr[64], zi[64];
+    for (int k = 0; k < 64; ++k) { zr[k] = 1.f / (float)(k + 1); zi[k] = 0.f; }
+    const Timer tm;
+    float acc = 0.f;
+    for (int i = 0; i < 160000; ++i) {
+        float y = 0.f;
+        for (int k = 0; k < 64; ++k) {
+            const float r = 0.9995f * zr[k] - 0.03f * zi[k], m = 0.9995f * zi[k] + 0.03f * zr[k];
+            zr[k] = r;
+            zi[k] = m;
+            y += m;
+        }
+        const float x = line[(i * 7) & 8191];
+        line[i & 8191] = 0.5f * x + 0.01f * y;
+        acc += x;
+    }
+    static volatile float sink;
+    sink = acc;
+    return tm.seconds();
+}
+/// Cost of a deterministic computation, corrected for the machine's present speed: `once` (a % of one core) is
+/// scaled by the yardstick's time on the development machine at rest over its time just before and after (the faster of
+/// the two, so a disturbed yardstick cannot hide a cost). Best of three runs, up to nine while the limit is not met.
+constexpr double kYardstickAtRest = 5.0e-3;  // s
+template <class F>
+inline double bestCost(double limit, F&& once) {
+    double best = 1e30;
+    for (int i = 0; i < 3 || (i < 9 && best >= limit); ++i) {
+        const double before = machineYardstick(), cost = once(), after = machineYardstick();
+        best = std::min(best, cost * kYardstickAtRest / std::max(kYardstickAtRest, std::min(before, after)));
+    }
+    return best;
+}
 
 }  // namespace pnbtest

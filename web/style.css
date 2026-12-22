@@ -125,7 +125,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--led); 
 #oPath .pnav { display: inline-block; padding: 0 5px; margin-left: 6px; color: var(--oled-dim); }
 #oPath .pnav:hover { color: var(--led); }
 .bank.presetbtn { display: none; color: var(--oled-ink); }
-.mode-phone .bank.presetbtn { display: inline-block; }
+.mode-phone .bank.presetbtn { display: inline-block; flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bank.layer { color: var(--oled-dim); }
 .vu { display: flex; gap: 3px; margin-left: 2px; will-change: transform; contain: layout paint; padding: 6px; margin: -6px -6px -6px -4px; }
 .vu i { width: 4px; height: 14px; border-radius: 1px; background: #241a15; box-shadow: inset 0 0 1px #000; }

@@ -176,6 +176,8 @@ private:
         strings::Loss loss;
         float y = 0.f, d = 10.f, gain = 0.f, hz = 0.f, level = 0.f;
         bool on = false;
+        int quiet = 0;        // samples spent below kSymSleep
+        bool asleep = true;   // still, its line cleared: not computed until something drives it
     };
 
     // ---- helpers

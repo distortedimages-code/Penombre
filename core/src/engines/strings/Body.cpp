@@ -112,6 +112,7 @@ void Body::process(const float* in, float* L, float* R, int n) {
         lo[i] = s3 * floorG_;
         sh[i] = hp_.tick(s3);
     }
+    for (Biquad* f : {&cut_, &hill_, &lp_, &hp_}) f->flush();
     // low modes
     const int nm = (n_ + 3) & ~3;
     float* __restrict zr = zr_;

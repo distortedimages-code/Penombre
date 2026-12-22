@@ -33,6 +33,22 @@ public:
         w_ = (w_ + 1) & mask_;
     }
     inline float read(int d) const { return buf_[(size_t)((w_ - d) & mask_)]; }
+    /// n consecutive samples of the past, oldest first, from the one `d` samples back: points into the buffer, or
+    /// to `tmp` (room for n) when they wrap around its end.
+    inline const float* span(int d, int n, float* tmp) const {
+        const int s = (w_ - d) & mask_;
+        if (s + n <= size_) return buf_.data() + s;
+        const int a = size_ - s;
+        std::copy_n(buf_.data() + s, a, tmp);
+        std::copy_n(buf_.data(), n - a, tmp + a);
+        return tmp;
+    }
+    inline void writeBlock(const float* x, int n) {
+        const int a = std::min(n, size_ - w_);
+        std::copy_n(x, a, buf_.data() + w_);
+        std::copy_n(x + a, n - a, buf_.data());
+        w_ = (w_ + n) & mask_;
+    }
     /// Cubic Hermite (Catmull-Rom) interpolation, d >= 2 (reads x[n-d+1] .. x[n-d-2]).
     inline float readHermite(float d) const {
         const int i = (int)d;
@@ -267,21 +283,32 @@ struct Wander {
 /// First-order antiderivative anti-aliased tanh (Parker, Zavalishin & Le Bivic 2016).
 struct AdaaTanh {
     float x1 = 0.f, f1 = 0.f;
+    bool known = true;  // f1 == F(x1)
     static inline float F(float x) {  // log(cosh(x)), overflow-safe
         const float a = std::fabs(x);
         return a > 9.f ? a - 0.6931472f : std::log(std::cosh(x));
     }
+    /// Mean of tanh over [x1, x]. The difference quotient of F loses its digits when x is close to x1 (a gritty
+    /// noise near -64 dBFS with single precision at |d| = 1e-4): below 0.1 a Taylor expansion about the middle is
+    /// used instead (error under 3e-7).
     inline float tick(float x) {
-        const float f = F(x);
         const float d = x - x1;
         float y;
-        if (std::fabs(d) < 1e-4f) y = std::tanh(0.5f * (x + x1));
-        else y = (f - f1) / d;
+        if (std::fabs(d) < 0.1f) {
+            const float t = std::tanh(0.5f * (x + x1));
+            y = t - d * d * (1.f / 12.f) * t * (1.f - t * t);
+            known = false;
+        } else {
+            if (!known) f1 = F(x1);
+            const float f = F(x);
+            y = (f - f1) / d;
+            f1 = f;
+            known = true;
+        }
         x1 = x;
-        f1 = f;
         return y;
     }
-    void reset() { x1 = f1 = 0.f; }
+    void reset() { x1 = f1 = 0.f; known = true; }
 };
 
 inline float equalPowerDry(float m) { return m >= 1.f ? 0.f : std::cos(0.5f * kPi * clampf(m, 0.f, 1.f)); }

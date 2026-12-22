@@ -1,9 +1,12 @@
 // Penombre — voice reverberation (see VoiceReverb.h and docs/VOICE_FX.md).
 #include "VoiceReverb.h"
 
+#include "../../dsp/Simd4.h"
+
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstring>
 
 namespace pnb {
 namespace vfx {
@@ -99,6 +102,19 @@ namespace {
 // i -> (5 i + 3) mod 16 and pseudo-random signs (see the feedback matrix in Fdn::process)
 const int kMixPerm[16] = {3, 8, 13, 2, 7, 12, 1, 6, 11, 0, 5, 10, 15, 4, 9, 14};
 const float kMixSign[16] = {1.f, -1.f, 1.f, 1.f, -1.f, 1.f, -1.f, -1.f, 1.f, 1.f, -1.f, 1.f, -1.f, 1.f, 1.f, -1.f};
+
+using namespace simd;
+/// Walsh-Hadamard butterflies (not normalised) on C channels of four samples each.
+template <int C>
+inline void hadamardRows(F4* x) {
+    for (int h = 1; h < C; h <<= 1)
+        for (int i = 0; i < C; i += h << 1)
+            for (int j = i; j < i + h; ++j) {
+                const F4 a = x[j], b = x[j + h];
+                x[j] = a + b;
+                x[j + h] = a - b;
+            }
+}
 }  // namespace
 
 const FdnConfig& fdnConfig(RevType t) {
@@ -147,11 +163,11 @@ void Fdn::prepare(double sr, int maxBlock) {
         float mx = 4.f;
         for (const FdnConfig* cf : all)
             if (s < cf->diffSteps) mx = std::max(mx, cf->diffMs[s] * k + 4.f);
-        diff_[s].init((int)mx);
+        for (auto& d : diff_[s]) d.init((int)mx + kMaxChunk);
     }
     float erMax = 0.f;
     for (const FdnConfig* c : all) erMax = std::max(erMax, c->erLastMs * std::exp2(0.5f * c->sizeSpan) * 1.1f * k);
-    er_.init((int)erMax + 8);
+    er_.init((int)erMax + 8 + kMaxChunk);
     shiftLen_ = 0.05f * fsr_;
     shift_.init((int)shiftLen_ + 16);
     shHp_.set(Biquad::HighPass, 300.f, 0.707f, 0.f, fsr_);
@@ -162,7 +178,8 @@ void Fdn::prepare(double sr, int maxBlock) {
 void Fdn::clear() {
     for (auto& l : line_) l.clear();
     for (auto& a : ap_) a.d.clear();
-    for (auto& d : diff_) d.clear();
+    for (auto& step : diff_)
+        for (auto& d : step) d.clear();
     er_.clear();
     shift_.clear();
     for (auto& a : absorb_) a.reset();
@@ -289,7 +306,6 @@ void Fdn::process(const float* inL, const float* inR, float* outL, float* outR, 
     const FdnConfig& c = *cfg_;
     const float modDepth = c.modSamples * fsr_ / 48000.f * modAmt_;
     const float rotDepth = c.rotDepth * modAmt_;
-    const bool shimmer = c.shimmer > 0.f;
     int pos = 0;
     while (pos < n) {
         const int len = std::min(kCtl, n - pos);
@@ -323,72 +339,221 @@ void Fdn::process(const float* inL, const float* inR, float* outL, float* outR, 
             rotS_[p].set(std::sin(a), len);
         }
         normRamp_.set(norm_, len);
-        const float erScale = scaleGlide_;
-        for (int j = pos; j < pos + len; ++j) {
-            const float xl = inL[j], xr = inR[j];
-            // ---- input diffusion (8 channels)
-            float a[ND];
-            for (int k = 0; k < ND; ++k) a[k] = ((k & 1) ? xr : xl) * 0.5f;
-            for (int s = 0; s < c.diffSteps; ++s) {
-                diff_[s].tick(a, a, diffLen_[s]);
-                for (int k = 0; k < ND; ++k) a[k] *= diffSign_[s][k];
-                hadamard8(a);
-            }
-            // ---- early reflections
-            float erL = 0.f, erR = 0.f;
-            if (c.erTaps > 0) {
-                er_.write(0.5f * (xl + xr));
-                for (int t = 0; t < c.erTaps; ++t) {
-                    const float v = er_.readLinear(erBase_[t] * erScale);
-                    erL += erGainL_[t] * v;
-                    erR += erGainR_[t] * v;
-                }
-            }
-            // ---- network
-            float y[N];
-            for (int i = 0; i < N; ++i) {
-                const float d = len_[i].tick();
-                y[i] = intRead[i] ? line_[i].read(intLen[i]) : line_[i].readHermite(d);
-            }
-            for (int i = 0; i < N; ++i) y[i] = absorb_[i].tick(y[i]);
-            if (apOn_)
-                for (int i = 0; i < N; ++i) y[i] = ap_[i].tick(y[i]);
-            float oL = 0.f, oR = 0.f;
-            for (int i = 0; i < N; ++i) { oL += outL_[i] * y[i]; oR += outR_[i] * y[i]; }
-            float shIn = 0.f;
-            if (shimmer) {
-                // octave up: two crossfaded read heads sweeping a 50 ms window (Hann windows summing to one)
-                const float m = 0.3f * (y[0] - y[3] + y[5] + y[6] - y[9] + y[10] + y[12] - y[15]);
-                shift_.write(shLp_.tick(shHp_.tick(m)));
-                shiftPhase_ -= 1.f / shiftLen_;
-                if (shiftPhase_ < 0.f) shiftPhase_ += 1.f;
-                const float p0 = shiftPhase_, p1 = p0 >= 0.5f ? p0 - 0.5f : p0 + 0.5f;
-                const float w0 = 0.5f - 0.5f * std::cos(kTwoPi * p0);
-                const float v = w0 * shift_.readHermite(4.f + p0 * shiftLen_) + (1.f - w0) * shift_.readHermite(4.f + p1 * shiftLen_);
-                shimmerFb_ = fastTanh(v * c.shimmer * 1.6f) * 0.625f;
-                shIn = shimmerFb_;
-            }
-            for (int p = 0; p < N / 2; ++p) {
-                const float cs = rotC_[p].tick(), sn = rotS_[p].tick();
-                const float a0 = y[2 * p], a1 = y[2 * p + 1];
-                y[2 * p] = cs * a0 - sn * a1;
-                y[2 * p + 1] = sn * a0 + cs * a1;
-            }
-            hadamard16(y);
-            // feedback matrix = P D H R: the Hadamard matrix is an involution (H H = I), so after two passes a
-            // signal would come back to the line it left; a fixed permutation with sign flips breaks that symmetry
-            for (int i = 0; i < N; ++i)
-                line_[i].write(y[kMixPerm[i]] * kMixSign[i] + inSign_[i] * (a[i & (ND - 1)] + shIn * 0.35f));
-            const float g = normRamp_.tick();
-            float wl = oL * g + erL * kErGain, wr = oR * g + erR * kErGain;
-            if (eqOn_) {
-                wl = eqL_[1].tick(eqL_[0].tick(wl));
-                wr = eqR_[1].tick(eqR_[0].tick(wr));
-            }
-            outL[j] += wl;
-            outR[j] += wr;
+        // The delay lines are longer than a control block: the network runs by chunks no longer than its shortest
+        // path, each stage over the whole chunk (vectorised; the arithmetic is that of a per-sample loop).
+        float reach = (float)len;
+        for (int i = 0; i < N; ++i) {
+            reach = std::min(reach, intRead[i] ? (float)intLen[i] : std::min(len_[i].v, len_[i].v + len_[i].step * (float)len) - 2.f);
+            if (apOn_) reach = std::min(reach, (float)ap_[i].len);
         }
+        const int chunk = std::max(1, (int)reach);
+        for (int q = 0; q < len; q += chunk)
+            processChunk(inL + pos + q, inR + pos + q, outL + pos + q, outR + pos + q, std::min(chunk, len - q), intRead, intLen);
         pos += len;
+    }
+}
+
+/// n samples of line i (before this chunk is written). A gliding or modulated length is read with a cubic Hermite.
+void Fdn::readLine(int i, bool intRead, int intLen, int n, float* y) {
+    const int n4 = (n + 3) & ~3;
+    if (intRead) {
+        for (int j = 0; j < n; ++j) len_[i].tick();
+        float tmp[kMaxChunk];
+        const float* p = line_[i].span(intLen, n4, tmp);
+        for (int j = 0; j < n4; j += 4) store4(y + j, load4(p + j));
+        return;
+    }
+    alignas(16) float t[kMaxChunk];
+    int k[kMaxChunk + 1];
+    int lo = 1 << 30, hi = 0;
+    for (int j = 0; j < n; ++j) {
+        const float d = len_[i].tick();
+        k[j] = (int)d;
+        t[j] = d - (float)k[j];
+        lo = std::min(lo, k[j]);
+        hi = std::max(hi, k[j]);
+    }
+    k[n] = -1;
+    for (int j = n; j < n4; ++j) y[j] = 0.f;
+    float tmp[256];
+    const int D = hi + 2, count = n4 + D - lo + 2;
+    if (count > 256) {  // the length is sweeping very fast (never in practice): sample by sample
+        for (int j = 0; j < n; ++j) {
+            const int c = k[j] - j;
+            const float ym1 = line_[i].read(c - 1), y0 = line_[i].read(c), y1 = line_[i].read(c + 1), y2 = line_[i].read(c + 2);
+            const float c1 = 0.5f * (y1 - ym1), c2 = ym1 - 2.5f * y0 + 2.f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+            y[j] = ((c3 * t[j] + c2) * t[j] + c1) * t[j] + y0;
+        }
+        return;
+    }
+    const float* p = line_[i].span(D, count, tmp);
+    const F4 half = splat(0.5f), two = splat(2.f), h25 = splat(2.5f), h15 = splat(1.5f);
+    for (int j = 0; j < n;) {  // runs of samples that share the integer part of the length
+        int e = j + 1;
+        while (k[e] == k[j]) ++e;
+        const float* q = p + D - k[j] - 2;  // q[j] = y2, q[j + 1] = y1, q[j + 2] = y0, q[j + 3] = ym1
+        for (; j + 4 <= e; j += 4) {
+            const F4 y2 = load4(q + j), y1 = load4(q + j + 1), y0 = load4(q + j + 2), ym1 = load4(q + j + 3), tt = load4(t + j);
+            const F4 c1 = half * (y1 - ym1);
+            const F4 c2 = ym1 - h25 * y0 + two * y1 - half * y2;
+            const F4 c3 = half * (y2 - ym1) + h15 * (y0 - y1);
+            store4(y + j, ((c3 * tt + c2) * tt + c1) * tt + y0);
+        }
+        for (; j < e; ++j) {
+            const float y2 = q[j], y1 = q[j + 1], y0 = q[j + 2], ym1 = q[j + 3];
+            const float c1 = 0.5f * (y1 - ym1), c2 = ym1 - 2.5f * y0 + 2.f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+            y[j] = ((c3 * t[j] + c2) * t[j] + c1) * t[j] + y0;
+        }
+    }
+}
+
+void Fdn::processChunk(const float* inL, const float* inR, float* outL, float* outR, int n, const bool* intRead,
+                       const int* intLen) {
+    const FdnConfig& c = *cfg_;
+    const int n4 = (n + 3) & ~3;  // vectors may run up to 3 samples past the chunk (ignored: only n are kept)
+    alignas(16) float a[ND][kMaxChunk], y[N][kMaxChunk], z[N][kMaxChunk];
+    float tmp[kMaxChunk + 4];
+    // ---- input diffusion (8 channels)
+    for (int j = 0; j < n; ++j) { a[0][j] = inL[j] * 0.5f; a[1][j] = inR[j] * 0.5f; }
+    for (int j = n; j < n4; ++j) a[0][j] = a[1][j] = 0.f;
+    for (int k = 2; k < ND; ++k) std::memcpy(a[k], a[k & 1], sizeof(float) * (size_t)n4);
+    for (int s = 0; s < c.diffSteps; ++s) {
+        const float* p[ND];
+        float wrap[ND][kMaxChunk];
+        for (int k = 0; k < ND; ++k) {
+            diff_[s][k].writeBlock(a[k], n);
+            p[k] = diff_[s][k].span(diffLen_[s][k] + n, n4, wrap[k]);
+        }
+        const F4 g = splat(0.35355339f);
+        for (int j = 0; j < n4; j += 4) {
+            F4 x[ND];
+            for (int k = 0; k < ND; ++k) x[k] = load4(p[k] + j) * splat(diffSign_[s][k]);
+            hadamardRows<ND>(x);
+            for (int k = 0; k < ND; ++k) store4(a[k] + j, x[k] * g);
+        }
+    }
+    // ---- early reflections
+    alignas(16) float erL[kMaxChunk] = {}, erR[kMaxChunk] = {};
+    if (c.erTaps > 0) {
+        alignas(16) float m[kMaxChunk];
+        for (int j = 0; j < n; ++j) m[j] = 0.5f * (inL[j] + inR[j]);
+        er_.writeBlock(m, n);
+        for (int t = 0; t < c.erTaps; ++t) {
+            const float d = erBase_[t] * scaleGlide_;
+            const int i = (int)d;
+            const float* p = er_.span(i + n, n4 + 1, tmp);
+            const F4 fr = splat(d - (float)i), gl = splat(erGainL_[t]), gr = splat(erGainR_[t]);
+            for (int j = 0; j < n4; j += 4) {
+                const F4 v0 = load4(p + j + 1), v1 = load4(p + j);
+                const F4 v = v0 + (v1 - v0) * fr;
+                store4(erL + j, load4(erL + j) + gl * v);
+                store4(erR + j, load4(erR + j) + gr * v);
+            }
+        }
+    }
+    // ---- network: the lines, their absorption (four at a time), the allpasses
+    for (int i = 0; i < N; ++i) readLine(i, intRead[i], intLen[i], n, y[i]);
+    for (int i = 0; i < N; i += 4) {
+        DecayFilter* f = absorb_ + i;
+        const auto gather = [f](float Shelf1::*m, Shelf1 DecayFilter::*s) { return F4{f[0].*s.*m, f[1].*s.*m, f[2].*s.*m, f[3].*s.*m}; };
+        const auto scatter = [f](F4 v, float Shelf1::*m, Shelf1 DecayFilter::*s) { for (int k = 0; k < 4; ++k) f[k].*s.*m = v[k]; };
+        const F4 lb0 = gather(&Shelf1::b0, &DecayFilter::lo), lb1 = gather(&Shelf1::b1, &DecayFilter::lo), la1 = gather(&Shelf1::a1, &DecayFilter::lo);
+        const F4 hb0 = gather(&Shelf1::b0, &DecayFilter::hi), hb1 = gather(&Shelf1::b1, &DecayFilter::hi), ha1 = gather(&Shelf1::a1, &DecayFilter::hi);
+        F4 lx = gather(&Shelf1::x1, &DecayFilter::lo), ly = gather(&Shelf1::y1, &DecayFilter::lo);
+        F4 hx = gather(&Shelf1::x1, &DecayFilter::hi), hy = gather(&Shelf1::y1, &DecayFilter::hi);
+        const F4 g = F4{f[0].g, f[1].g, f[2].g, f[3].g};
+        const auto tick = [&](F4 x) {
+            const F4 l = lb0 * x + lb1 * lx - la1 * ly;
+            lx = x;
+            ly = l;
+            const F4 h = hb0 * l + hb1 * hx - ha1 * hy;
+            hx = l;
+            hy = h;
+            return g * h;
+        };
+        int j = 0;
+        for (; j + 4 <= n; j += 4) {
+            F4 r0 = load4(y[i] + j), r1 = load4(y[i + 1] + j), r2 = load4(y[i + 2] + j), r3 = load4(y[i + 3] + j);
+            transpose4(r0, r1, r2, r3);
+            r0 = tick(r0); r1 = tick(r1); r2 = tick(r2); r3 = tick(r3);
+            transpose4(r0, r1, r2, r3);
+            store4(y[i] + j, r0); store4(y[i + 1] + j, r1); store4(y[i + 2] + j, r2); store4(y[i + 3] + j, r3);
+        }
+        for (; j < n; ++j) {
+            const F4 r = tick(F4{y[i][j], y[i + 1][j], y[i + 2][j], y[i + 3][j]});
+            for (int k = 0; k < 4; ++k) y[i + k][j] = r[k];
+        }
+        scatter(lx, &Shelf1::x1, &DecayFilter::lo); scatter(ly, &Shelf1::y1, &DecayFilter::lo);
+        scatter(hx, &Shelf1::x1, &DecayFilter::hi); scatter(hy, &Shelf1::y1, &DecayFilter::hi);
+    }
+    if (apOn_)
+        for (int i = 0; i < N; ++i) {
+            const float* p = ap_[i].d.span(ap_[i].len, n4, tmp);
+            const F4 g = splat(ap_[i].g), loss = splat(ap_[i].loss);
+            alignas(16) float u[kMaxChunk];
+            for (int j = 0; j < n4; j += 4) {
+                const F4 v = load4(p + j) * loss, w = load4(y[i] + j) + g * v;
+                store4(u + j, w);
+                store4(y[i] + j, v - g * w);
+            }
+            ap_[i].d.writeBlock(u, n);
+        }
+    // ---- outputs of the network
+    alignas(16) float oL[kMaxChunk], oR[kMaxChunk], sh[kMaxChunk] = {};
+    for (int j = 0; j < n4; j += 4) {
+        F4 l = splat(0.f), r = splat(0.f);
+        for (int i = 0; i < N; ++i) {
+            const F4 v = load4(y[i] + j);
+            l += splat(outL_[i]) * v;
+            r += splat(outR_[i]) * v;
+        }
+        store4(oL + j, l);
+        store4(oR + j, r);
+    }
+    if (c.shimmer > 0.f)
+        for (int j = 0; j < n; ++j) {
+            // octave up: two crossfaded read heads sweeping a 50 ms window (Hann windows summing to one)
+            const float m = 0.3f * (y[0][j] - y[3][j] + y[5][j] + y[6][j] - y[9][j] + y[10][j] + y[12][j] - y[15][j]);
+            shift_.write(shLp_.tick(shHp_.tick(m)));
+            shiftPhase_ -= 1.f / shiftLen_;
+            if (shiftPhase_ < 0.f) shiftPhase_ += 1.f;
+            const float p0 = shiftPhase_, p1 = p0 >= 0.5f ? p0 - 0.5f : p0 + 0.5f;
+            const float w0 = 0.5f - 0.5f * std::cos(kTwoPi * p0);
+            const float v = w0 * shift_.readHermite(4.f + p0 * shiftLen_) + (1.f - w0) * shift_.readHermite(4.f + p1 * shiftLen_);
+            shimmerFb_ = fastTanh(v * c.shimmer * 1.6f) * 0.625f;
+            sh[j] = shimmerFb_ * 0.35f;
+        }
+    // ---- feedback: slowly rotating pairs of lines, then the Hadamard matrix
+    alignas(16) float cs[N / 2][kMaxChunk], sn[N / 2][kMaxChunk];
+    for (int p = 0; p < N / 2; ++p) {
+        for (int j = 0; j < n; ++j) { cs[p][j] = rotC_[p].tick(); sn[p][j] = rotS_[p].tick(); }
+        for (int j = n; j < n4; ++j) cs[p][j] = sn[p][j] = 0.f;
+    }
+    const F4 quarter = splat(0.25f);
+    for (int j = 0; j < n4; j += 4) {
+        F4 x[N];
+        for (int p = 0; p < N / 2; ++p) {
+            const F4 co = load4(cs[p] + j), si = load4(sn[p] + j), a0 = load4(y[2 * p] + j), a1 = load4(y[2 * p + 1] + j);
+            x[2 * p] = co * a0 - si * a1;
+            x[2 * p + 1] = si * a0 + co * a1;
+        }
+        hadamardRows<N>(x);
+        // feedback matrix = P D H R: the Hadamard matrix is an involution (H H = I), so after two passes a
+        // signal would come back to the line it left; a fixed permutation with sign flips breaks that symmetry
+        const F4 s = load4(sh + j);
+        for (int i = 0; i < N; ++i)
+            store4(z[i] + j, x[kMixPerm[i]] * quarter * splat(kMixSign[i]) + splat(inSign_[i]) * (load4(a[i & (ND - 1)] + j) + s));
+    }
+    for (int i = 0; i < N; ++i) line_[i].writeBlock(z[i], n);
+    for (int j = 0; j < n; ++j) {
+        const float g = normRamp_.tick();
+        float wl = oL[j] * g + erL[j] * kErGain, wr = oR[j] * g + erR[j] * kErGain;
+        if (eqOn_) {
+            wl = eqL_[1].tick(eqL_[0].tick(wl));
+            wr = eqR_[1].tick(eqR_[0].tick(wr));
+        }
+        outL[j] += wl;
+        outR[j] += wr;
     }
 }
 

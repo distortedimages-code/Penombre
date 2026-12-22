@@ -660,11 +660,15 @@
     $('#oPath').__k = null;
     if (S.page === 'voix') updatePath(); else $('#oPath').textContent = cb.path ? cb.path() : path;
     $('#oPath').classList.toggle('hot', S.page === 'voix' || !!(cb.menu && !(isPlugin && cb.name.startsWith('MIDI'))));
-    if (S.page === 'voix' && presetsOf(plain(mi(t, MIX.Engine))).length) {  // phones have no path line: a PRESET bank button
-      const pb = el('button', 'bank presetbtn', 'PRESET ▾');
+    if (S.page === 'voix' && presetsOf(plain(mi(t, MIX.Engine))).length) {  // phones have no path line: the preset's name is a bank button
+      const pb = el('button', 'bank presetbtn', presetLabel());
       pb.addEventListener('click', (e) => { e.stopPropagation(); presetMenu(); });
       box.prepend(pb);
     }
+  }
+  function presetLabel() {
+    const t = S.track, e = plain(mi(t, MIX.Engine)), list = presetsOf(e), k = currentPreset(t);
+    return (k >= 0 && list[k] ? up(list[k].name) + (presetEdited(t, e, k) ? '*' : '') : 'PRESET') + ' ▾';
   }
   // VOICE page path: "T2 ▸ PIANO ▸ FELT LULLABY* ▾" — the engine part opens the engine menu, the preset part the
   // preset menu; ‹ › step through the presets. '*': the sound was edited since the preset was applied.
@@ -675,6 +679,7 @@
     const key = t + '|' + e + '|' + k + '|' + edited;
     if (box.__k === key) return;
     box.__k = key;
+    const pb = $('.presetbtn'); if (pb) pb.textContent = presetLabel();
     box.innerHTML = '';
     box.append(el('span', 'pe', 'T' + (t + 1) + '  ▸  ' + up(engName(choiceName(mi(t, MIX.Engine))))));
     if (!list.length) { box.append(document.createTextNode(' ▾')); return; }
@@ -1255,7 +1260,8 @@
     g.fillText('SPEED ' + Math.round(b.speed * 100) + '%   FORCE ' + Math.round((b.active ? b.pressure : defaultForce()) * 100) + '%', w - 250, 14);
     const droning = f ? ((f[60] | 0) >> S.track) & 1 : 0;
     const exi = bowParam('exciter'), bowed = exi < 0 || Math.round(plain(exi)) === 0;
-    const hint = !bowed ? 'PLAY THE NOTE PADS BELOW · THE STRING SHOWS THE SOUND'
+    const hint = S.mode === 'phone' ? (!bowed ? 'PLAY THE NOTE PADS BELOW' : droning ? 'RUB LEFT ↔ RIGHT · UP = BRIDGE' : 'HOLD A NOTE PAD, RUB THE STRING')
+      : !bowed ? 'PLAY THE NOTE PADS BELOW · THE STRING SHOWS THE SOUND'
       : droning ? 'YOUR HAND IS THE BOW · RUB LEFT ↔ RIGHT, HIGHER = NEAR THE BRIDGE'
       : 'HOLD CHORD OR A NOTE PAD, THEN RUB THE STRING WITH YOUR FINGER';
     setText(B.hint, hint);
@@ -1655,7 +1661,10 @@
 
   // ======================================================================= boot
   function fit() {
-    const vw = window.innerWidth, vh = window.innerHeight, root = document.documentElement, panel = $('#panel');
+    const root = document.documentElement, panel = $('#panel');
+    // (not innerWidth: while a phone loads the page it can count the overflowing content, 875 px for a 390 px screen,
+    // and come back to the right value without a resize event)
+    const vw = root.clientWidth || window.innerWidth, vh = root.clientHeight || window.innerHeight;
     const mode = vw >= 900 && vw / vh >= 1.15 ? 'desk' : vw >= 600 ? 'tall' : 'phone';
     root.classList.remove('mode-desk', 'mode-tall', 'mode-phone'); root.classList.add('mode-' + mode);
     if (mode === 'desk') { S.scale = Math.min(vw / 1360, vh / 860); panel.style.transform = `scale(${S.scale})`; panel.style.zoom = ''; }

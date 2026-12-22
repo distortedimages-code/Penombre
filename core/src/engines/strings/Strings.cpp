@@ -1217,9 +1217,17 @@ void Strings::processSym(const float* in, float* out, int n) {
     std::fill(out, out + n, 0.f);
     const float wOpen = p_[kSympathy] * 0.01f * kSymOut, wHalo = p_[kHalo] * 0.01f * kSymOut;
     bool any = false;
+    constexpr float kSymSleep = 1e-11f;  // far below hearing, far above the denormals (slow in WebAssembly)
+    float inPk = 0.f;
+    for (int i = 0; i < n; ++i) inPk = std::max(inPk, std::fabs(in[i]));
     for (int k = 0; k < nSym_; ++k) {
         Sym& s = sym_[k];
         if (!s.on) continue;
+        if (s.asleep) {
+            if (inPk * kSymIn < kSymSleep) continue;
+            s.asleep = false;
+            s.quiet = 0;
+        }
         const float w = k < nSymOpen_ ? wOpen : wHalo;
         if (w <= 0.f && s.level < 1e-7f) continue;
         const float g = s.loss.g, p = s.loss.p;
@@ -1235,6 +1243,12 @@ void Strings::processSym(const float* in, float* out, int n) {
         }
         s.y = flushDenorm(y);
         s.level = pk;
+        s.quiet = pk < kSymSleep ? s.quiet + n : 0;
+        if (s.quiet > (int)s.d + 4) {  // a whole period without motion
+            std::fill(s.line.buf, s.line.buf + s.line.mask + 1, 0.f);
+            s.y = s.level = 0.f;
+            s.asleep = true;
+        }
         if (pk > 1e-7f) any = true;
     }
     symActive_ = any;
@@ -1346,7 +1360,8 @@ void Strings::process(float* outL, float* outR, int numSamples) {
             bool slotOn = false;
             for (const auto& s : slots_)
                 if (s.on && s.player == p) { slotOn = true; break; }
-            pl.quiet = (!slotOn && !symOn && pl.body.level() < 1e-6f && std::fabs(lpL) + std::fabs(lpR) < 1e-6f) ? pl.quiet + dt : 0.f;
+            const bool fed = slotOn || (symOn && p < players_n_);  // (players of a former, larger section may leave)
+            pl.quiet = (!fed && pl.body.level() < 1e-6f && std::fabs(lpL) + std::fabs(lpR) < 1e-6f) ? pl.quiet + dt : 0.f;
             if (pl.quiet > 0.15f) { pl.active = false; pl.quiet = 0.f; }
         }
         // output: DC, level, safety limiter (a full section chord never clips)

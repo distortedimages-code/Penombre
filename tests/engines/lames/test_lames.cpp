@@ -1044,7 +1044,7 @@ void testFuzz() {
 
 // ---------------------------------------------------------------------------
 void testCpu() {
-    std::printf("\n== CPU at 48 kHz host: 8 voices ringing (restruck every 0.4 s), best of 3 runs\n");
+    std::printf("\n== CPU at 48 kHz host: 8 voices ringing (restruck every 0.4 s), best run\n");
     FILE* f = csv("cpu.csv", "cas,qualite,pourcent_coeur,pourcent_par_voix");  // (cpu_wasm.csv: bench_lames.cpp under node)
     struct Case { const char* name; int model, quality, modes; float blend; int bmode; };
     std::vector<Case> cases;
@@ -1055,9 +1055,11 @@ void testCpu() {
     cases.push_back({"Parallel gender x crotales", kGender, 1, 28, 0.5f, 0});
     cases.push_back({"Morph kalimba x music box", kKalimba, 1, 28, 0.5f, 1});
     for (const Case& c : cases) {
-        double pct = 1e9;
         int active = 0;
-        for (int run = 0; run < (gQuick ? 1 : 3); ++run) {
+        // the requirement is for the default settings (28 modes, one object); a blend is two objects per note and 48 modes
+        // nearly doubles the modes: their own limits
+        const double limit = c.quality != 1 ? 1e9 : (c.blend > 0.f ? 10.0 : (c.modes > 28 ? 7.0 : 5.0));
+        const double pct = pnbtest::bestCost(gQuick ? 1e9 : limit, [&] {
             Rig rig(c.quality);
             rig.P[LA::kModel] = (float)c.model;
             rig.P[LA::kModes] = (float)c.modes;
@@ -1074,15 +1076,13 @@ void testCpu() {
             std::vector<float> L, R;
             pnbtest::Timer tm;
             rig.render(secs, L, R);
-            pct = std::min(pct, 100.0 * tm.seconds() / secs);
+            const double cost = 100.0 * tm.seconds() / secs;
             active = rig.eng.activeVoices();
-        }
+            return cost;
+        });
         std::printf("  %-30s q%d: %5.2f %% of a core (%.2f %% per voice), active %d\n", c.name, c.quality, pct, pct / 8.0, active);
         if (f) std::fprintf(f, "%s,%d,%.3f,%.3f\n", c.name, c.quality, pct, pct / 8.0);
-        // the requirement is for the default settings (28 modes, one object); a blend is two objects per note and 48 modes
-        // nearly doubles the modes: their own limits (the machine is shared: +-20 % between runs)
-        if (c.quality == 1)
-            CHECK(pct < (c.blend > 0.f ? 10.0 : (c.modes > 28 ? 7.0 : 5.0)), "%s: %.2f %% of a core for 8 voices", c.name, pct);
+        CHECK(pct < limit, "%s: %.2f %% of a core for 8 voices", c.name, pct);
     }
     if (f) std::fclose(f);
 }

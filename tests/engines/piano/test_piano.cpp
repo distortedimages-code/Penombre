@@ -1174,7 +1174,7 @@ void testAllocations() {
 
 // ---------------------------------------------------------------------------
 void testCpu() {
-    std::printf("\n== CPU at 48 kHz: 8 held notes (21 strings) + soundboard + sustain pedal (all strings free), best of 3\n");
+    std::printf("\n== CPU at 48 kHz: 8 held notes (21 strings) + soundboard + sustain pedal (all strings free), best run\n");
     FILE* f = csv("cpu.csv", "cas,qualite,pourcent_coeur");
     struct Case { const char* name; int model, quality; float pedal; int notes; };
     const Case cases[] = {
@@ -1185,9 +1185,9 @@ void testCpu() {
     };
     const float chord8[8] = {36.f, 40.f, 43.f, 48.f, 52.f, 55.f, 60.f, 64.f};
     for (const Case& c : cases) {
-        double pct = 1e9;
         int active = 0;
-        for (int run = 0; run < (gQuick ? 1 : 3); ++run) {
+        const double limit = c.notes == 8 && c.quality == 1 && c.model == kConcertGrand && c.pedal > 0.f ? 5.0 : 1e9;
+        const double pct = pnbtest::bestCost(gQuick ? 1e9 : limit, [&] {
             Rig rig(c.quality);
             rig.set("model", (float)c.model);
             rig.set("pedal", c.pedal);
@@ -1200,12 +1200,13 @@ void testCpu() {
             std::vector<float> L, R;
             pnbtest::Timer tm;
             rig.render(secs, L, R);
-            pct = std::min(pct, 100.0 * tm.seconds() / secs);
+            const double cost = 100.0 * tm.seconds() / secs;
             active = rig.eng.activeVoices();
-        }
+            return cost;
+        });
         std::printf("  %-26s %s: %5.2f %% of a core (active voices %d)\n", c.name, c.quality ? "High" : "Eco ", pct, active);
         if (f) std::fprintf(f, "%s,%s,%.3f\n", c.name, c.quality ? "haute" : "eco", pct);
-        if (c.notes == 8 && c.quality == 1 && c.model == kConcertGrand && c.pedal > 0.f) CHECK(pct <= 5.0, "%s: %.2f %%", c.name, pct);
+        CHECK(pct <= limit, "%s: %.2f %%", c.name, pct);
     }
     if (f) std::fclose(f);
 }

@@ -381,6 +381,9 @@ void SharedPart::process(const float* force, const float* vol, int n, float* out
     for (int j = 0; j < nSym_ * kSymModes; ++j) { sq_[j] = flushDenorm(sq_[j]); sp_[j] = flushDenorm(sp_[j]); }
     hq_ = flushDenorm(hq_);
     hp_ = flushDenorm(hp_);
+    // (WebAssembly has no flush-to-zero mode: a mount filter dying into denormals would slow every mode it feeds)
+    lp1_ = flushDenorm(lp1_);
+    lp2_ = flushDenorm(lp2_);
     // buzzers at rest on a still body fall asleep (their resting contact would otherwise chatter at -160 dB forever);
     // they wake up as soon as the body moves by more than a nanometre
     capWake_ = uMax > 1e-9f;

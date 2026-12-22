@@ -167,6 +167,9 @@ struct Biquad {
         z2 = b2 * x - a2 * y;
         return y;
     }
+    /// Once per block on a filter whose input can stop: its memory must not die away through denormals
+    /// (WebAssembly has no flush-to-zero mode).
+    void flush() { z1 = flushDenorm(z1); z2 = flushDenorm(z2); }
     void reset() { z1 = z2 = 0.f; }
 };
 

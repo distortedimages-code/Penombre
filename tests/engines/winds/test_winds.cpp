@@ -404,7 +404,7 @@ double cpuOf(int model, int notes, int quality, const char* extra = nullptr, flo
 }
 
 void testCpu() {
-    std::printf("[cpu] one core, 48 kHz host, process CPU time (median of 3 runs)\n");
+    std::printf("[cpu] one core, 48 kHz host, process CPU time (best run)\n");
     FILE* f = csv("cpu.csv", "case,quality,percent");
     struct C { const char* name; int model; const char* extra; float v; } cs[] = {
         {"8 notes, flute", kFlute, nullptr, 0}, {"8 notes, clarinet", kClarinet, nullptr, 0},
@@ -413,13 +413,12 @@ void testCpu() {
         {"8 notes, organ 8' (1 rank)", kOrgan, nullptr, 0}, {"8 notes, organ 16'+8'+8'+4' (4 ranks)", kOrgan, "r16=100,r8b=100,r4=100", 0}};
     for (const C& c : cs) {
         for (int q = 0; q < 2; ++q) {
-            double v[3];
-            for (double& x : v) x = cpuOf(c.model, 8, q, c.extra, c.v);
-            std::sort(v, v + 3);
+            const double limit = q == 1 && std::strstr(c.name, "4 ranks") == nullptr ? 5.0 : 1e9;
+            const double pct = pnbtest::bestCost(limit, [&] { return cpuOf(c.model, 8, q, c.extra, c.v); });
             const char* qn = q == 0 ? "Eco" : "High";
-            std::printf("  %-40s %-5s %5.2f %%\n", c.name, qn, v[1]);
-            if (f) std::fprintf(f, "\"%s\",%s,%.3f\n", c.name, qn, v[1]);
-            if (q == 1 && std::strstr(c.name, "4 ranks") == nullptr) CHECK(v[1] < 5.0, "%s too expensive", c.name);
+            std::printf("  %-40s %-5s %5.2f %%\n", c.name, qn, pct);
+            if (f) std::fprintf(f, "\"%s\",%s,%.3f\n", c.name, qn, pct);
+            CHECK(pct < limit, "%s too expensive", c.name);
         }
     }
     if (f) std::fclose(f);

@@ -83,7 +83,11 @@ public:
     void process(const float* inL, const float* inR, float* outL, float* outR, int n) override;
 
 private:
+    static constexpr int kMaxChunk = 32;  // samples processed at once (also the control block)
     void setTargets(bool jump);
+    void readLine(int i, bool intRead, int intLen, int n, float* y);
+    void processChunk(const float* inL, const float* inR, float* outL, float* outR, int n, const bool* intRead,
+                      const int* intLen);
     float sizeScale(float size) const;
     double sr_ = 48000.0;
     float fsr_ = 48000.f;
@@ -100,12 +104,6 @@ private:
         Delay d;
         int len = 1;
         float g = 0.f, loss = 1.f;
-        inline float tick(float x) {
-            const float v = d.read(len) * loss;
-            const float u = x + g * v;
-            d.write(u);
-            return v - g * u;
-        }
     };
     LossyAp ap_[N];
     bool apOn_ = false;
@@ -118,7 +116,7 @@ private:
     float rotPhase_[N / 2] = {}, rotInc_[N / 2] = {};
     Ramp rotC_[N / 2], rotS_[N / 2];
     // diffuser
-    MultiDelay<ND> diff_[5];
+    Delay diff_[5][ND];
     int diffLen_[5][ND] = {};
     float diffSign_[5][ND] = {};
     // early reflections

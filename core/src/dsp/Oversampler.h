@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Dsp.h"
+#include "Simd4.h"
 
 namespace pnb {
 
@@ -23,8 +24,6 @@ public:
             return sum;
         };
         const double i0b = bessel0(beta);
-        taps_.clear();
-        offsets_.clear();
         double sum = 0.0;
         std::vector<double> h((size_t)n_);
         for (int i = 0; i < n_; ++i) {
@@ -36,51 +35,57 @@ public:
             sum += h[(size_t)i];
         }
         for (int i = 0; i < n_; ++i) h[(size_t)i] /= sum;  // unity DC gain
-        // keep only odd-offset taps (the even ones are zero by construction); center handled separately
-        for (int i = 0; i < n_; ++i) {
-            const int m = i - center_;
-            if (m != 0 && (m & 1)) { taps_.push_back((float)h[(size_t)i]); offsets_.push_back(i); }
-        }
+        // Half band: besides the centre, only the taps at an odd distance from it are not zero. They all fall on
+        // samples of one parity, the centre on the other: two polyphase branches, a FIR and a plain delay.
+        nt_ = 0;
+        std::fill(taps_, taps_ + kMaxTaps, 0.f);
+        for (int i = 0; i < n_; i += 2) taps_[nt_++] = (float)h[(size_t)i];
         centerTap_ = (float)h[(size_t)center_];
-        hist_.assign((size_t)(2 * n_ + 8), 0.f);
+        mid_ = (center_ - 1) / 2;
+        reset();
+    }
+    void reset() {
+        std::fill(fir_, fir_ + 2 * kLen, 0.f);
+        std::fill(dly_, dly_ + kLen, 0.f);
         pos_ = 0;
     }
-    void reset() { std::fill(hist_.begin(), hist_.end(), 0.f); pos_ = 0; }
 
     /// Decimate: consumes 2 input samples, produces 1.
     inline float decimate(float x0, float x1) {
-        push(x0);
-        push(x1);
-        return evalAt();
+        step();
+        dly_[pos_] = x0;
+        fir_[pos_] = fir_[pos_ + kLen] = x1;
+        return centerTap_ * dly_[(pos_ + mid_) & (kLen - 1)] + fir();
     }
     /// Interpolate: consumes 1 input sample, produces 2 (y0 then y1).
     inline void interpolate(float x, float& y0, float& y1) {
-        // zero-stuffed input: x, 0 ; gain 2 compensation
-        push(x);
-        y0 = 2.f * evalAt();
-        push(0.f);
-        y1 = 2.f * evalAt();
+        // zero-stuffed input: x, 0 ; gain 2 compensation. One branch per output sample.
+        step();
+        fir_[pos_] = fir_[pos_ + kLen] = x;
+        y0 = 2.f * fir();
+        y1 = 2.f * centerTap_ * fir_[pos_ + mid_];
     }
     int latency() const { return center_; }  // in samples at the high rate
 
 private:
-    inline void push(float x) {
-        pos_ = (pos_ == 0) ? n_ - 1 : pos_ - 1;
-        hist_[(size_t)pos_] = x;
-        hist_[(size_t)(pos_ + n_)] = x;  // mirrored copy => contiguous window
+    static constexpr int kLen = 64;      // history of each branch (power of two, >= number of FIR taps)
+    static constexpr int kMaxTaps = 56;  // 107 taps: 54 in the FIR branch, padded to a multiple of 4
+    inline void step() { pos_ = (pos_ - 1) & (kLen - 1); }
+    /// FIR branch: fir_[pos_] is the newest sample, the mirrored copy makes the window contiguous.
+    inline float fir() const {
+        const float* w = fir_ + pos_;
+        simd::F4 a = simd::splat(0.f), b = a;
+        for (int k = 0; k < nt_; k += 8) {
+            a += simd::load4(taps_ + k) * simd::load4(w + k);
+            b += simd::load4(taps_ + k + 4) * simd::load4(w + k + 4);
+        }
+        return simd::hsum(a + b);
     }
-    inline float evalAt() const {
-        const float* w = &hist_[(size_t)pos_];  // w[0] newest ... w[n-1] oldest
-        float acc = centerTap_ * w[center_];
-        const size_t nt = taps_.size();
-        for (size_t k = 0; k < nt; ++k) acc += taps_[k] * w[offsets_[k]];
-        return acc;
-    }
-    int n_ = 0, center_ = 0, pos_ = 0;
+    int n_ = 0, center_ = 0, pos_ = 0, nt_ = 0, mid_ = 0;
     float centerTap_ = 0.5f;
-    std::vector<float> taps_;
-    std::vector<int> offsets_;
-    std::vector<float> hist_;
+    alignas(16) float taps_[kMaxTaps] = {};
+    alignas(16) float fir_[2 * kLen] = {};
+    float dly_[kLen] = {};
 };
 
 /// Multi-stage oversampler for one channel. factor 1, 2 or 4.
