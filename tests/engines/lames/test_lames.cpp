@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -125,14 +126,20 @@ struct Rig {
     }
 };
 
+float peakOf(const std::vector<float>& L, const std::vector<float>& R, size_t a = 0, size_t b = (size_t)-1);
 void save(const std::string& name, const std::vector<float>& L, const std::vector<float>& R) {
     if (gValgrind) return;
     if (std::system(("mkdir -p " + kOut).c_str()) != 0) return;
     pnbtest::writeWav(kOut + name, L, R, 48000);
     if (gMp3) {
+        // the MP3 demonstrations are brought to a -6 dBFS peak (a plain gain: easier to compare by ear)
+        const float pk = std::max(peakOf(L, R), 1e-6f), g = std::pow(10.f, -6.f / 20.f) / pk;
+        std::vector<float> l2(L), r2(R);
+        for (size_t i = 0; i < l2.size(); ++i) { l2[i] *= g; r2[i] *= g; }
+        pnbtest::writeWav(kOut + "norm_" + name, l2, r2, 48000);
         if (std::system(("mkdir -p " + kMp3).c_str()) != 0) return;
         const std::string base = name.substr(0, name.size() - 4);
-        const std::string cmd = "ffmpeg -loglevel error -y -i '" + kOut + name + "' -codec:a libmp3lame -b:a 192k '" + kMp3 + base + ".mp3'";
+        const std::string cmd = "ffmpeg -loglevel error -y -i '" + kOut + "norm_" + name + "' -codec:a libmp3lame -b:a 192k '" + kMp3 + base + ".mp3'";
         if (std::system(cmd.c_str()) != 0) std::printf("  ffmpeg failed for %s\n", name.c_str());
     }
     pnbtest::printStats(name.c_str(), L, R);
@@ -146,7 +153,7 @@ std::vector<float> mono(const std::vector<float>& L, const std::vector<float>& R
     for (size_t i = 0; i < L.size(); ++i) m[i] = 0.5f * (L[i] + R[i]);
     return m;
 }
-float peakOf(const std::vector<float>& L, const std::vector<float>& R, size_t a = 0, size_t b = (size_t)-1) {
+float peakOf(const std::vector<float>& L, const std::vector<float>& R, size_t a, size_t b) {
     float p = 0.f;
     b = std::min(b, L.size());
     for (size_t i = a; i < b; ++i) p = std::max(p, std::max(std::fabs(L[i]), std::fabs(R[i])));
@@ -265,7 +272,7 @@ void testParams() {
     const char* ids[LA::kNumParams] = {"model", "modelb", "blend", "blendmode", "octave", "exciter", "hardness", "position",
                                        "dynamics", "roll", "shape", "decay", "hfdamp", "detune", "beat", "nonlin", "modes",
                                        "damper", "pedal", "body", "resonator", "resotune", "buzz", "mech", "sympathy",
-                                       "motor", "motorspeed", "width", "proximity", "voices", "life", "wear"};
+                                       "motor", "motorspeed", "width", "proximity", "level", "voices", "life", "wear"};
     for (int i = 0; i < lay.size(); ++i) {
         if (i >= LA::kNumParams) {
             CHECK(lay.def(i).id.rfind("t1.lames.m_", 0) == 0 && lay.def(i).primary >= 0, "macro %d: %s", i, lay.def(i).id.c_str());
@@ -922,9 +929,12 @@ void testClicks() {
         std::vector<float> d(a.size());
         for (size_t i = 0; i < a.size(); ++i) d[i] = a[i] - b[i];
         const double ci = clickIndexDb(d, 0.1);
-        // control: the same tail cut dead at the steal (what a voice reset would do): the detector must see it
+        // control: the same tail cut dead at the steal (what a voice reset would do), at its largest sample of the next
+        // millisecond (not at a zero crossing): the detector must see it
         std::vector<float> cut = d;
-        for (size_t i = (size_t)(0.15 * 48000) + 7; i < cut.size(); ++i) cut[i] = 0.f;
+        size_t at = (size_t)(0.15 * 48000);
+        for (size_t i = at; i < at + 48; ++i) if (std::fabs(d[i]) > std::fabs(d[at])) at = i;
+        for (size_t i = at; i < cut.size(); ++i) cut[i] = 0.f;
         const double cc = clickIndexDb(cut, 0.1);
         std::printf("  %-16s stolen tail click index %.1f dB (the same tail cut dead: %.1f dB)\n", modelSpec(m).name, ci, cc);
         CHECK(ci < 12.0, "%s steal click %.1f dB", modelSpec(m).name, ci);
@@ -1066,7 +1076,8 @@ void testCpu() {
         }
         std::printf("  %-30s q%d: %5.2f %% of a core (%.2f %% per voice), active %d\n", c.name, c.quality, pct, pct / 8.0, active);
         if (f) std::fprintf(f, "%s,%d,%.3f,%.3f\n", c.name, c.quality, pct, pct / 8.0);
-        if (c.quality == 1) CHECK(pct < 5.0, "%s: %.2f %% of a core for 8 voices", c.name, pct);
+        // (a blend is two objects per note: its own limit)
+        if (c.quality == 1) CHECK(pct < (c.blend > 0.f ? 8.0 : 5.0), "%s: %.2f %% of a core for 8 voices", c.name, pct);
     }
     if (f) std::fclose(f);
 }
@@ -1241,7 +1252,7 @@ void testMallets() {
             for (int k = 0; k < 2; ++k) {
                 std::vector<float> L, R;
                 const double secs = m == kMarimba ? 5.0 : 14.0;
-                NoteRes r = playOne(m, (float)note, 0.8f, gQuick ? std::min(secs, 3.0) : secs, &L, &R, [&](Rig& g) {
+                NoteRes r = playOne(m, (float)note, 0.8f, gQuick ? std::min(secs, 8.0) : secs, &L, &R, [&](Rig& g) {
                     g.P[LA::kResonator] = k == 0 ? 0.f : 0.5f;
                     g.P[LA::kSympathy] = 0.f;
                     g.P[LA::kBody] = 0.f;
@@ -1533,65 +1544,138 @@ std::vector<Ph> phrase(int kind, int root, double beat) {
 }
 
 void renders() {
-    std::printf("\n== Renders (renders/lames_*.wav, 48 kHz)\n");
+    std::printf("\n== Demonstrations (build/lames_wav/*.wav, 48 kHz; MP3 in renders/lames_mp3/ with \"mp3\")\n");
+    const int chord[3] = {9, 0, 4}, scale[7] = {9, 11, 0, 2, 4, 5, 7};  // A minor
+    auto harmony = [&](Rig& rig) {
+        auto sent = std::make_shared<bool>(false);
+        rig.hook = [sent, chord, scale](double, LA& e) { if (!*sent) { e.setHarmony(chord, 3, scale, 7); *sent = true; } };
+    };
+    // marimba range: C2 .. C7 by fifths and fourths, each note left to ring, then a fast scale down the instrument
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        harmony(rig);
+        const int notes[] = {36, 43, 48, 55, 60, 67, 72, 79, 84, 91, 96};
+        double t = 0.05;
+        for (int n : notes) { rig.note(t, 0.5, (float)n, 0.72f); t += n < 60 ? 1.1 : 0.7; }
+        t += 0.6;
+        for (int k = 0; k < 22; ++k) {
+            static const int deg[7] = {0, 2, 3, 5, 7, 8, 10};
+            const int n = 93 - 12 * (k / 7) - (11 - deg[6 - k % 7] ) + 1;
+            rig.note(t, 0.12, (float)n, 0.6f + 0.1f * (float)(k % 2));
+            t += 0.11;
+        }
+        std::vector<float> L, R;
+        rig.render(t + 3.0, L, R);
+        save("demo_marimba_range_c2_c7.wav", L, R);
+    }
+    // marimba mallets: the same phrase with soft, medium and hard mallets (Hardness 0.1, 0.5, 0.9)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        harmony(rig);
+        const float hard[3] = {0.1f, 0.5f, 0.9f};
+        for (int i = 0; i < 3; ++i) {
+            const double t0 = 0.05 + 4.0 * i;
+            rig.param(t0 - 0.01, LA::kHardness, hard[i]);
+            for (int n : {45, 52, 57}) rig.note(t0, 1.0, (float)n, 0.65f);
+            const int mel[6] = {72, 71, 69, 64, 67, 69};
+            for (int k = 0; k < 6; ++k) rig.note(t0 + 0.9 + 0.38 * k, 0.3, (float)mel[k], 0.7f);
+        }
+        std::vector<float> L, R;
+        rig.render(13.5, L, R);
+        save("demo_marimba_mallets_soft_medium_hard.wav", L, R);
+    }
+    // marimba roll: a held chord rolled slowly, then faster (Roll 0.25, 0.6)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        rig.P[LA::kHardness] = 0.25f;
+        harmony(rig);
+        rig.param(0.0, LA::kRoll, 0.25f);
+        for (int n : {45, 52, 60, 64}) rig.note(0.05, 3.2, (float)n, 0.6f);
+        rig.param(3.6, LA::kRoll, 0.6f);
+        for (int n : {41, 48, 57, 60, 65}) rig.note(3.7, 3.2, (float)n, 0.6f);
+        std::vector<float> L, R;
+        rig.render(8.5, L, R);
+        save("demo_marimba_roll.wav", L, R);
+    }
+    // vibraphone: motor off, slow (2.5 Hz), fast (7 Hz), pedal down; then pedal up (notes damped at release)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kVibraphone;
+        rig.P[LA::kPedal] = 1.f;
+        rig.P[LA::kDamper] = 0.9f;
+        harmony(rig);
+        const float speed[3] = {0.f, 2.5f, 7.f};
+        for (int i = 0; i < 3; ++i) {
+            const double t0 = 0.05 + 4.5 * i;
+            rig.param(t0 - 0.02, LA::kMotor, speed[i] > 0.f ? 1.f : 0.f);
+            if (speed[i] > 0.f) rig.param(t0 - 0.02, LA::kMotorSpeed, speed[i]);
+            rig.param(t0 - 0.03, LA::kPedal, 0.f);   // the pedal is lifted between the chords ...
+            rig.param(t0 - 0.01, LA::kPedal, 1.f);   // ... and pressed again
+            for (int n : {57, 64, 67, 72}) rig.note(t0, 0.4, (float)n, 0.6f);
+            rig.note(t0 + 2.0, 0.4, 76.f, 0.62f);
+            rig.note(t0 + 2.6, 0.4, 74.f, 0.55f);
+        }
+        rig.param(13.6, LA::kPedal, 0.f);
+        rig.param(13.6, LA::kMotor, 0.f);
+        const int mel[8] = {69, 72, 76, 74, 72, 71, 72, 69};
+        for (int k = 0; k < 8; ++k) rig.note(13.7 + 0.35 * k, 0.22, (float)mel[k], 0.65f);
+        std::vector<float> L, R;
+        rig.render(18.5, L, R);
+        save("demo_vibraphone_motor_off_slow_fast_then_pedal_up.wav", L, R);
+    }
+    // organic: the same note 8 times at Life 50 %, then 8 times at Life 0 (marimba C4)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        for (int i = 0; i < 8; ++i) rig.note(0.05 + 0.55 * i, 0.3, 60.f, 0.7f);
+        rig.param(4.6, LA::kLife, 0.f);
+        for (int i = 0; i < 8; ++i) rig.note(4.8 + 0.55 * i, 0.3, 60.f, 0.7f);
+        std::vector<float> L, R;
+        rig.render(10.0, L, R);
+        save("demo_organic_8_notes_life50_then_life0.wav", L, R);
+    }
+    // wear 0 vs 100: a new instrument just tuned, then an old one (vibraphone, motor off, the same phrase)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kVibraphone;
+        rig.P[LA::kPedal] = 0.7f;
+        rig.P[LA::kDamper] = 0.9f;
+        harmony(rig);
+        for (int w = 0; w < 2; ++w) {
+            const double t0 = 0.05 + 6.5 * w;
+            rig.param(t0 - 0.02, LA::kWear, w ? 100.f : 0.f);
+            const int mel[10] = {64, 67, 71, 72, 74, 72, 71, 67, 69, 64};
+            for (int k = 0; k < 10; ++k) rig.note(t0 + 0.42 * k, 0.35, (float)mel[k], 0.62f);
+            for (int n : {57, 60, 64}) rig.note(t0 + 4.3, 1.4, (float)n, 0.55f);
+        }
+        std::vector<float> L, R;
+        rig.render(13.5, L, R);
+        save("demo_wear_0_then_100.wav", L, R);
+    }
+    // a few of the other instruments, alone, on a short figure (Life 50 %)
     struct Demo { const char* name; int model, kind, root; double beat; std::function<void(Rig&)> setup; double secs; };
     const std::vector<Demo> demos = {
-        {"lames_pianojouet.wav", kToyPiano, 0, 67, 0.42, nullptr, 9.0},
-        {"lames_glockenspiel.wav", kGlock, 3, 84, 0.3, nullptr, 8.0},
-        {"lames_celesta.wav", kCelesta, 4, 72, 0.5, [](Rig& r) { r.P[LA::kDamper] = 0.6f; }, 9.0},
-        {"lames_boite.wav", kMusicBox, 3, 79, 0.36, nullptr, 9.0},
-        {"lames_kalimba.wav", kKalimba, 0, 60, 0.4, [](Rig& r) { r.P[LA::kBuzz] = 0.45f; }, 9.0},
-        {"lames_handpan.wav", kHandpan, 2, 50, 0.42, nullptr, 9.5},
-        {"lames_langues.wav", kTongue, 2, 55, 0.5, nullptr, 10.0},
-        {"lames_gender.wav", kGender, 1, 62, 0.45, [](Rig& r) { r.P[LA::kDamper] = 0.6f; }, 9.0},
-        {"lames_crotales.wav", kCrotales, 4, 84, 0.6, nullptr, 10.0},
-        {"lames_verres.wav", kGlasses, 4, 67, 0.6, nullptr, 10.0},
-        // blends
-        {"lames_melange_pianojouet_glock.wav", kToyPiano, 0, 67, 0.42,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kGlock + 1); r.P[LA::kBlend] = 0.5f; }, 9.0},
-        {"lames_melange_kalimba_boite_morph.wav", kKalimba, 3, 72, 0.4,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kMusicBox + 1); r.P[LA::kBlend] = 0.5f; r.P[LA::kBlendMode] = 1.f; }, 9.0},
-        {"lames_melange_handpan_langues.wav", kHandpan, 2, 50, 0.42,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kTongue + 1); r.P[LA::kBlend] = 0.4f; }, 9.5},
-        {"lames_melange_gender_crotales.wav", kGender, 1, 62, 0.45,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kCrotales + 1); r.P[LA::kBlend] = 0.35f; r.P[LA::kDamper] = 0.5f; }, 9.0},
+        {"demo_toypiano_lullaby.wav", kToyPiano, 0, 67, 0.42, nullptr, 8.0},
+        {"demo_gender_ombak.wav", kGender, 1, 62, 0.45, [](Rig& r) { r.P[LA::kDamper] = 0.6f; }, 8.5},
+        {"demo_handpan_groove.wav", kHandpan, 2, 50, 0.42, nullptr, 9.0},
+        {"demo_blend_kalimba_musicbox_morph.wav", kKalimba, 3, 72, 0.4,
+         [](Rig& r) { r.P[LA::kModelB] = (float)(kMusicBox + 1); r.P[LA::kBlend] = 0.5f; r.P[LA::kBlendMode] = 1.f; r.P[LA::kLevel] = -6.f; },
+         9.0},
     };
     for (const Demo& d : demos) {
         Rig rig(1);
         rig.P[LA::kModel] = (float)d.model;
         if (d.setup) d.setup(rig);
         for (const Ph& n : phrase(d.kind, d.root, d.beat)) rig.note(0.05 + n.t, n.dur, n.note, n.vel);
-        const int chord[3] = {0, 4, 7}, scale[5] = {0, 2, 4, 7, 9};
+        const int ch[3] = {0, 4, 7}, sc[5] = {0, 2, 4, 7, 9};
         bool sent = false;
-        rig.hook = [&](double, LA& e) { if (!sent) { e.setHarmony(chord, 3, scale, 5); sent = true; } };
+        rig.hook = [&](double, LA& e) { if (!sent) { e.setHarmony(ch, 3, sc, 5); sent = true; } };
         std::vector<float> L, R;
         rig.render(d.secs, L, R);
         save(d.name, L, R);
-    }
-    // the same note through the exciters (glockenspiel C6), and Forme sweeps
-    {
-        Rig rig(1);
-        rig.P[LA::kModel] = (float)kGlock;
-        const int ex[] = {kBrass, kPlastic, kRubber, kYarn, kWood};
-        for (int i = 0; i < 5; ++i) {
-            rig.param(0.01 + 1.2 * i, LA::kExciter, (float)ex[i]);
-            rig.note(0.02 + 1.2 * i, 1.0, 84.f, 0.8f);
-        }
-        std::vector<float> L, R;
-        rig.render(6.5, L, R);
-        save("lames_glock_maillets.wav", L, R);
-    }
-    {
-        Rig rig(1);
-        rig.P[LA::kModel] = (float)kGlock;
-        rig.P[LA::kExciter] = (float)kRubber;
-        for (int i = 0; i < 5; ++i) {
-            rig.param(0.01 + 1.2 * i, LA::kShape, -1.f + 0.5f * (float)i);
-            rig.note(0.02 + 1.2 * i, 1.0, 72.f, 0.8f);
-        }
-        std::vector<float> L, R;
-        rig.render(6.5, L, R);
-        save("lames_barre_forme.wav", L, R);
     }
 }
 

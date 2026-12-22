@@ -49,7 +49,7 @@ public:
         kDamper, kPedal,                                              // Damper
         kBody, kResonator, kResoTune, kBuzz, kMech, kSympathy,        // Body
         kMotor, kMotorSpeed,                                          // Motor
-        kWidth, kProximity,                                           // Space
+        kWidth, kProximity, kLevel,                                   // Space
         kVoices,                                                      // Play
         kLife, kWear,                                                 // Organic
         kNumParams
@@ -143,6 +143,7 @@ private:
     // smoothed live settings
     float sDecay_ = 0.5f, sHf_ = 0.5f, sWidth_ = 0.6f, sReso_ = 0.5f, sTune_ = 0.f;
     float pedalApplied_ = -1.f, damperApplied_ = -1.f;
+    float level_ = 1.f;
     // vibraphone motor: shaft angle (rad; two openings per turn), speed (Hz of the tremolo), the rows' phase
     float shaft_ = 1.5707963f, motorHz_ = 0.f, rowPhase_ = 0.7f;
     std::vector<float> mixL_, mixR_, force_, vol_;

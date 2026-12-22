@@ -62,7 +62,8 @@ void LamesVoice::addLayer(const ModalSet& s, float weight, float gain, float dri
     if (start >= kMaxVoiceModes) return;
     n_ = start;
     const float sw = std::sqrt(clampf(weight, 0.f, 1.f));
-    const float fMax = 0.45f * fs_;
+    // (modes above 22 kHz are not heard: at 2x the decimator would remove them; they still cost)
+    const float fMax = std::min(0.45f * fs_, 22000.f);
     const float f1 = s.f[0];
     const bool twin = beatHz > 0.01f;
     const float tw = twin ? 0.5f * beatHz / f1 : 0.f;

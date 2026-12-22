@@ -77,6 +77,7 @@ void Lames::addParams(ParamBuilder& b) {
     b.setSection("Space");
     b.f("width", "Width", 0.f, 1.f, 0.6f);
     b.f("proximity", "Proximity", 0.f, 1.f, 0.5f);
+    b.f("level", "Level", -24.f, 12.f, 0.f, 1.f, "dB");
     b.setSection("Play");
     b.i("voices", "Polyphony", 1, kMaxVoices, 10);
     Organic::addParams(b, 50.f, 30.f);
@@ -100,7 +101,7 @@ Lames::Lames() {
     p_[kShape] = 0.f; p_[kDecay] = 0.5f; p_[kHfDamp] = 0.5f; p_[kDetune] = 0.f; p_[kBeat] = 0.5f; p_[kNonlin] = 0.5f;
     p_[kModes] = 28.f; p_[kDamper] = 0.3f; p_[kPedal] = 0.f;
     p_[kBody] = 0.5f; p_[kResonator] = 0.5f; p_[kResoTune] = 0.f; p_[kBuzz] = 0.3f; p_[kMech] = 0.3f; p_[kSympathy] = 0.3f;
-    p_[kMotor] = 0.f; p_[kMotorSpeed] = 4.5f; p_[kWidth] = 0.6f; p_[kProximity] = 0.5f; p_[kVoices] = 10.f;
+    p_[kMotor] = 0.f; p_[kMotorSpeed] = 4.5f; p_[kWidth] = 0.6f; p_[kProximity] = 0.5f; p_[kLevel] = 0.f; p_[kVoices] = 10.f;
     p_[kLife] = 50.f; p_[kWear] = 30.f;
     organic_.setInstrument(seed_);
     organic_.setParams(p_[kLife], p_[kWear]);
@@ -152,6 +153,7 @@ void Lames::reset() {
     cover_ = 0.f;
     sDecay_ = p_[kDecay]; sHf_ = p_[kHfDamp]; sWidth_ = p_[kWidth]; sReso_ = p_[kResonator]; sTune_ = p_[kResoTune];
     pedalApplied_ = damperApplied_ = -1.f;
+    level_ = dbToGain(clampf(p_[kLevel], -24.f, 12.f)) * measureTrim;
     motorHz_ = p_[kMotor] >= 0.5f ? p_[kMotorSpeed] : 0.f;
     shaft_ = 1.5707963f;  // discs open
 }
@@ -258,12 +260,15 @@ Lames::NoteDesign Lames::noteDesign(float key, float pitch, const NoteVariation&
     const float g = (float)((nv.seed >> 8) & 0xFFFF) * (1.f / 65535.f) * 2.f - 1.f;
     nd.lateral = life * 0.3f * std::min(1.f, pv / 2.5f) * g;
     // the maker: overtones tuned within a few cents on a new instrument, more on an old one; the tube under the bar
-    nd.partialCents[0] = (2.f + 12.f * wear) * organic_.keyGauss(key, 41u);
-    nd.partialCents[1] = (3.f + 18.f * wear) * organic_.keyGauss(key, 42u);
+    // (bars, rods, tines, tongues: a handpan field's octave and fifth are locked by the shell's nonlinearity)
+    const bool beam = modelSpec(model_).geom <= kGeomTongue;
+    nd.partialCents[0] = beam ? (2.f + 12.f * wear) * organic_.keyGauss(key, 41u) : 0.f;
+    nd.partialCents[1] = beam ? (3.f + 18.f * wear) * organic_.keyGauss(key, 42u) : 0.f;
     nd.tubeRatio = 1.f + (0.002f + 0.008f * wear) * organic_.keyGauss(key, 43u);
-    // paired keys / twin teeth: each pair beats at its own rate (fixed by the two keys' tuning, not by the stroke)
+    // paired keys / twin teeth: each pair beats at its own rate (fixed by the two keys' tuning, not by the stroke; the
+    // gamelan tuner aims at one rate across the range)
     (void)nv;
-    nd.beatMul = std::max(0.3f, organic_.keySpread(key));
+    nd.beatMul = std::max(0.3f, 1.f + (0.02f + 0.25f * wear) * organic_.keyGauss(key, 45u));
     return nd;
 }
 
@@ -638,9 +643,14 @@ void Lames::process(float* outL, float* outR, int numSamples) {
             shared_[1].setSettings(sharedSettings(wB));
             shared_[1].process(force_.data(), vol_.data(), n, L, R, nzRng_);
         }
-        // DC blocker and a safety limiter (inactive at normal levels)
+        // output level (smoothed), DC blocker and a safety limiter (inactive at normal levels)
+        const float lvTarget = dbToGain(clampf(p_[kLevel], -24.f, 12.f)) * measureTrim;
+        const float lv0 = level_;
+        level_ += a * (lvTarget - level_);
+        const float dlv = (level_ - lv0) / (float)n;
         for (int t = 0; t < n; ++t) {
-            float l = dcL_.tick(L[t] * measureTrim), r = dcR_.tick(R[t] * measureTrim);
+            const float g = lv0 + dlv * (float)(t + 1);
+            float l = dcL_.tick(L[t] * g), r = dcR_.tick(R[t] * g);
             const float pk = std::max(std::fabs(l), std::fabs(r));
             limEnv_ = pk > limEnv_ ? pk : limEnv_ * limRel_ + (1.f - limRel_) * pk;
             if (limEnv_ > kLimit) {
