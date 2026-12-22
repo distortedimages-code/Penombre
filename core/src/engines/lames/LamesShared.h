@@ -41,6 +41,8 @@ public:
     void setModel(int m);
     int model() const { return model_; }
     void setHarmony(const int* chord, int nChord, const int* scale, int nScale);
+    /// Tuned harmony (fractional MIDI pitches, any register) and the period of the tuning (12 = octave).
+    void setHarmonyPitches(const float* chord, int nChord, const float* scale, int nScale, float period);
     void setSettings(const SharedSettings& s);
     /// Action thump (key bottoming / release) of the given strength, after `delay` seconds.
     void thump(float amp, float delay);
@@ -91,7 +93,8 @@ private:
     float sq_[kMaxSym * kSymModes] = {}, sp_[kMaxSym * kSymModes] = {}, sa2_[kMaxSym * kSymModes] = {},
           sA_[kMaxSym * kSymModes] = {}, sb_[kMaxSym * kSymModes] = {}, sL_[kMaxSym * kSymModes] = {},
           sR_[kMaxSym * kSymModes] = {};
-    int harmChord_[12] = {}, harmScale_[12] = {}, nChord_ = 0, nScale_ = 0;
+    float harmChord_[12] = {}, harmScale_[16] = {}, period_ = 12.f;
+    int nChord_ = 0, nScale_ = 0;
     bool symDirty_ = true;
     float symDecayApplied_ = -1.f;
     // mechanism

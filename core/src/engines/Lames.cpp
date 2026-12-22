@@ -22,6 +22,11 @@ constexpr float kDiscMin = 0.15f;
 constexpr float kDiscDetune = -0.35f;  // semitones
 
 inline uint32_t noteSeed(float note) { return (uint32_t)(std::lround(note * 16.f) + 4096) * 2654435761u; }
+/// The tube's radiation load relative to the bar's own losses: smaller in the treble, where the wood's internal
+/// friction (proportional to frequency) dominates the fundamental's decay.
+inline float tubeLoadOf(const ModelSpec& S, float f1) {
+    return S.tubeLoad * std::min(1.f, std::pow(S.fRef / std::max(f1, 20.f), 0.4f));
+}
 inline bool accidental(float key) {
     const int pc = (((int)std::lround(key)) % 12 + 12) % 12;
     return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
@@ -203,6 +208,11 @@ ContactDesign Lames::contactFor(int m, float f1, float velocity, float& scale, f
         const float r = std::max(f1, 20.f) / 523.25f;
         c.mass *= std::pow(r, -0.5f);
         c.K *= std::pow(r, 1.5f);
+    } else if (ex <= 0 && m == kMarimba) {
+        // a marimbist's graded mallets: softer and heavier for the bass bars, harder towards the treble
+        const float r = std::max(f1, 20.f) / 262.f;
+        c.mass *= std::pow(r, -0.15f);
+        c.K *= std::pow(r, 1.0f);
     }
     c.p = e.p;
     c.lambda = e.lambda * std::pow(2.f, -1.5f * h);  // harder heads are less lossy
@@ -238,16 +248,22 @@ Lames::NoteDesign Lames::noteDesign(float key, float pitch, const NoteVariation&
     NoteDesign nd;
     const float wear = organic_.wear(), life = organic_.life();
     nd.pitch = pitch;
-    // the player: where the mallet lands along the bar (model coordinate), and across it (torsion)
-    nd.posJitter = 1.4f * nv.position;
+    static const float kPosVar[kNumModels] = {0.15f, 2.5f, 0.3f, 0.4f, 0.9f, 1.4f, 0.25f, 1.4f, 2.5f, 1.0f, 3.f, 2.5f};
+    // the player: where the mallet lands along the bar (model coordinate), and across it (torsion). A hand-held mallet
+    // wanders by about 1 % of the bar at Life 50 %; a keyboard action (toy piano, celesta) or a cylinder's pins strike
+    // where the mechanism puts them; a stick on a glass, a thumb on a tine, a mallet on a tongue near a node of the
+    // second mode are in between; the stroke across the bar (torsion) wanders in proportion
+    const float pv = kPosVar[std::max(0, std::min(model_, kNumModels - 1))];
+    nd.posJitter = pv * nv.position;
     const float g = (float)((nv.seed >> 8) & 0xFFFF) * (1.f / 65535.f) * 2.f - 1.f;
-    nd.lateral = life * 0.6f * g;
+    nd.lateral = life * 0.3f * std::min(1.f, pv / 2.5f) * g;
     // the maker: overtones tuned within a few cents on a new instrument, more on an old one; the tube under the bar
     nd.partialCents[0] = (2.f + 12.f * wear) * organic_.keyGauss(key, 41u);
     nd.partialCents[1] = (3.f + 18.f * wear) * organic_.keyGauss(key, 42u);
     nd.tubeRatio = 1.f + (0.002f + 0.008f * wear) * organic_.keyGauss(key, 43u);
-    // paired keys / twin teeth: each pair beats at its own rate
-    nd.beatMul = std::max(0.3f, organic_.keySpread(key) * nv.spread);
+    // paired keys / twin teeth: each pair beats at its own rate (fixed by the two keys' tuning, not by the stroke)
+    (void)nv;
+    nd.beatMul = std::max(0.3f, organic_.keySpread(key));
     return nd;
 }
 
@@ -273,8 +289,8 @@ void Lames::design(LamesVoice& v, const NoteDesign& nd, bool keep, float posOffs
     auto addModel = [&](const ModalSet& s, int m, float w) {
         const ModelSpec& S = modelSpec(m);
         const float g = modelGain(m, f1);
-        v.addLayer(s, w, g, g / (kOutCal * S.gain), beatFor(m) * nd.beatMul, s.damperR, S.tube, S.tubeQ, S.tubeGain, S.tubeLoad,
-                   nd.tubeRatio);
+        v.addLayer(s, w, g, g / (kOutCal * S.gain), beatFor(m) * nd.beatMul, s.damperR, S.tube, S.tubeQ, S.tubeGain,
+                   tubeLoadOf(S, f1), nd.tubeRatio);
     };
     if (beta < 0.005f || (mA == mB && mode == kParallel)) {
         designSet(mA, f1, dp, sa);
@@ -297,7 +313,7 @@ void Lames::design(LamesVoice& v, const NoteDesign& nd, bool keep, float posOffs
         const float tubeGain = T.tubeGain * (beta < 0.5f ? 1.f - beta : beta);
         const float drive = std::exp(lerpf(std::log(modelGain(mA, f1) / (kOutCal * A.gain)),
                                            std::log(modelGain(mB, f1) / (kOutCal * B.gain)), beta));
-        v.addLayer(sm, 1.f, gain, drive, beat, sm.damperR, T.tube, T.tubeQ, tubeGain, T.tubeLoad, nd.tubeRatio);
+        v.addLayer(sm, 1.f, gain, drive, beat, sm.damperR, T.tube, T.tubeQ, tubeGain, tubeLoadOf(T, f1), nd.tubeRatio);
     }
     v.endDesign(keep);
 }
@@ -408,6 +424,7 @@ void Lames::noteOn(float note, float velocity) {
     design(*v, nd, keep, 0.f);
     v->setBend(0.f);
     v->setPanOffset(nv.pan);
+    v->setNoiseSeed(nv.seed);
     applyLive(si);
     v->setDamping(0.f, 0.f);
     if (v->hasTubes()) {
@@ -415,7 +432,11 @@ void Lames::noteOn(float note, float velocity) {
         v->setDisc(o, o, kDiscDetune * (1.f - (o - kDiscMin) / (1.f - kDiscMin)));
     }
     const int delay = (int)(nv.delay * fs_);
-    excite(*v, pitch, vel, ringing, nv.hardness, 1.f + nv.noise, delay);
+    // how much the contact itself changes from stroke to stroke (the same mallet, landing a little flatter or sharper):
+    // Hardness spans two decades of stiffness, a soft rubber ball on a light tongue is the most sensitive (measured:
+    // centroid spread of 8 identical notes, tests/engines/lames/test_lames.cpp "organic")
+    static const float kHardVar[kNumModels] = {1.f, 1.f, 1.f, 1.f, 0.5f, 1.f, 0.1f, 0.5f, 0.8f, 0.8f, 1.f, 0.8f};
+    excite(*v, pitch, vel, ringing, kHardVar[std::max(0, std::min(model_, kNumModels - 1))] * nv.hardness, 1.f + nv.noise, delay);
 }
 
 void Lames::restrike(int si, float vel, float posOffset, float hardOff, int delay) {
@@ -610,7 +631,7 @@ void Lames::process(float* outL, float* outR, int numSamples) {
         std::memset(vol_.data(), 0, sizeof(float) * (size_t)n);
         const VoiceBus bus{L, R, force_.data(), vol_.data()};
         for (auto& v : pool_)
-            if (v.active()) v.render(n, bus, nzRng_);
+            if (v.active()) v.render(n, bus);
         shared_[0].setSettings(sharedSettings(wA));
         shared_[0].process(force_.data(), vol_.data(), n, L, R, nzRng_);
         if (useB || !shared_[1].silent()) {  // without the blend, B's parts still ring out (no new input)

@@ -43,6 +43,7 @@ void LamesVoice::reset() {
 // ---------------------------------------------------------------------------------------------------------------
 void LamesVoice::beginDesign() {
     layers_ = 0;
+    prevTubes_ = nTube_;
     nTube_ = 0;
     nlLo_[0] = nlLo_[1] = nlHi_[0] = nlHi_[1] = -1;
     nlAlpha_[0] = nlAlpha_[1] = 0.f;
@@ -109,8 +110,7 @@ void LamesVoice::addLayer(const ModalSet& s, float weight, float gain, float dri
             tubeF0_[nTube_] = f1 * tubeRatio * (t == 0 ? 1.f : 2.98f);
             tubeQ_[nTube_] = tubeQ * (t == 0 ? 1.f : 1.6f);
             tubeG_[nTube_] = kTubeOut * tubeGain * g * sw * (t == 0 ? 1.f : 0.35f);
-            tq_[nTube_] = tp_[nTube_] = 0.f;
-            ++nTube_;
+            ++nTube_;  // (its air keeps moving when the same bar is struck again: endDesign clears it otherwise)
         }
         // the load falls off as the tube is detuned from the mode (a resonance of quality tubeQ)
         for (int j = layerStart_[L]; j < layerEnd_[L]; ++j) {
@@ -131,7 +131,7 @@ void LamesVoice::endDesign(bool keepState) {
         w0_[j] = 0.f; mass_[j] = 1.f; phi_[j] = 0.f; rad_[j] = 0.f; bodyW_[j] = volW_[j] = 0.f; sD_[j] = 0.f;
         sSup_[j] = 1.f; sEta_[j] = sHf_[j] = sExtra_[j] = 0.f; side_[j] = 0.f; driven_[j] = false;
     }
-    if (!keepState || n_ != prevN_) {
+    if (!keepState || n_ != prevN_ || nTube_ != prevTubes_) {
         std::memset(q_, 0, sizeof(float) * (size_t)kMaxVoiceModes);
         std::memset(p_, 0, sizeof(float) * (size_t)kMaxVoiceModes);
         for (int i = 0; i < kMaxTubes; ++i) tq_[i] = tp_[i] = 0.f;
@@ -569,7 +569,8 @@ void LamesVoice::renderFree(int from, int n, float* lanes) {
     }
 }
 
-void LamesVoice::render(int n, const VoiceBus& bus, Rng& rng) {
+void LamesVoice::render(int n, const VoiceBus& bus) {
+    Rng& rng = rng_;
     if (!active_ || n <= 0) return;
     n = std::min(n, kMaxBlock);
     // damper / hand: smoothed amount, coefficients refreshed when it moved

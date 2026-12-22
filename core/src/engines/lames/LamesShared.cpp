@@ -150,10 +150,20 @@ void SharedPart::setSettings(const SharedSettings& s) {
 }
 
 void SharedPart::setHarmony(const int* chord, int nChord, const int* scale, int nScale) {
-    nChord_ = std::min(nChord, 12);
-    nScale_ = std::min(nScale, 12);
-    for (int i = 0; i < nChord_; ++i) harmChord_[i] = ((chord[i] % 12) + 12) % 12;
-    for (int i = 0; i < nScale_; ++i) harmScale_[i] = ((scale[i] % 12) + 12) % 12;
+    float c[12], s[16];
+    const int nc = std::min(nChord, 12), ns = std::min(nScale, 16);
+    for (int i = 0; i < nc; ++i) c[i] = (float)chord[i];
+    for (int i = 0; i < ns; ++i) s[i] = (float)scale[i];
+    setHarmonyPitches(c, nc, s, ns, 12.f);
+}
+
+void SharedPart::setHarmonyPitches(const float* chord, int nChord, const float* scale, int nScale, float period) {
+    period_ = period > 1.f && period < 48.f ? period : 12.f;
+    nChord_ = std::max(0, std::min(nChord, 12));
+    nScale_ = std::max(0, std::min(nScale, 16));
+    // pitch classes within the period (fractional: microtonal tunings)
+    for (int i = 0; i < nChord_; ++i) harmChord_[i] = std::isfinite(chord[i]) ? chord[i] - period_ * std::floor(chord[i] / period_) : 0.f;
+    for (int i = 0; i < nScale_; ++i) harmScale_[i] = std::isfinite(scale[i]) ? scale[i] - period_ * std::floor(scale[i] / period_) : 0.f;
     symDirty_ = true;
 }
 
@@ -168,12 +178,12 @@ void SharedPart::buildSympathetic() {
     float notes[kMaxSym];
     // chord tones over two octaves first, then the scale tones of the octave
     for (int pass = 0; pass < 2 && n < kMaxSym; ++pass) {
-        const int* pcs = pass == 0 ? harmChord_ : harmScale_;
+        const float* pcs = pass == 0 ? harmChord_ : harmScale_;
         const int np = pass == 0 ? nChord_ : nScale_;
         for (int oct = 0; oct < (pass == 0 ? 2 : 1); ++oct)
             for (int i = 0; i < np && n < kMaxSym; ++i) {
-                float note = (float)pcs[i];
-                while (note < centre - 6.f + 12.f * (float)oct) note += 12.f;
+                float note = pcs[i];
+                while (note < centre - 6.f + period_ * (float)oct) note += period_;
                 bool dup = false;
                 for (int k = 0; k < n; ++k) dup |= std::fabs(notes[k] - note) < 0.5f;
                 if (!dup) notes[n++] = note;

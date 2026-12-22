@@ -63,7 +63,8 @@ def tune(s, EG, nu, both, guess):
         def res(p):
             r = ratios(s, p[0], p[1], EG, nu)
             return [r[1] - 4.0, 0.4 * (r[2] - 10.0)]
-        sol = least_squares(res, guess, bounds=([0.0, -0.8], [0.95, 0.9]), xtol=1e-12, ftol=1e-12)
+        # (finite-difference step 1e-4: the default one is lost in the rounding of the eigenvalues)
+        sol = least_squares(res, guess, bounds=([0.0, -0.8], [0.95, 0.9]), xtol=1e-12, ftol=1e-12, diff_step=1e-4)
         return float(sol.x[0]), float(sol.x[1])
     c1 = brentq(lambda c: ratios(s, c, 0.0, EG, nu, 3)[1] - 4.0, 0.2, 0.9, xtol=1e-9)
     return c1, 0.0

@@ -90,6 +90,8 @@ public:
     void setBend(float semitones);
     /// Output level of the contact noise per newton of contact force.
     void setNoiseScale(float s) { noiseScale_ = s; }
+    /// Seed of this note's own noise (contact noise): a new one per note, a fixed one at Life 0 (identical notes).
+    void setNoiseSeed(uint32_t s) { rng_.seed(s); }
 
     // ---- excitation
     /// delay: samples to wait (the player's micro-timing); the object keeps ringing meanwhile.
@@ -98,8 +100,8 @@ public:
     void damperThenPluck(const ContactDesign& stop, const ContactDesign& next, float velocity, float seconds, int delay = 0);
     bool contactActive() const { return c_.active || pendingPluck_ || waitN_ > 0; }
 
-    // ---- rendering: adds n (<= kMaxBlock) samples into the bus
-    void render(int n, const VoiceBus& bus, Rng& rng);
+    // ---- rendering: adds n (<= kMaxBlock) samples into the bus (the voice draws its noise from its own generator)
+    void render(int n, const VoiceBus& bus);
 
     // ---- state
     bool active() const { return active_; }
@@ -158,7 +160,7 @@ private:
     // nonlinear (quadratic) coupling pairs, one per layer
     int nlLo_[2] = {-1, -1}, nlHi_[2] = {-1, -1};
     float nlAlpha_[2] = {0.f, 0.f}, nlBL_[2] = {0.f, 0.f}, nlBH_[2] = {0.f, 0.f};
-    int prevN_ = 0;
+    int prevN_ = 0, prevTubes_ = 0;
     float noiseScale_ = 0.f;
     bool useB_ = false, useV_ = false;
     // settings
@@ -195,6 +197,7 @@ private:
     float cTime_ = 0.f, cPeak_ = 0.f, eIn_ = 0.f, eBal_ = 0.f;
     int cCount_ = 0;
 
+    Rng rng_{0x2545F491u};
     bool active_ = false, fading_ = false;
     float fadeGain_ = 1.f, fadeStep_ = 0.f;
     float level_ = 0.f, peakLevel_ = 0.f;

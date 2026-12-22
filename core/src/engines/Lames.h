@@ -90,6 +90,9 @@ public:
     static float modelGain(int m, float f1);
     /// Opening of the vibraphone discs (0..1) of a bar with the given disc phase offset, now.
     float discOpening(float phaseOffset) const;
+    const Organic& organic() const { return organic_; }
+    /// The sounding pitch of a key as designed now (octave, the key's own tuning error; Life 0: no per-note drift).
+    float designedPitch(float key) const { return key + 12.f * std::round(clampf(p_[kOctave], -2.f, 3.f)) + organic_.keyCents(key) * 0.01f; }
     /// Test hook: gain applied to the whole output before the safety limiter (level calibration). 1 in normal use.
     static float measureTrim;
 
