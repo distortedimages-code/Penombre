@@ -60,9 +60,9 @@ const float kCalDb[kNumModels][7] = {
     {38.7, 37.1, 34.2, 25.8, 23.3, 19.6, 14.8},
     {42.4, 40.3, 37.9, 28.4, 24.9, 22, 15},
     {20.5, 17.9, 14.8, 11.8, 8.5, 5.3, 2.3},
-    {-37, -28.7, -19.7, -9.2, 0.2, 7.7, 12.2},
-    {-34.3, -27.4, -20, -11.9, -6.5, -0.7, 2.5},
-    {48.9, 43.5, 39.3, 33.9, 28, 22, 23.5},
+    {-37.4, -29.1, -20, -9.8, -0.4, 6.8, 11.3},
+    {-34.7, -27.8, -20.4, -12.4, -7.2, -1.6, 1.7},
+    {48.9, 43.5, 39.3, 33.9, 28, 22, 23.1},
 };
 const float kOrganCal[kRanks][7] = {
     {1.1, 0.9, 2.1, 2.4, 5.4, 9.8, 21.7},
@@ -73,8 +73,8 @@ const float kOrganCal[kRanks][7] = {
     {2.8, 2.8, 2.8, 2.8, 5, 8.3, 16},
 };
 const float kFreeCal[2][7] = {
-    {6.8, 6.1, 5.9, 5.1, 3.2, 3.5, 5.3},
-    {6.1, 6.1, 5.9, 5.1, 3.2, 3.5, 5.3},
+    {7.1, 6.5, 6.4, 5.6, 3.7, 4.1, 5.9},
+    {6.5, 6.5, 6.4, 5.6, 3.7, 4.1, 5.9},
 };
 
 float interp7(const float* t, float x) {  // x in 0..6
@@ -932,7 +932,7 @@ void Winds::control(Voice& v, float dt, int n) {
         v.airAmt = chiffEnv * 0.05f;
     } else {  // free reeds: the wind supply, the player's attack of each key
         // velocity matters little on a reed organ (the bellows make the dynamics): a narrow range
-        const float pk = (0.8f + 0.45f * u) * (1.f + 4.f * v.var.hardness + 3.f * v.var.brightness);
+        const float pk = (0.92f + 0.3f * u) * (1.f + 4.f * v.var.hardness + 3.f * v.var.brightness);
         v.gam = wind_.p * pk * v.blow;
         v.nzAmt = air * s.noise;
         v.airAmt = 0.f;
