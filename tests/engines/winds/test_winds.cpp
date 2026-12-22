@@ -121,7 +121,7 @@ NoteMeasure measureNote(Rig& r, float note, float vel, double dur = 1.6, double 
     m.ratioF0 = m.h1 / (rm * std::sqrt(2.0));
     const double s2 = dftMag(mo, a, (size_t)n, fm * 0.5, 48000), s3 = dftMag(mo, a, (size_t)n, fm / 3.0, 48000);
     m.sub = db(std::max(s2, s3) / std::max(m.h1, 1e-12));
-    m.speaks = m.ratioF0 > 0.12 && std::fabs(m.cents) < 60.0 && m.sub < -18.0;
+    m.speaks = m.ratioF0 > 0.12 && std::fabs(m.cents) < 60.0 && m.sub < -18.0 && m.rmsDb > -55.0;
     // attack: time for the 5 ms RMS to reach 90 % of the steady RMS
     const size_t w = 240;
     for (size_t i = (size_t)(0.05 * 48000); i + w < mo.size(); i += 48) {

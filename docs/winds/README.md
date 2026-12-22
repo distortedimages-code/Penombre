@@ -222,4 +222,236 @@ calculés à ≤ 48 kHz (interpolés).
 Niveaux réglés sur la phrase d'audition (`penombre_audition winds`) : crête −3,2 à −7,8 dBFS, efficace −19 à
 −27 dBFS (tableau plus bas).
 
-MEASUREMENTS_PLACEHOLDER
+## Mesures
+
+Tout est produit par `build/tools/penombre_test_winds` (tableaux `docs/winds/*.csv`). Hôte 48 kHz, qualité Haute,
+blocs de 32 échantillons, sortie décimée comme dans l'application. « Mesuré » = mesuré sur le modèle ; « publié » =
+valeur de la littérature utilisée comme donnée ; « estimé » = réglage de ma part, sans mesure de référence.
+
+### Chaque note parle (`survey.csv`)
+
+Toutes les notes de chaque tessiture (pas de 3,5 demi-tons, hauteurs fractionnaires lo + 0,37 + 3,5 k) aux vélocités
+0,25 / 0,6 / 0,8 / 1, Life 0 : une note « parle » si son fondamental est bien là (amplitude ≥ 0,12 × l'efficace), à
+moins de 60 cents de la cible, sans sous-harmonique (f/2, f/3 < −18 dB) et à plus de −55 dBFS efficace.
+
+| Modèle | notes × vél. | parlent | justesse max (ct) | crête à v 0,8 (dBFS) | attaque à v 0,8 (ms, médiane / max) | pp → ff (dB efficace) |
+|---|---|---|---|---|---|---|
+| Flute | 44 | 44 | 0,41 | -16,6 … -12,3 | 88 / 132 | 9,0 |
+| Alto Flute | 44 | 44 | 0,29 | -17,9 … -12,3 | 133 / 207 | 8,9 |
+| Bass Flute | 44 | 44 | 0,42 | -17,9 … -11,8 | 183 / 249 | 8,8 |
+| Clarinet | 48 | 48 | 0,28 | -15,7 … -13,9 | 66 / 105 | 15,1 |
+| Bass Clarinet | 48 | 48 | 0,20 | -16,8 … -14,4 | 92 / 155 | 14,9 |
+| Oboe | 32 | 32 | 0,34 | -15,6 … -14,9 | 47 / 68 | 11,8 |
+| English Horn | 32 | 32 | 0,39 | -15,9 … -14,9 | 49 / 86 | 11,7 |
+| Bassoon | 28 | 28 | 2,45 | -16,9 … -15,3 | 90 / 186 | 11,6 |
+| Recorder | 32 | 32 | 0,50 | -18,3 … -12,6 | 54 / 117 | 9,3 |
+| Pan Flute | 44 | 44 | 0,48 | -18,3 … -15,5 | 68 / 121 | 8,1 |
+| Shakuhachi | 32 | 32 | 0,23 | -19,4 … -15,8 | 84 / 144 | 9,1 |
+| Bansuri | 40 | 40 | 0,27 | -18,8 … -13,4 | 135 / 207 | 8,9 |
+| Ocarina | 40 | 40 | 0,21 | -16,0 … -15,1 | 84 / 167 | 10,4 |
+| Harmonium | 80 | 80 | 3,53 | -16,5 … -15,1 | 128 / 217 | 2,0 |
+| Accordion | 64 | 64 | 2,33 | -15,4 … -14,9 | 118 / 177 | 2,2 |
+| Pipe Organ | 72 | 72 | 1,25 | -16,6 … -13,0 | 70 / 356 | 0,0 |
+
+Les flûtes et le shakuhachi parlent plus lentement dans le grave (attaque de 90 à 250 ms à mf, publiée : quelques
+dizaines à ~150 ms pour une attaque détachée), l'orgue de 20 ms (aigu) à ≈ 350 ms (8' grave) : les gros tuyaux parlent
+lentement. L'harmonium et l'accordéon varient peu avec la vélocité (le soufflet fait la nuance), l'orgue pas du tout.
+Leur hauteur bouge un peu avec la pression (−2 à −4 cents en pp : anches libres, mesuré).
+
+### Justesse (`pitch.csv`)
+
+Régime établi (1,2–1,9 s), notes fractionnaires (lo + 0,37 + 4,5 k), Life 0, erreur de touche délibérée retirée :
+**pire écart 1,68 cent** (harmonium, qui garde ses petites erreurs de lame), moyenne 0,16 cent sur 139 notes ; flûtes,
+anches, Pan, shakuhachi, bansuri, ocarina ≤ 0,2 cent (l'oreille) ; accordéon 0,99 ; orgue 0,91. Le tirage brut (sans
+oreille ni table) : clarinette −10 à −37 cents selon la hauteur, hautbois −3 à −9, flûtes +2 à +25 selon la pression,
+tuyaux d'orgue +1 à +26 (aigu), lames −2 à +10.
+
+### Spectres (`spectra.csv`)
+
+Harmoniques rayonnés (dB par rapport au fondamental), Life 0, réglages par défaut, mf/f :
+
+| Instrument, note | h2 | h3 | h4 | h5 | h6 | centroïde | bruit / harmoniques | attaque |
+|---|---|---|---|---|---|---|---|---|
+| Flûte ré4, f | +2,8 | −2,5 | −5,6 | −8,5 | −15,6 | 660 Hz | −23,6 dB | 117 ms |
+| Flûte fa♯5, f | −12,4 | −9,7 | −23,2 | −20,9 | −41,6 | 966 Hz | −23,1 dB | 56 ms |
+| Clarinette mi3, f | −24,0 | −0,3 | −18,1 | −1,1 | −15,4 | 827 Hz | −28,9 dB | 60 ms |
+| Clarinette si4 (douzième), f | −14,8 | −5,4 | −19,1 | −19,6 | −24,0 | 771 Hz | −28,3 dB | 91 ms |
+| Hautbois do4, f | −0,2 | −1,9 | −8,7 | −10,5 | −9,6 | 682 Hz | −22,6 dB | 52 ms |
+| Basson la2, f | +1,2 | +0,1 | −2,6 | −10,0 | −11,6 | 641 Hz | −14,8 dB | 89 ms |
+| Flûte de Pan la3, f | −42,9 | −6,7 | −39,7 | −20,6 | −41,3 | 314 Hz | −27,1 dB | 96 ms |
+| Shakuhachi mi4, f | +3,3 | −2,8 | −6,4 | −8,9 | −17,9 | 781 Hz | −16,7 dB | 126 ms |
+| Ocarina ré4, f | −52,4 | −30,8 | −48,6 | −32,3 | −46,3 | 299 Hz | −40,5 dB | 177 ms |
+| Harmonium sol1 8', f | +5,2 | −3,2 | −2,0 | −1,8 | −16,3 | 208 Hz | −24,0 dB | 198 ms |
+| Accordéon la4 M, f | +6,6 | +1,6 | −14,7 | −9,1 | −9,4 | 1002 Hz | −34,9 dB | 112 ms |
+| Orgue, principal 8' ré2 | +0,8 | −8,0 | −10,6 | −15,0 | −12,3 | 142 Hz | −30,7 dB | 332 ms |
+
+Ce qui est conforme à la littérature (qualitativement) : clarinette grave à harmoniques pairs très faibles (−18 à
+−24 dB) et impairs forts, registre de douzième plus égal ; hautbois à h2–h3 aussi forts que le fondamental ; basson
+riche jusqu'au formant ≈ 500 Hz (coupure du réseau 450 Hz) ; flûte grave à h2 ≈ h1, aigu presque pur ; tuyau bouché
+(Pan) sans harmoniques pairs ; ocarina quasi sinusoïdal. Les niveaux exacts des partiels ne sont **pas** ajustés sur
+des spectres mesurés d'instruments réels (estimés).
+
+### Organique (`organic.csv`)
+
+Huit notes identiques (vélocité 0,7, 1,8 s, analyse 0,7–1,38 s, sans vibrato) :
+
+| | Life 0 | Life 50 % : centroïde / hauteur | Life 100 % : centroïde / hauteur |
+|---|---|---|---|
+| Flûte sol4 | identiques | 1,71 % / 0,57 ct | 2,99 % / 1,39 ct |
+| Clarinette sol3 | identiques | 1,68 % / 0,57 ct | 3,26 % / 1,10 ct |
+| Hautbois fa4 | identiques | 0,91 % / 0,51 ct | 1,82 % / 1,11 ct |
+| Shakuhachi mi4 | identiques | 2,16 % / 0,63 ct | 5,35 % / 1,18 ct |
+| Flûte de Pan la4 | identiques | 1,93 % / 0,69 ct | 4,10 % / 1,21 ct |
+| Harmonium la3 | 0,04 % / 0,04 ct (vent libre) | 1,20 % / 1,23 ct | 2,24 % / 2,43 ct |
+| Orgue la3 | identiques | 1,32 % / 1,08 ct | 2,47 % / 2,15 ct |
+
+Life 0 : identiques à l'échantillon près (l'harmonium garde la respiration de ses pédales : spectralement identique).
+
+### Vent partagé (`wind.csv`)
+
+Orgue (8' + 8' bouché + 4'), une note la4 tenue, puis un accord de 7 notes (21 tuyaux) :
+
+| Wind | pression minimale | la4 tenu |
+|---|---|---|
+| 0 % | 0,987 | −0,3 cent |
+| 30 % (défaut) | 0,976 | −1,0 cent |
+| 60 % | 0,943 | −3,3 cents |
+| 95 % | 0,864 | −7,2 cents |
+
+Accordéon, Wind 100 %, accord de 4 notes × 3 lames tenu 12 s : 4 retournements du soufflet.
+
+### Clics, robustesse, temps réel
+
+**Clics** (`clicks.csv` : plus grand saut local de la dérivée seconde, × la médiane de ±60 ms ; une attaque depuis le
+silence compte) : vol de voix et répétitions 2,8–33,8 (attaques détachées de flûte et clarinette : 27–34 ; anches
+libres et orgue 3–10), sauts brusques de 14 paramètres pendant un accord 2,5–21, changements de modèle 29,5 ; seuil du
+test 40. **Fuzz** : 32 rendus (44,1 / 48 / 96 / 192 kHz × Éco / Haute × graines), paramètres, notes (10–120) et
+expression aléatoires : toujours fini, crête 0,81. **Aucune allocation** dans `setParams`, `noteOn`, `noteOff`,
+`noteExpression`, `process` (opérateur `new` compté sur 4000 blocs, modèles, jeux et mode changés en route).
+**Dénormaux** : FTZ/DAZ dans `process`, états des boucles vidés sous 10⁻¹⁸, voix éteintes sous −110 dB.
+
+**Coût**, 8 notes tenues, un cœur, 48 kHz (machine partagée à 4 cœurs : ±1,5 point d'un essai à l'autre) :
+
+| Cas | natif Éco | natif Haute | WebAssembly Éco | WebAssembly Haute |
+|---|---|---|---|---|
+| 8 notes, flute | 2,2–2,6 % | 3,8–4,3 % | 3,30 % | 6,15 % |
+| 8 notes, clarinet | 1,6 % | 2,8–3,1 % | 2,56 % | 5,04 % |
+| 8 notes, oboe | 1,8 % | 3,5–4,9 % | 3,23 % | 4,63 % |
+| 8 notes, shakuhachi | 2,0 % | 3,5 % | 3,11 % | 6,60 % |
+| 8 notes, ocarina | 1,5–2,5 % | 2,6–4,6 % | 2,00 % | 3,41 % |
+| 8 notes, harmonium 8' | 1,6–2,2 % | 1,9–3,1 % | 1,94 % | 3,21 % |
+| 8 notes, accordion musette (3 reeds) | 2,0–3,5 % | 2,5–4,9 % | 2,86 % | 3,49 % |
+| 8 notes, organ 8' (1 rank) | 1,4–2,4 % | 1,6–3,2 % | 2,32 % | 2,91 % |
+| 8 notes, organ 16'+8'+8'+4' (4 ranks) | 4,7–8,3 % | 5,5–6,6 % | 8,07 % | 14,44 % |
+
+Natif : deux mesures (temps CPU du processus dans `test_winds only cpu`, temps réel du meilleur de 3 essais dans
+`bench_winds`), d'où une plage ; `cpu.csv`, `cpu_native_bench.csv`, `cpu_wasm.csv`.
+
+Tous les instruments à une colonne ou un jeu restent sous 5 % en Haute ; un orgue à 4 jeux (32 tuyaux) coûte 5,5–6,6 %
+en natif. WebAssembly (Node 22, `-O3 -msimd128`, `bench_winds.cpp`) : 1,3 à 1,8 × le natif (orgue à 4 jeux en
+Haute : ≈ 2,5 ×, 14 %).
+
+## Rendus (`renders/winds_mp3/`, 13 Mo)
+
+* `winds_NN_*.mp3` : chaque preset dans le **moteur complet avec ses effets de voix**, sur la phrase d'audition
+  (`penombre_audition winds`).
+* Démonstrations (sèches, `test_winds only renders`) : la même note 8 fois à Life 50 % puis 0 % (flûte, hautbois),
+  crescendo de souffle par la pression MPE (flûte, clarinette, hautbois), surfflé de la flûte (octave, douzième, double
+  octave), passage du registre de la clarinette, shakuhachi (muraiki, nayashi, meri/kari, yuri), legato (flûte,
+  clarinette), jeux d'orgue ajoutés un à un, vent souple de l'orgue (affaissement, tremblant), harmonium (8', céleste,
+  16', 4'), accordéon (sec → musette → musette large, bellows shake, soufflet qui se retourne), tour des 16 modèles.
+
+| Preset | crête | efficace |
+|---|---|---|
+| Night Flute | −4,3 dBFS | −19,9 dBFS |
+| Alto Lullaby | −6,5 dBFS | −20,6 dBFS |
+| Bass Flute Murmur | −5,1 dBFS | −19,4 dBFS |
+| Bamboo Breath | −6,0 dBFS | −21,0 dBFS |
+| Bansuri Dawn | −5,6 dBFS | −20,2 dBFS |
+| Pan Pipes in Fog | −6,3 dBFS | −20,4 dBFS |
+| Ocarina Clay | −7,5 dBFS | −22,0 dBFS |
+| Clarinet Low Voice | −6,8 dBFS | −21,9 dBFS |
+| Bass Clarinet Shadow | −5,8 dBFS | −25,6 dBFS |
+| Oboe Elegy | −5,8 dBFS | −22,4 dBFS |
+| Cor Anglais Distance | −7,4 dBFS | −21,7 dBFS |
+| Harmonium Hymn | −4,1 dBFS | −21,6 dBFS |
+| Reed Organ Dust | −7,2 dBFS | −22,5 dBFS |
+| Musette Evening | −4,8 dBFS | −21,5 dBFS |
+| Chapel Organ | −5,8 dBFS | −19,3 dBFS |
+| Celeste Pipes | −3,2 dBFS | −19,4 dBFS |
+
+## Reproduire
+
+```
+cmake --build build && build/tools/penombre_test_winds          # tous les tests et mesures (≈ 1 h, un cœur)
+build/tools/penombre_test_winds quick                             # tessitures et notes plus espacées
+build/tools/penombre_test_winds only survey pitch organic ...     # tests choisis ; "only calibrate" : tables
+build/tools/penombre_test_winds only renders && sh tests/engines/winds/make_mp3.sh   # MP3
+MODEL=3 NOTE=62 VEL=0.8 build/tools/penombre_test_winds only probe  # une note : enveloppe, harmoniques
+```
+`penombre_test_winds only calibrate` imprime les corrections à ajouter aux tables `kCalDb` (niveau),
+`kOrganCal` et `kFreeCal` (accord) de `Winds.cpp`. WebAssembly : voir l'en-tête de `bench_winds.cpp`.
+
+## Limites (honnêtes)
+
+* **Je n'ai rien écouté.** Tout est réglé par mesures (régimes, justesse, spectres, centroïdes, bruit, attaques,
+  niveaux) et par les données publiées citées. Sont à vérifier à l'oreille : la quantité de souffle des flûtes, le
+  caractère de chaque instrument (surtout basson, cor anglais, accordéon dans l'aigu), la chiff de l'orgue, la
+  vitesse des vibratos, les effets de voix des presets.
+* **Ce qui est publié / mesuré / estimé.** Publiés : équations et ordres de grandeur (MSW, Guillemain, Vergez, Verge,
+  Fabre, Benade, Fletcher & Rossing, Töpfer), coupures des réseaux de trous (approchées), rapport ξ du jet (« environ
+  une demi-période »), règle du volume de l'anche. Mesurés sur le modèle : tout ce qui est dans les tableaux. Estimés
+  (réglés à la mesure sans référence d'instrument réel) : gains de boucle, ψ, ζ, résonances d'anche, coefficient des
+  pertes tourbillonnaires, niveaux de turbulence, constantes des anches libres, échelle des tuyaux, dynamique du vent.
+* **Anches libres** : forme réduite (amortissement aérodynamique négatif) et non le modèle minimal complet de Millot
+  & Baumann, que je n'ai pas fait osciller ; la hauteur monte légèrement avec la pression (l'inverse du sens publié pour
+  les lames soufflées-fermées, quelques cents).
+* **Registres aigus des anches** : le troisième registre (clés croisées) n'est pas modélisé ; hautbois jusqu'à do6,
+  cor anglais sol5, basson sol4, clarinette basse ré5 (au-delà, repli à l'octave) ; le grave du basson s'arrête au sol2
+  (en dessous, le fondamental disparaît presque : régime à 3 battements par période). Les tout petits tuyaux ouverts
+  de l'orgue (au-dessus de sol♯6) reprennent à l'octave.
+* **Surfflé** : les bascules de registre sont physiques (hystérésis) mais l'accord de l'harmonique obtenue prend
+  quelques centaines de ms (l'oreille).
+* Rayonnement simplifié : un seul point (pavillon / premier trou), pas de directivité ni de rayonnement des trous
+  latéraux séparé ; pas de modèle des clés ni des doigtés en fourche ; les transitions legato à travers un registre
+  sont un fondu entre deux voix.
+* Lames et tuyaux d'orgue sont calculés à ≤ 48 kHz même en Haute (le coût d'un orgue à 4 jeux l'impose).
+* Coût mesuré sur une machine partagée.
+
+## Références
+
+* M. E. McIntyre, R. T. Schumacher, J. Woodhouse, « On the oscillations of musical instruments », JASA 74(5), 1983.
+* J. O. Smith, « Efficient simulation of the reed-bore and bow-string mechanisms », ICMC 1986.
+* Ph. Guillemain, J. Kergomard, Th. Voinier, « Real-time synthesis of clarinet-like instruments using digital impedance
+  models », JASA 118(1), 2005.
+* C. Vergez, A. Almeida, R. Caussé, X. Rodet, « Toward a simple physical model of double-reed musical instruments:
+  influence of aero-dynamical losses in the embouchure on the coupling between the reed and the bore of the
+  resonator », Acta Acustica 89, 2003 ; Ph. Guillemain, « A digital synthesis model of double-reed wind instruments »,
+  EURASIP JASP 2004(7).
+* J.-P. Dalmont, J. Gilbert, J. Kergomard, « Reed instruments, from small to large amplitude periodic oscillations and
+  the Helmholtz motion analogy », Acta Acustica 86, 2000 ; J. Kergomard, « Elementary considerations on reed-instrument
+  oscillations », in *Mechanics of Musical Instruments*, Springer 1995.
+* G. P. Scavone, *An acoustic analysis of single-reed woodwind instruments with an emphasis on design and performance
+  issues and digital waveguide modeling techniques*, thèse, Stanford 1997 ; V. Välimäki, M. Karjalainen, « Digital
+  waveguide modeling of wind instrument bores constructed of truncated cones », ICMC 1994.
+* A. H. Benade, *Fundamentals of Musical Acoustics*, Oxford 1976 (réseau de trous, fréquence de coupure, clé de
+  registre, volume de l'anche) ; N. H. Fletcher, T. D. Rossing, *The Physics of Musical Instruments*, Springer 1998
+  (pertes visco-thermiques, rayonnement, flûtes, orgue).
+* M.-P. Verge, *Aeroacoustics of confined jets, with applications to the physical modeling of recorder-like
+  instruments*, thèse, Eindhoven 1995 ; M.-P. Verge, A. Hirschberg, R. Caussé, « Sound production in recorderlike
+  instruments II: a simulation model », JASA 101(5), 1997.
+* B. Fabre, A. Hirschberg, A. P. J. Wijnands, « Vortex shedding in steady oscillation of a flue organ pipe », Acta
+  Acustica 82, 1996 ; P. de la Cuadra, *The sound of oscillating air jets: physics, modeling and simulation in flute-like
+  instruments*, thèse, Stanford 2005 ; R. Auvray, B. Fabre, P.-Y. Lagrée, « Regime change and oscillation thresholds in
+  recorder-like instruments », JASA 131(2), 2012.
+* N. H. Fletcher, « Acoustical correlates of flute performance technique », JASA 57(1), 1975 (vitesse du jet, registres).
+* L. Millot, C. Baumann, « A proposal for a minimal model of free reeds », Acta Acustica 93, 2007 ; D. Ricot,
+  R. Caussé, N. Misdariis, « Aerodynamic excitation and sound production of blown-closed free reeds without acoustic
+  coupling: the example of the accordion reed », JASA 117(4), 2005 ; J. Cottingham et al., travaux sur les anches libres
+  (harmonium, accordéon), JASA 1999–2011 ; P. St. Hilaire, T. A. Wilson, G. S. Beavers, « Aerodynamic excitation of the
+  harmonium reed », J. Fluid Mech. 49(4), 1971.
+* J. Töpfer, *Die Theorie und Praxis des Orgelbaues*, 1888 (échelle des tuyaux) ; J. Angster, A. Miklós, « Sound
+  generation of organ pipes », 2009 ; A. W. Nolle, T. Finch, « Starting transients of flue organ pipes in relation to
+  pressure rise time », JASA 91(4), 1992 (parole des tuyaux).
+
+Aucun code tiers : tout est écrit d'après les articles.

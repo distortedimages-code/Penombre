@@ -913,7 +913,7 @@ void Winds::control(Voice& v, float dt, int n) {
     const float chiffEnv = v.chiffAmt * std::exp(-std::max(0.f, local) / 0.035f) * (gate ? 1.f : 0.f);
     if (v.family == kReed) {
         const float pos = (v.pitch - s.lo) / std::max(1.f, s.hi - s.lo);
-        const float gLo = s.gLo + 0.08f * clampf((pos - 0.55f) / 0.45f, 0.f, 1.f);  // high notes need more breath
+        const float gLo = s.gLo + 0.15f * clampf((pos - 0.55f) / 0.45f, 0.f, 1.f);  // high notes need more breath
         const float gHi = s.gHi - (s.cone ? 0.04f * clampf(1.f - pos / 0.12f, 0.f, 1.f) : 0.f);
         float g = gLo + (gHi - gLo) * u + 0.25f * overblow;
         v.gam = g * v.blow;
