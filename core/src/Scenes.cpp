@@ -16,11 +16,11 @@ std::vector<Scene> makeScenes() {
 
     // The first scene is what a new session opens with.
     s.push_back({"Penumbra", "Felt piano, a lone cello, a harp turning in the dark, women's voices far away.",
-                 {{"t2.gate", 1.8f}, {"t2.mix.level", -7.f}, {"t3.mix.level", -14.f}, {"t4.mix.level", -12.f},
+                 {{"t2.gate", 1.8f}, {"t2.mix.level", -7.f}, {"t3.mix.level", -14.f}, {"t4.mix.level", -15.f},
                   {"t5.mix.level", -13.f}},
                  {{0, "t1.fdens", 0.15f}},
                  {{0, "piano", "Lullaby Felt"}, {1, "strings", "Lament Cello"}, {2, "strings", "Harp Arpeggios"},
-                  {3, "strings", "Basses Drone"}, {4, "voices", "Distant Women"}, {5, "electric", "Ondes Palme Halo"}}});
+                  {3, "analog", "Round Sub Bass"}, {4, "voices", "Distant Women"}, {5, "electric", "Ondes Palme Halo"}}});
 
     s.push_back({"Felt & Swell", "A muffled piano alone, rocking and singing in long waves over humming voices.",
                  {{"g.tempo", 76.f}, {"g.tonic", 5.f}, {"g.scale", 0.f}, {"g.style", 2.f}, {"g.changes", 4.f},
@@ -64,7 +64,7 @@ std::vector<Scene> makeScenes() {
                  {{0, "piano", "Tintinnabuli"}, {1, "strings", "Distant Violin"}, {3, "strings", "Basses Drone"},
                   {4, "voices", "Pärt Boys"}, {2, "strings", "Harp Arpeggios"}, {5, "electric", "Glass Bells"}}});
 
-    s.push_back({"Dark Pulse", "A stubborn bass in eighths, single piano notes lost in the echo, bolts and breath behind.",
+    s.push_back({"Dark Pulse", "A stubborn bass in eighths, single piano notes lost in the echo, a pad that turns slowly.",
                  {{"g.tempo", 100.f}, {"g.tonic", 4.f}, {"g.scale", 1.f}, {"g.style", 3.f}, {"g.changes", 4.f},
                   {"g.bars", 2.f}, {"g.echoret", 1.0f},
                   {"t1.algo", 0.f}, {"t1.div", 4.f}, {"t1.steps", 16.f}, {"t1.pulses", 3.f}, {"t1.rotate", 2.f},
@@ -79,7 +79,7 @@ std::vector<Scene> makeScenes() {
                   {"fx.echo.feedback", 55.f}, {"fx.echo.wow", 45.f}, {"fx.echo.wear", 40.f},
                   {"fx.space.ir", 8.f}, {"fx.space.lowcut", 180.f}},
                  {{0, "t3.mix.level", 0.08f}, {1, "t1.vel", 0.2f}},
-                 {{0, "piano", "Dark Upright"}, {2, "voices", "Whisper Choir"}, {3, "electric", "Night Bark"},
+                 {{0, "piano", "Dark Upright"}, {2, "analog", "Slow Sweep"}, {3, "analog", "Deep Pulse Bass"},
                   {5, "piano", "Gamelan Bolts"}, {1, "strings", "Tremolo Shadows"}, {4, "voices", "Breathy Altos"}}});
 
     s.push_back({"Ondes & Choir", "The ribbon sings a free line in glissandi above a choir of slow vowels.",
@@ -96,6 +96,23 @@ std::vector<Scene> makeScenes() {
                  {{0, "electric", "Dream Tines"}, {3, "voices", "Humming Basses"}, {4, "voices", "Soft Aah Choir"},
                   {5, "electric", "Ondes Palme Halo"},
                   {1, "strings", "Warm Section"}, {2, "strings", "Harp Arpeggios"}}});
+
+    s.push_back({"Night Machines", "Old circuits only: a soft keyboard, a plucked pulse, a lonely lead, strings from a machine.",
+                 {{"g.tempo", 88.f}, {"g.tonic", 0.f}, {"g.scale", 1.f}, {"g.style", 3.f}, {"g.changes", 4.f},
+                  {"g.bars", 2.f}, {"g.mutation", 0.15f},
+                  {"t1.algo", 2.f}, {"t1.fost", 1.f}, {"t1.fmel", 0.45f}, {"t1.frub", 0.15f}, {"t1.div", 3.f},
+                  {"t1.mix.level", -7.f},
+                  {"t2.div", 2.f}, {"t2.steps", 16.f}, {"t2.pulses", 5.f}, {"t2.phrase", 3.f}, {"t2.melody", 0.5f},
+                  {"t2.gate", 1.6f}, {"t2.oct", 4.f}, {"t2.mix.level", -12.f}, {"t2.mix.echo", 0.25f},
+                  {"t3.algo", 1.f}, {"t3.gfig", 0.f}, {"t3.gproc", 3.f}, {"t3.div", 4.f}, {"t3.oct", 4.f},
+                  {"t3.mix.level", -14.f}, {"t3.mix.echo", 0.3f},
+                  {"t4.bstyle", 3.f}, {"t4.brhy", 0.f}, {"t4.div", 3.f}, {"t4.bdens", 0.6f}, {"t4.mix.level", -9.f},
+                  {"t5.mix.level", -11.f},
+                  {"t6.div", 1.f}, {"t6.steps", 8.f}, {"t6.pulses", 3.f}, {"t6.mix.level", -12.f},
+                  {"fx.echo.feedback", 45.f}, {"fx.echo.wow", 35.f}, {"fx.space.ir", 6.f}},
+                 {{0, "t3.analog.cutoff", 0.12f}},
+                 {{0, "analog", "Felt Synth"}, {1, "analog", "Lonely Lead"}, {2, "analog", "Glass Pulse"},
+                  {3, "analog", "Deep Pulse Bass"}, {4, "analog", "Ensemble Strings"}, {5, "analog", "Sine Bells"}}});
 
     s.push_back({"Prepared Room", "A piano full of bolts, screws and paper, ticking bows, harmonics hanging in the air.",
                  {{"g.tempo", 84.f}, {"g.tonic", 7.f}, {"g.scale", 2.f}, {"g.style", 4.f}, {"g.changes", 3.f},
