@@ -47,6 +47,7 @@ struct Pipe {
     float fNom = 440.f;      // sounding frequency the loop was solved for
     // jet
     float tau = 20.f, tau0 = 20.f;  // current jet delay (samples) and its value at the nominal pressure
+    float tauNom = 20.f;            // tau0 without bend
     float K = 2.f, Ag = 0.1f, y0 = 0.4f, dGain = 1.f, ajl = 0.1f, cv = 0.f;
     float s1 = 0.f, v1 = 0.f, lp1 = 0.f, lp2 = 0.f, u1 = 0.f, outc = 0.f;
     float out1 = 0.f;
@@ -90,7 +91,7 @@ struct Voice {
     float scoop = 0.f;                 // pitch offset at onset (cents), decays
     float chiffAmt = 0.f;
     bool expr = false;
-    float xP = 0.f, xT = 0.5f, xB = 0.f, xBs = 0.f;
+    float xP = 0.f, xT = 0.5f, xB = 0.f, xBs = 0.f, bendApplied = 0.f;
     Drift drift, drift2;
     OrganicRng rng;
     Rng noise;

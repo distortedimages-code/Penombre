@@ -640,6 +640,20 @@ void testRenders() {
         r.render(11.5, L, R);
         save("demo_harmonium_stops.wav", L, R);
     }
+    {   // legato (mode Legato): slurred lines on a flute and a clarinet, across the clarinet's break
+        for (int m : {kFlute, kClarinet}) {
+            Rig r;
+            r.set("model", (float)m);
+            r.set("mode", 1);
+            r.set("glide", 0.04f);
+            const float base = m == kFlute ? 69.f : 62.f;
+            const float line[] = {0, 2, 3, 5, 7, 8, 7, 5, 3, 7, 12, 10, 8, 7};
+            for (int k = 0; k < 14; ++k) r.note(0.2 + 0.45 * k, 0.5, base + line[k], 0.65f);  // overlapping: slurs
+            std::vector<float> L, R;
+            r.render(7.6, L, R);
+            save(std::string("demo_legato_") + (m == kFlute ? "flute" : "clarinet") + ".wav", L, R);
+        }
+    }
     {   // tour: every model plays the same short figure in its own register
         Rig r;
         double t = 0.2;
@@ -801,6 +815,7 @@ void testProbe() {
         }
     }
     r.note(0.05, dur, note, vel);
+    if (getenv("BEND")) r.expr(0.3, note, 0.5f, 0.5f, (float)std::atof(getenv("BEND")));
     std::vector<float> L, R;
     r.render(dur + 0.6, L, R);
     const auto mo = mono(L, R);

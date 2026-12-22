@@ -494,6 +494,7 @@ void Winds::setupJet(Voice& v, Pipe& p, float f, float xi, float y0, float gainT
     // the discrete loop adds a fixed latency (derivative, low-pass, read-before-write): taken out of the jet delay
     static const float kLat = getenv("JLAT") ? (float)std::atof(getenv("JLAT")) : 0.f;
     p.tau0 = std::max(2.f, xi / f * fs - kLat);
+    p.tauNom = p.tau0;
     p.tau = p.tau0;
     p.v1 = p.lp1 = p.lp2 = p.out1 = p.u1 = p.outc = 0.f;
     p.s1 = fastTanh(-p.y0);  // the jet at rest: no step at the first sample
@@ -654,6 +655,7 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
     v.xP = 0.f;
     v.xT = 0.5f;
     v.xB = v.xBs = 0.f;
+    v.bendApplied = 0.f;
     v.env1 = v.env2 = 0.f;
     v.blow = v.blowPrev = 0.f;
     v.energy = 0.f;
@@ -946,7 +948,28 @@ void Winds::control(Voice& v, float dt, int n) {
             const float w = kTwoPi * v.tuneF * (float)v.mult / (float)v.mult / fs_;
             v.D = std::max(3.f, (p.w0 * p.D0 + p.slope * (w - p.w0)) / w);
         }
-    } else if (v.family == kPipes) {
+    } else if (v.family == kPipes || v.family == kFree) {
+        // pitch bend (MPE): the pipes' loops / the reeds' stiffness follow (a player's bend, not a physical gesture)
+        const float bend = v.xBs;
+        if (std::fabs(bend - v.bendApplied) > 1e-4f) {
+            v.bendApplied = bend;
+            const float k = std::exp2(bend / 12.f);
+            if (v.family == kPipes) {
+                for (auto& p : v.pipe) {
+                    if (!p.on) continue;
+                    const float w = p.w0 * k;
+                    p.bore.D = std::max(3.f, (p.w0 * p.D0 + p.slope * (w - p.w0)) / w);
+                    p.tau0 = p.tauNom / k;
+                }
+            } else {
+                const float rr = fs_ > 70000.f ? fs_ * 0.5f : fs_;
+                for (auto& f : v.fr) {
+                    if (!f.on) continue;
+                    const float ws = 2.f * rr * std::sin(std::min(1.4f, f.w * k * 0.5f / rr));
+                    f.ws2 = ws * ws;
+                }
+            }
+        }
         v.tuneF = v.f0;
     }
     // ---- end of the voice
