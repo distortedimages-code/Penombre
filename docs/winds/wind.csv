@@ -1,0 +1,6 @@
+case,wind_pct,min_pressure,held_pitch_shift_cents,reversals
+organ,0,0.9867,-0.28,0
+organ,30,0.9761,-1.05,0
+organ,60,0.9427,-3.32,0
+organ,95,0.8643,-7.22,0
+accordion,100,0,0,4
