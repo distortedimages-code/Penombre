@@ -68,15 +68,11 @@ const RubSpec* rubSpec(int model) {
     }
 }
 
-// Two microphones around a ring / circular object (azimuths, three close directions each: no partial order is at a
-// node in both channels; numerically chosen, see README)
-const float kMicLA[3] = {-1.155f, -1.218f, -1.006f}, kMicLG[3] = {1.f, 0.6f, 0.45f};
-const float kMicRA[3] = {0.608f, 1.163f, 0.609f}, kMicRG[3] = {1.f, 0.55f, 0.5f};
-inline float micGain(const float* a, const float* g, int m, float axis) {
-    float s = 0.f;
-    for (int j = 0; j < 3; ++j) s += g[j] * std::cos((float)m * (a[j] - axis));
-    return s * (1.f / 2.05f);
-}
+// Two microphones facing the struck side of a circular object. Each mode's angular pattern cos(m (angle - axis)) is
+// read at the aim, with a phase offset of +-kMicSpread / 2 between the channels in that mode's own frame: the channels
+// are coherent at the strike (no partial cancels in mono, the pitch-carrying low orders sit in the centre) and the
+// image pans with a fixed phase lead as doublets beat or as a rubbing stick turns the pattern.
+constexpr float kMicSpread = 1.0f;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Partials of rings (bells, bowls, glasses): ratio to the pitch, angular order m, strike weight (sound bow / waist),
@@ -190,7 +186,7 @@ struct Ctx {
     float note, vel, f0, nyq, fs;
     int budget;
     float ring, tilt, spreadMul, wear, kd, pan;
-    float thetaS, thetaRub;
+    float thetaS, thetaRub, thetaAim;
     bool rubRing;          // rubbed ring with a fixed bow (bells, plates, gongs): the bow's shapes are fixed
     bool rubAfterStrike;   // Strike + Rub
     float rubHeight;       // rings: how far below the rim the stick / finger rubs (0..1)
@@ -252,8 +248,8 @@ void ringMode(Ctx& c, float f, float split, int m, float t60, float mass, float 
         const float axis = axis0 + (float)comp * kPi / (2.f * fm);
         const float fc = f * (1.f + sgn * ((float)comp - 0.5f) * split);
         const float phi = amp * std::cos(fm * (c.thetaS - axis));
-        const float oL = rad * micGain(kMicLA, kMicLG, m, axis);
-        const float oR = rad * micGain(kMicRA, kMicRG, m, axis);
+        const float oL = rad * std::cos(fm * (c.thetaAim - axis) - 0.5f * kMicSpread);
+        const float oR = rad * std::cos(fm * (c.thetaAim - axis) + 0.5f * kMicSpread);
         const float rp = c.rubRing ? reach * std::cos(fm * (c.thetaRub - axis)) : reach;
         if (!addMode(c, fc, t60 * (comp ? 1.05f : 0.95f), mass, phi, oL, oR, rad, m, axis, rp, glideW, dampW)) return;
     }
@@ -660,12 +656,13 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     const float beat = P.beating <= 0.5f ? 2.f * P.beating : 1.f + 6.f * (P.beating - 0.5f);
     Ctx c{S, P, org, v, M, model, note, velocity, f0, 0.47f * P.fs, P.fs, modeBudget(model, P.quality),
           std::pow(4.f, 2.f * P.decay - 1.f), tilt, beat * org.keySpread(note) * v.spread, org.wear(),
-          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, false, false, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, 0.f, false, false, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
     c.rubHeight = clampf(0.08f + 8.f * v.position, 0.f, 0.5f);
     // where the object sits (a set of bells / bowls / stones laid out), and this note's own lean
     c.pan = clampf(0.18f * std::tanh((note - 64.f) / 20.f) + 0.08f * org.keyGauss(note, 7u) + v.pan, -0.5f, 0.5f);
     // strike angle on circular objects (the organic position moves it: the doublets are excited differently)
-    c.thetaS = 0.1f * org.keyGauss(note, 30u) + 2.f * v.position;
+    c.thetaAim = 0.1f * org.keyGauss(note, 30u);
+    c.thetaS = c.thetaAim + 2.f * v.position;
     c.thetaRub = 0.6f + 0.2f * org.keyGauss(note, 31u);
     const RubSpec* R = rubSpec(model);
     c.rubRing = R->kind == kRubFixed;
@@ -751,8 +748,8 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     S.rubAttack = 0.05f * std::pow(60.f, clampf(P.rubAttack, 0.f, 1.f)) * (1.f + 2.f * v.delay * 100.f);
     S.rubDelay = out.strike && out.rub ? 0.3f + v.delay * 20.f : 0.f;
     S.rubAngle = c.thetaS + 0.4f;
-    S.micL = -1.16f;
-    S.micR = 0.75f;
+    S.micL = c.thetaAim;     // spinning glass: the aim and the spread of the microphones (see micGeometry)
+    S.micR = kMicSpread;
     out.rubSpeed = rubSpeedOf(P.rubSpeed) * R->speedMul * (0.85f + 0.25f * velocity);
     // the force a player gives this object: the easiest mode grows at the rate Pressure asks (the stick-slip limit
     // cycle then sets the level); rings rubbed around the rim drive their doublets tangentially (1/m)

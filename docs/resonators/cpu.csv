@@ -1,40 +1,40 @@
 case,quality,percent
-"Church Bell",Eco,0.862
-"Church Bell",High,1.244
-"Church Bell",Ultra,1.370
-"Handbell",Eco,0.666
-"Handbell",High,0.876
-"Handbell",Ultra,0.864
-"Singing Bowl",Eco,0.595
-"Singing Bowl",High,0.627
-"Singing Bowl",Ultra,0.625
-"Glass Harmonica",Eco,0.894
-"Glass Harmonica",High,1.046
-"Glass Harmonica",Ultra,1.071
-"Tam-tam",Eco,3.303
-"Tam-tam",High,5.508
-"Tam-tam",Ultra,6.485
-"Opera Gong",Eco,1.614
-"Opera Gong",High,2.125
-"Opera Gong",Ultra,3.572
-"Bell Plate",Eco,1.756
-"Bell Plate",High,1.596
-"Bell Plate",Ultra,2.556
-"Frame Drum",Eco,0.024
-"Frame Drum",High,0.027
-"Frame Drum",Ultra,0.033
-"Timpani",Eco,0.566
-"Timpani",High,0.762
-"Timpani",Ultra,1.002
-"Slit Drum",Eco,0.090
-"Slit Drum",High,0.115
-"Slit Drum",Ultra,0.122
-"Lithophone",Eco,0.159
-"Lithophone",High,0.197
-"Lithophone",Ultra,0.234
-"Singing Bowl, rubbed",Eco,2.991
-"Singing Bowl, rubbed",High,2.886
-"Singing Bowl, rubbed",Ultra,3.576
-"Tam-tam, fortissimo",Eco,3.196
-"Tam-tam, fortissimo",High,4.045
-"Tam-tam, fortissimo",Ultra,6.235
+"Church Bell",Eco,0.828
+"Church Bell",High,1.137
+"Church Bell",Ultra,1.321
+"Handbell",Eco,0.699
+"Handbell",High,1.052
+"Handbell",Ultra,1.047
+"Singing Bowl",Eco,0.696
+"Singing Bowl",High,0.745
+"Singing Bowl",Ultra,0.737
+"Glass Harmonica",Eco,0.750
+"Glass Harmonica",High,0.873
+"Glass Harmonica",Ultra,0.864
+"Tam-tam",Eco,3.059
+"Tam-tam",High,4.094
+"Tam-tam",Ultra,6.199
+"Opera Gong",Eco,1.655
+"Opera Gong",High,1.726
+"Opera Gong",Ultra,2.277
+"Bell Plate",Eco,1.190
+"Bell Plate",High,1.508
+"Bell Plate",Ultra,2.044
+"Frame Drum",Eco,0.021
+"Frame Drum",High,0.024
+"Frame Drum",Ultra,0.031
+"Timpani",Eco,0.521
+"Timpani",High,0.723
+"Timpani",Ultra,0.876
+"Slit Drum",Eco,0.085
+"Slit Drum",High,0.106
+"Slit Drum",Ultra,0.109
+"Lithophone",Eco,0.149
+"Lithophone",High,0.186
+"Lithophone",Ultra,0.187
+"Singing Bowl, rubbed",Eco,2.670
+"Singing Bowl, rubbed",High,3.329
+"Singing Bowl, rubbed",Ultra,3.142
+"Tam-tam, fortissimo",Eco,3.063
+"Tam-tam, fortissimo",High,4.243
+"Tam-tam, fortissimo",Ultra,6.580

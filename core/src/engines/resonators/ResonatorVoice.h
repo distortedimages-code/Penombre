@@ -81,7 +81,7 @@ struct VoiceSetup {
     float rubAttack = 0.3f;                  // s: time for the hand to come up to speed
     float rubDelay = 0.f;                    // s: strike + rub: the rub starts after the strike
     float rubAngle = 0.f;                    // starting angle of the contact (rad)
-    float micL = -0.8f, micR = 0.8f;         // microphone azimuths (rad) for the spinning glass
+    float micL = 0.f, micR = 1.f;            // spinning glass: microphones' aim (rad) and per-mode phase spread (rad)
     float spin = 0.f;                        // rad/s: rotation of the object under a fixed contact (glass)
     // glide
     float glideSemis = 0.f;                  // semitones at the reference energy (negative: flat when loud)

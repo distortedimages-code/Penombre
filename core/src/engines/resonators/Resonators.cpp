@@ -47,7 +47,7 @@ void Resonators::addParams(ParamBuilder& b) {
     b.f("grip", "Grip", 0.f, 100.f, 50.f, 1.f, "%");
     b.f("rubattack", "Rub attack", 0.f, 100.f, 40.f, 1.f, "%");
     b.setSection("Object");
-    b.f("decay", "Ring", 0.f, 100.f, 50.f, 1.f, "%");
+    b.f("decay", "Decay", 0.f, 100.f, 50.f, 1.f, "%");
     b.f("damping", "HF damping", 0.f, 100.f, 50.f, 1.f, "%");
     b.f("beating", "Beating", 0.f, 100.f, 50.f, 1.f, "%");
     b.choice("profile", "Bell tuning", {"Minor Third", "Major Third", "Old Bell"}, 0);

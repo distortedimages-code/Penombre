@@ -1,10 +1,10 @@
 situation,score
-voice stealing (bells, 4 voices),3.28
-damped releases handbell,1.74
-damped releases framedrum,5.51
-damped releases timpani,11.55
+voice stealing (bells, 4 voices),6.14
+damped releases handbell,2.08
+damped releases framedrum,6.38
+damped releases timpani,10.48
 damped releases slitdrum,4.16
-damped releases bowl,2.00
-model changes while ringing,3.46
-parameter jumps (bowls, rubbed),5.06
-MPE expression and pad gesture,2.19
+damped releases bowl,1.67
+model changes while ringing,3.47
+parameter jumps (bowls, rubbed),3.67
+MPE expression and pad gesture,2.46

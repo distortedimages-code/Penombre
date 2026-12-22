@@ -260,7 +260,8 @@ void measurePartials(FILE* f, int model, float note, int profile, const char* la
         if (f) std::fprintf(f, "%s,%s,%.4f,%.4f,%.4f,%.3f,%.2f,%.3f\n", label, refs[k].name, refs[k].published, fd / f0, fm / f0,
                             c, lv, t60);
         CHECK(bc < 60.0, "%s %s: no mode near %.3f", label, refs[k].name, refs[k].approx);
-        if (lv > -60.0) CHECK(std::fabs(c) < 1.0, "%s %s: partial off its design by %.2f cents", label, refs[k].name, c);
+        // (a weak or very short-lived mode is too wide to read to a cent: e.g. the timpani (0,1), T60 0.22 s = 10 Hz wide)
+        if (lv > -60.0 && t60 > 0.5) CHECK(std::fabs(c) < 1.0, "%s %s: partial off its design by %.2f cents", label, refs[k].name, c);
     }
 }
 

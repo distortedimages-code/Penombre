@@ -351,20 +351,22 @@ void ResonatorVoice::rubGeometry(float theta) {
     }
 }
 
-/// Microphones of a spinning object (glass harmonica): they turn the other way in the object's frame.
+/// Microphones of a spinning object (glass harmonica): they turn the other way in the object's frame. Same reading
+/// as the design (ResonatorModels.cpp): each mode at the aim, +-spread/2 of phase between the channels.
 void ResonatorVoice::micGeometry(float rot) {
-    float cl[16], sl[16], cr[16], sr[16];
-    const float al = micL_ - rot, ar = micR_ - rot;
-    const float c1 = std::cos(al), s1 = std::sin(al), c2 = std::cos(ar), s2 = std::sin(ar);
-    cl[0] = cr[0] = 1.f; sl[0] = sr[0] = 0.f;
-    for (int m = 1; m < 16; ++m) {
-        cl[m] = cl[m - 1] * c1 - sl[m - 1] * s1; sl[m] = sl[m - 1] * c1 + cl[m - 1] * s1;
-        cr[m] = cr[m - 1] * c2 - sr[m - 1] * s2; sr[m] = sr[m - 1] * c2 + cr[m - 1] * s2;
-    }
+    const float aim = micL_ - rot, h = 0.5f * micR_;
+    float cm[16], sm[16];
+    const float c1 = std::cos(aim), s1 = std::sin(aim);
+    cm[0] = 1.f; sm[0] = 0.f;
+    for (int m = 1; m < 16; ++m) { cm[m] = cm[m - 1] * c1 - sm[m - 1] * s1; sm[m] = sm[m - 1] * c1 + cm[m - 1] * s1; }
+    const float ch = std::cos(h), sh = std::sin(h);
     for (int i = 0; i < n_; ++i) {
         const int m = std::min(order_[i], 15);
-        oL_[i] = rad_[i] * (cl[m] * axC_[i] + sl[m] * axS_[i]);
-        oR_[i] = rad_[i] * (cr[m] * axC_[i] + sr[m] * axS_[i]);
+        // x = m (aim - axis): cos(x -+ h) = cos x cos h +- sin x sin h
+        const float cx = cm[m] * axC_[i] + sm[m] * axS_[i];
+        const float sx = sm[m] * axC_[i] - cm[m] * axS_[i];
+        oL_[i] = rad_[i] * (cx * ch + sx * sh);
+        oR_[i] = rad_[i] * (cx * ch - sx * sh);
     }
 }
 
