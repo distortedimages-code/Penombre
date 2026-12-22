@@ -223,12 +223,15 @@ void measurePartials(FILE* f, int model, float note, int profile, const char* la
     r.set("bloom", 0);
     r.set("profile", (float)profile);
     r.note(0.02, secs, note, 0.8f);
-    std::vector<float> modeF;
+    std::vector<float> modeF, modeT;
     r.hook = [&](double, Resonators& e) {
         if (!modeF.empty()) return;
         const int vi = e.voiceIndexOf(note);
         if (vi >= 0)
-            for (int i = 0; i < e.voice(vi).numModes(); ++i) modeF.push_back(e.voice(vi).modeFreq(i));
+            for (int i = 0; i < e.voice(vi).numModes(); ++i) {
+                modeF.push_back(e.voice(vi).modeFreq(i));
+                modeT.push_back(e.voice(vi).modeT60(i));
+            }
     };
     std::vector<float> L, R;
     r.render(secs, L, R);
@@ -240,10 +243,10 @@ void measurePartials(FILE* f, int model, float note, int profile, const char* la
     for (size_t k = 0; k < refs.size(); ++k) {
         // the designed mode nearest to the expected ratio (the key's own casting moves it a few cents)
         const double fa = f0 * refs[k].approx;
-        double fd = fa, bc = 1e9;
-        for (float x : modeF) {
-            const double c = std::fabs(1200.0 * std::log2(x / fa));
-            if (c < bc) { bc = c; fd = x; }
+        double fd = fa, bc = 1e9, td = 0.0;
+        for (size_t i = 0; i < modeF.size(); ++i) {
+            const double c = std::fabs(1200.0 * std::log2(modeF[i] / fa));
+            if (c < bc) { bc = c; fd = modeF[i]; td = modeT[i]; }
         }
         // each channel: the two microphones can sit on opposite lobes of a high-order mode
         const size_t n = (size_t)std::min(96000.0, std::max(16384.0, 48000.0 * 40.0 / fd));
@@ -261,7 +264,7 @@ void measurePartials(FILE* f, int model, float note, int profile, const char* la
                             c, lv, t60);
         CHECK(bc < 60.0, "%s %s: no mode near %.3f", label, refs[k].name, refs[k].approx);
         // (a weak or very short-lived mode is too wide to read to a cent: e.g. the timpani (0,1), T60 0.22 s = 10 Hz wide)
-        if (lv > -60.0 && t60 > 0.5) CHECK(std::fabs(c) < 1.0, "%s %s: partial off its design by %.2f cents", label, refs[k].name, c);
+        if (lv > -60.0 && td > 0.5) CHECK(std::fabs(c) < 1.0, "%s %s: partial off its design by %.2f cents", label, refs[k].name, c);
     }
 }
 

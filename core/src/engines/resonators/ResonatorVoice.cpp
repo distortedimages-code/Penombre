@@ -628,7 +628,7 @@ void ResonatorVoice::bands(int n, float* L, float* R) {
     const float rate = bandFeed_ * std::sqrt(act);
     float src = eTop;
     bool any = false;
-    float da[2 * kMaxBands];
+    alignas(16) float da[2 * kMaxBands + 4] = {};   // (padding lanes of the vectors stay at zero)
     for (int b = 0; b < nBands_; ++b) {
         float& E = bandE_[b];
         E *= std::exp(-(13.8155f / bandT60_[b] + 2.f * damp_) * dt);   // a hand on the object damps these modes too
@@ -702,6 +702,7 @@ void ResonatorVoice::bands(int n, float* L, float* R) {
     }
 #endif
     for (int f = 0; f < nf; ++f) { bIc1_[f] = flushDenorm(bIc1_[f]); bIc2_[f] = flushDenorm(bIc2_[f]); }
+    for (int f = nf; f < 2 * kMaxBands; ++f) bIc1_[f] = bIc2_[f] = bAmp_[f] = 0.f;
 }
 
 void ResonatorVoice::render(int n, float* L, float* R) {

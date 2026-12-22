@@ -128,6 +128,7 @@ public:
     float peakForce() const { return cPeak_; }
     int numModes() const { return n_; }
     float modeFreq(int i) const { return w_[i] / kTwoPi; }
+    float modeT60(int i) const { return sig0_[i] > 0.f ? 6.9078f / sig0_[i] : 0.f; }
     float modeEnergy(int i) const;
     float totalEnergy() const;
     float nlEnergy() const;
@@ -205,9 +206,9 @@ private:
     float bandE_[kMaxBands] = {}, bandT60_[kMaxBands] = {}, bandGain_[kMaxBands] = {}, bandAmp_[kMaxBands] = {};
     float bandFeed_ = 0.f;
     // the band filters (TPT state-variable bandpasses), interleaved left / right: filter 2b + channel
-    alignas(16) float bIc1_[2 * kMaxBands] = {}, bIc2_[2 * kMaxBands] = {}, bA1_[2 * kMaxBands] = {},
-        bA2_[2 * kMaxBands] = {}, bA3_[2 * kMaxBands] = {}, bK_[2 * kMaxBands] = {}, bAmp_[2 * kMaxBands] = {};
-    alignas(16) uint32_t bRng_[2 * kMaxBands] = {};
+    alignas(16) float bIc1_[2 * kMaxBands + 4] = {}, bIc2_[2 * kMaxBands + 4] = {}, bA1_[2 * kMaxBands + 4] = {},
+        bA2_[2 * kMaxBands + 4] = {}, bA3_[2 * kMaxBands + 4] = {}, bK_[2 * kMaxBands + 4] = {}, bAmp_[2 * kMaxBands + 4] = {};
+    alignas(16) uint32_t bRng_[2 * kMaxBands + 4] = {};
     float pendingE_[kMaxBands] = {};
     // output / state
     Rng rng_{1u}, rngKey_{1u};

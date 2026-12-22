@@ -57,7 +57,7 @@ const BeaterSpec kBeaters[] = {
 struct RubSpec { int kind; float muS, muD, v0, serialK, serialR, chatterK, grain, growthMul, speedMul; };
 const RubSpec kBow{kRubFixed, 0.80f, 0.30f, 0.15f, 3e4f, 4.f, 0.f, 0.02f, 2.f, 1.f};          // rosined bow
 const RubSpec kPuja{kRubRim, 0.55f, 0.25f, 0.10f, 1.5e4f, 15.f, 1.2e4f, 0.03f, 1.f, 0.7f};     // leather-wrapped stick
-const RubSpec kFinger{kRubSpin, 0.60f, 0.32f, 0.15f, 3e3f, 3.f, 0.f, 0.008f, 4.f, 1.f};       // wet finger
+const RubSpec kFinger{kRubSpin, 0.60f, 0.32f, 0.15f, 1e5f, 30.f, 0.f, 0.008f, 4.f, 1.f};       // wet finger
 const RubSpec kBall{kRubFixed, 0.95f, 0.55f, 0.15f, 5e3f, 3.f, 0.f, 0.05f, 2.f, 0.7f};         // rubber ball (drum moan)
 const RubSpec* rubSpec(int model) {
     switch (model) {
@@ -189,6 +189,8 @@ struct Ctx {
     float thetaS, thetaRub, thetaAim;
     bool rubRing;          // rubbed ring with a fixed bow (bells, plates, gongs): the bow's shapes are fixed
     bool rubAfterStrike;   // Strike + Rub
+    int rubMode;           // the mode the rub drives most easily (-1: none)
+    float rubSpeed;        // m/s
     float rubHeight;       // rings: how far below the rim the stick / finger rubs (0..1)
     float mass, hMass;
     float speed, speed08, tau08;
@@ -294,6 +296,16 @@ void setBeater(Ctx& c) {
 /// Output gain: about -15 dBFS peak for a velocity-0.8 strike, then the measured trim across the range.
 void normalise(Ctx& c, bool rubbed) {
     VoiceSetup& S = c.S;
+    if (rubbed && c.rubMode >= 0) {
+        // stick-slip: the surface under the stick moves at about the rubbing speed, so the driven mode's velocity
+        // amplitude is about v / phi (phi: its shape at the contact); the output is that times its radiation weight
+        const int i = c.rubMode;
+        const float phi = std::max(std::fabs(S.rubPhi[i]) / (S.order[i] > 0 && S.rubKind != kRubFixed ? (float)S.order[i] : 1.f), 0.02f);
+        const float V = c.rubSpeed / phi;
+        const float o = 0.5f * (std::fabs(S.oL[i]) + std::fabs(S.oR[i])) + 0.3f * std::fabs(S.rad[i]);
+        S.gain = 0.178f / std::max(V * o / c.fs, 1e-12f) * levelTrim(c.model, c.note, true);
+        return;
+    }
     const float J = S.hMass * c.speed08 * 1.6f;
     float sum = 0.f;
     for (int i = 0; i < S.n; ++i)
@@ -614,17 +626,17 @@ float levelTrim(int model, float note, bool rubbed) {
     };
     // rubbed notes: the sustained level (singing) relative to the strike calibration, dB at C1 .. C8
     static const float kRub[kNumModels][8] = {
-        {33.2f, 32.9f, 25.9f, 26.7f, 23.2f, 17.7f, 12.1f, 12.1f},  // Church Bell
-        {3.2f, 3.2f, 3.2f, 7.7f, 5.2f, 1.9f, 0.8f, -3.1f},  // Handbell
-        {-20.2f, -20.2f, -17.7f, -4.3f, 6.9f, 2.3f, 5.5f, 5.5f},  // Singing Bowl
-        {-28.7f, -28.7f, -28.7f, -5.3f, -4.9f, -15.5f, -13.7f, -14.1f},  // Glass Harmonica
-        {-0.4f, 1.5f, -3.5f, -5.0f, -5.0f, -5.0f, -5.0f, -5.0f},  // Tam-tam
-        {9.7f, 9.7f, 9.7f, 17.9f, 17.8f, 18.3f, 18.9f, 18.9f},  // Opera Gong
-        {4.0f, 4.1f, 7.6f, 7.6f, 2.9f, -3.2f, -5.5f, -5.5f},  // Bell Plate
-        {18.9f, 19.8f, 22.2f, 28.4f, 29.2f, 29.2f, 29.2f, 29.2f},  // Frame Drum
-        {24.0f, 24.5f, 37.0f, 40.0f, 40.0f, 40.0f, 40.0f, 40.0f},  // Timpani
-        {3.5f, 3.5f, 3.5f, 10.3f, 17.1f, 17.3f, 14.6f, 14.6f},  // Slit Drum
-        {20.7f, 20.7f, 21.8f, 23.1f, 20.2f, 22.0f, 12.8f, 7.3f},  // Lithophone
+        {19.1f, 16.8f, 9.8f, 9.4f, 3.3f, -0.4f, -1.4f, -1.4f},  // Church Bell
+        {-3.6f, -3.6f, -3.6f, -3.1f, -2.3f, 0.7f, -0.8f, -0.8f},  // Handbell
+        {-4.3f, -4.3f, -8.2f, -4.7f, -3.6f, -0.3f, -2.2f, -2.2f},  // Singing Bowl
+        {-7.5f, -7.5f, -7.5f, -8.0f, -7.7f, -4.5f, -4.0f, -4.6f},  // Glass Harmonica
+        {-1.5f, -4.0f, -1.7f, -1.4f, -1.4f, -1.4f, -1.4f, -1.4f},  // Tam-tam
+        {-3.1f, -3.1f, -3.1f, -0.4f, -2.3f, 0.1f, 0.4f, 0.4f},  // Opera Gong
+        {0.2f, 0.3f, 4.2f, 3.9f, 0.7f, 3.5f, 2.9f, 2.9f},  // Bell Plate
+        {-3.0f, -1.1f, -3.0f, -1.3f, -1.8f, -1.8f, -1.8f, -1.8f},  // Frame Drum
+        {-3.8f, -3.6f, -1.3f, -1.2f, -1.1f, -1.1f, -1.1f, -1.1f},  // Timpani
+        {0.3f, 0.3f, -0.0f, -0.9f, 0.2f, 0.9f, -0.7f, -0.7f},  // Slit Drum
+        {17.6f, 17.6f, 17.3f, 13.1f, 6.3f, 10.0f, 4.8f, 10.6f},  // Lithophone
     };
     const int m = std::clamp(model, 0, kNumModels - 1);
     const float x = clampf((note - 24.f) / 12.f, 0.f, 6.999f);
@@ -656,7 +668,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     const float beat = P.beating <= 0.5f ? 2.f * P.beating : 1.f + 6.f * (P.beating - 0.5f);
     Ctx c{S, P, org, v, M, model, note, velocity, f0, 0.47f * P.fs, P.fs, modeBudget(model, P.quality),
           std::pow(4.f, 2.f * P.decay - 1.f), tilt, beat * org.keySpread(note) * v.spread, org.wear(),
-          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, 0.f, false, false, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, 0.f, false, false, -1, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
     c.rubHeight = clampf(0.08f + 8.f * v.position, 0.f, 0.5f);
     // where the object sits (a set of bells / bowls / stones laid out), and this note's own lean
     c.pan = clampf(0.18f * std::tanh((note - 64.f) / 20.f) + 0.08f * org.keyGauss(note, 7u) + v.pan, -0.5f, 0.5f);
@@ -770,6 +782,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
                 best = a;
                 out.rubMass = a;
                 out.rubSigma = sig;
+                c.rubMode = i;
             }
         }
         if (best >= 1e29f) { out.rubMass = 0.f; out.rubSigma = 0.f; }
@@ -780,6 +793,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     S.spin = R->kind == kRubSpin ? 0.6f * out.rubSpeed / S.radius : 0.f;
     S.strike = out.strike;
     c.rubAfterStrike = out.strike && out.rub;
+    c.rubSpeed = out.rubSpeed;
     normalise(c, out.rub && !out.strike);
     S.seed = v.seed;
     S.seedKey = 0x9E3779B9u * (uint32_t)(note * 64.f + 4096.f) + 0x632BE5ABu;
