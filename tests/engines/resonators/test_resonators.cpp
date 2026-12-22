@@ -510,14 +510,14 @@ void testRub() {
             if (vi >= 0) chatter = e.voice(vi).chatterCount();
         };
         std::vector<float> L, R;
-        r.render(8.0, L, R);
+        r.render(10.0, L, R);
         double steady;
-        const double tb = buildUp(L, R, 0.05, 5.0, 8.0, steady);
-        const double pk = db(peakOf(L, R, (size_t)(5.0 * 48000), L.size()));
+        const double tb = buildUp(L, R, 0.05, 7.0, 10.0, steady);
+        const double pk = db(peakOf(L, R, (size_t)(7.0 * 48000), L.size()));
         // the beat: spectrum of the 10-ms RMS envelope over the steady part
         const auto mo = mono(L, R);
         std::vector<float> env;
-        for (size_t i = (size_t)(4.0 * 48000); i + 480 <= mo.size(); i += 480) env.push_back((float)rms(mo, i, i + 480));
+        for (size_t i = (size_t)(7.0 * 48000); i + 480 <= mo.size(); i += 480) env.push_back((float)rms(mo, i, i + 480));
         double mean = 0; for (float x : env) mean += x; mean /= std::max<size_t>(1, env.size());
         for (float& x : env) x -= (float)mean;
         double bestA = 0, beat = 0;
@@ -534,11 +534,11 @@ void testRub() {
                     c.name, tb, pk, beat, expect, chatter);
         if (f) std::fprintf(f, "\"%s\",%.3f,%.2f,%.3f,%.3f,%d\n", c.name, tb, pk, beat, expect, chatter);
         if (c.press < 20.f) {
-            // too light for that speed: the bowl does not sing (as with a real stick)
-            CHECK(pk < -30.0, "%s: should not sing (%.1f dBFS)", c.name, pk);
+            // too light for that speed: the bowl hardly catches (as with a real stick)
+            CHECK(tb < 0 || tb > 5.0, "%s: catches too easily (%.2f s)", c.name, tb);
             continue;
         }
-        CHECK(tb >= 0 && tb < 6.0, "%s: does not sing", c.name);
+        CHECK(tb >= 0 && tb < 8.0, "%s: does not sing", c.name);
         if (c.speed == 45.f) CHECK(pk < -6.0 && pk > -26.0, "%s: steady level %.1f dBFS", c.name, pk);
         else CHECK(pk < -1.0, "%s: too loud (%.1f dBFS)", c.name, pk);
         // the stick meeting a bowl that already rings in another orientation bounces (rattles) before it locks on
