@@ -145,12 +145,23 @@ void StringMachine::noteOn(float note, float velocity, const NoteVariation& v, c
     // the builder's voicing: the top octaves a little louder (the formant networks roll them off)
     const float voicing = 2.5f * std::max(0.f, (note + range_ - 72.f) / 12.f);
     k.gain = vg * dbToGain(voicing + (0.25f + 0.9f * wear) * org.keyGauss(note, 44u));
+    // contacts of the three footages: the key's own (fixed) and this press's (Life)
+    Rng r(v.seed * 0x2545F491u + 0x6A09E667u);
+    float contact[kFeet];
+    for (int f = 0; f < kFeet; ++f) {
+        const float keyDb = (0.2f + 1.0f * wear) * org.keyGauss(note, 40u + (uint32_t)f);
+        const float pressDb = org.life() * (3.2f + 2.f * wear) * clampf(r.gauss(), -2.5f, 2.5f);
+        contact[f] = dbToGain(keyDb + pressDb);
+    }
     if (same) {
+        // the key pressed again while its keyer still releases: new contacts, the keyer charges from where it is
+        if (!k.held)
+            for (int f = 0; f < kFeet; ++f) k.tap[f].w = contact[f];
         k.held = true;
         ++k.holds;
         k.fade = 1.f;
         k.fadeStep = 0.f;
-        k.env.gateOn();  // the keyer charges again from where it is
+        k.env.gateOn();
         return;
     }
     if (k.active && k.master >= 0) masters_[k.master].users--;
@@ -164,14 +175,6 @@ void StringMachine::noteOn(float note, float velocity, const NoteVariation& v, c
     k.off = 0;
     k.offInc = 0;
     k.press = 0.f; k.timbre = 0.5f; k.bend = 0.f;
-    // contacts of the three footages: the key's own (fixed) and this press's (Life)
-    Rng r(v.seed * 0x2545F491u + 0x6A09E667u);
-    float contact[kFeet];
-    for (int f = 0; f < kFeet; ++f) {
-        const float keyDb = (0.2f + 1.0f * wear) * org.keyGauss(note, 40u + (uint32_t)f);
-        const float pressDb = org.life() * 2.4f * clampf(r.gauss(), -2.5f, 2.5f);
-        contact[f] = dbToGain(keyDb + pressDb);
-    }
     setupTaps(k, pitch, contact);
     k.atk = std::exp((0.05f + 0.2f * wear) * org.keyGauss(note, 45u) - 3.f * v.hardness);
     k.rel = std::exp((0.05f + 0.2f * wear) * org.keyGauss(note, 46u)) * v.decay;

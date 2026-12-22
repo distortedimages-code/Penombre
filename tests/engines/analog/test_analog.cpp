@@ -329,13 +329,15 @@ void testAlias() {
 // ---------------------------------------------------------------------------
 /// 8 identical notes: different notes of the same instrument (Life 50 %), identical at Life 0.
 void testOrganic() {
-    std::printf("\n== Organic: 8 identical notes (C4, velocity 0.7, 3 s apart)\n");
-    FILE* f = csv("organic.csv", "model,life,centroid_hz,centroid_std_pct,pitch_std_cents,cards_used");
+    std::printf("\n== Organic: 8 identical notes (C4, velocity 0.7, 3 s apart; one VCO: the second one's beating is the patch's)\n");
+    FILE* f = csv("organic.csv", "model,patch,life,centroid_hz,centroid_std_pct,pitch_std_cents,cards_used");
     for (int m = 0; m < AN::kNumModels; ++m) {
+      for (int patch = 0; patch < (m == AN::kStrings ? 1 : 2); ++patch) {
         for (float life : {50.f, 0.f}) {
             Rig r;
             r.set("model", (float)m);
             r.set("life", life);
+            if (patch == 0) r.set("vco2", 0.f);
             const double gap = 3.0;
             for (int i = 0; i < 8; ++i) r.note(0.2 + gap * i, 1.4, 60.f, 0.7f);
             std::vector<int> cardsUsed;
@@ -361,9 +363,15 @@ void testOrganic() {
                 for (size_t j = 0; j < i; ++j) seen = seen || cardsUsed[j] == cardsUsed[i];
                 distinct += seen ? 0 : 1;
             }
-            std::printf("  %-8s Life %3.0f%%: centroid %6.0f Hz, std %5.2f %%, pitch std %5.2f ct, %d different cards\n",
-                        kModelName[m], life, c.first, cpct, p.second, distinct);
-            if (f) std::fprintf(f, "%s,%.0f,%.1f,%.3f,%.3f,%d\n", kModelName[m], life, c.first, cpct, p.second, distinct);
+            std::printf("  %-8s %-17s Life %3.0f%%: centroid %6.0f Hz, std %5.2f %%, pitch std %5.2f ct, %d different cards\n",
+                        kModelName[m], m == AN::kStrings ? "default" : (patch ? "default (2 VCOs)" : "one VCO"), life, c.first, cpct, p.second, distinct);
+            if (f) std::fprintf(f, "%s,%s,%.0f,%.1f,%.3f,%.3f,%d\n", kModelName[m], patch ? "default" : "one_vco", life, c.first, cpct,
+                                p.second, distinct);
+            if (patch == 1) {
+                if (life > 0.f) std::printf("    (information: free-running detuned VCOs start their beating anywhere)\n");
+                else CHECK(cpct < 0.15, "%s Life 0 centroid std %.2f %%", kModelName[m], cpct);
+                continue;
+            }
             if (life > 0.f) {
                 CHECK(p.second < 2.0, "%s pitch std %.2f ct", kModelName[m], p.second);
                 CHECK(cpct >= 1.0 && cpct <= 3.0, "%s centroid std %.2f %%", kModelName[m], cpct);
@@ -372,6 +380,7 @@ void testOrganic() {
                 CHECK(cpct < 0.15, "%s Life 0 centroid std %.2f %%", kModelName[m], cpct);
             }
         }
+      }
     }
     if (f) std::fclose(f);
 }
