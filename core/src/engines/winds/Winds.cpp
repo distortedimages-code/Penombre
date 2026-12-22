@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -89,8 +88,8 @@ float organCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) /
 /// The reed opening the player uses for a dynamic u (0 pp .. ~1 ff): a little more closed for soft notes (within the
 /// oscillation threshold), more open for loud ones.
 float reedDyn(float u, bool cone) {
-    static const float kLo = getenv("ZLO") ? (float)std::atof(getenv("ZLO")) : 0.3f;
-    static const float kHi = getenv("ZHI") ? (float)std::atof(getenv("ZHI")) : 1.2f;
+    constexpr float kLo = 0.3f;
+    constexpr float kHi = 1.2f;
     const float d = u - 0.55f;
     return std::exp2((d < 0.f ? kLo : kHi) * d * (cone ? 1.3f : 1.f));
 }
@@ -438,8 +437,8 @@ void Winds::setupColumn(Voice& v, Pipe& p, int model, float fSound, int mult, in
         else l1 = oneway / mult;
         b.l1 = std::max(2, (int)std::lround(l1));
         // the hole's inertance scaled to the column (constant w mu at its fundamental), resistive (a narrow chimney)
-        static const float kVw = getenv("VWM") ? (float)std::atof(getenv("VWM")) : 0.5f;
-        static const float kVr = getenv("VRH") ? (float)std::atof(getenv("VRH")) : 2.f;
+        constexpr float kVw = 0.5f;
+        constexpr float kVr = 2.f;
         const float mu = clampf((float)(kVw / (kTwoPi * fb)), 4e-5f, 1.2e-3f);
         b.setVent(mu, kVr, 1.f, (float)T);
     }
@@ -500,9 +499,7 @@ void Winds::setupJet(Voice& v, Pipe& p, float f, float xi, float y0, float gainT
     const float lp = 1.f / (1.f + 1.f / (jlpm * jlpm));
     p.Ag = gainT * std::max(0.002f, 1.f - g) / (2.f * p.K * lp);
     p.cv = std::max(0.002f, 1.f - g);  // vortex losses scaled like the column's own losses
-    // the discrete loop adds a fixed latency (derivative, low-pass, read-before-write): taken out of the jet delay
-    static const float kLat = getenv("JLAT") ? (float)std::atof(getenv("JLAT")) : 0.f;
-    p.tau0 = std::max(2.f, xi / f * fs - kLat);
+    p.tau0 = std::max(2.f, xi / f * fs);
     p.tauNom = p.tau0;
     p.tau = p.tau0;
     p.v1 = p.lp1 = p.lp2 = p.out1 = p.u1 = p.outc = 0.f;
@@ -521,7 +518,7 @@ void Winds::setupReed(Voice& v) {
     const float hard = (p_[kEdge] - 50.f) * 0.01f;
     const float lips = (p_[kTone] - 50.f) * 0.01f;
     // the player tightens the lips in the high register (the reed's resonance rises with the note)
-    static const float kLipT = getenv("LIPT") ? (float)std::atof(getenv("LIPT")) : 0.6f;
+    constexpr float kLipT = 0.6f;
     const float top = clampf((v.pitch - (s.lo + 0.55f * (s.hi - s.lo))) / (s.hi - s.lo), 0.f, 0.5f);
     const float fr = s.reedF * std::pow(2.f, 0.5f * hard + 1.2f * v.var.hardness + kLipT * top);
     // a warmed (recently played) reed is a little softer and more damped
@@ -587,8 +584,7 @@ void Winds::setupRanks(Voice& v) {
             setupColumn(v, p, m, f, 1, 0, false, rs.stopped != 0, radius * 0.25f + 0.004f, radius, 0.f, false);
             const float y0 = rs.y0 + 0.25f * (p_[kEdge] - 50.f) * 0.01f + 0.08f * organic_.keyBrightness(pitch) +
                              2.5f * v.var.brightness;
-            static const float kOxi = getenv("OXI") ? (float)std::atof(getenv("OXI")) : 0.6f;
-            setupJet(v, p, f, kOxi, y0, 7.0f);
+            setupJet(v, p, f, 0.6f, y0, 7.0f);  // xi = 0.6: the jet barely pulls the pipe (voicing)
             p.on = true;
             p.rank = r;
             p.level = lv * rs.level;
@@ -628,7 +624,7 @@ void Winds::setupRanks(Voice& v) {
         f.damp = f.w / 200.f;
         f.X0 = -0.3f + rr[r].set + 0.25f * (p_[kTone] - 50.f) * 0.01f + 0.1f * organic_.keyBrightness(pitch) +
                1.2f * v.var.brightness;
-        static const float kNu = getenv("NU") ? (float)std::atof(getenv("NU")) : 0.1f;
+        constexpr float kNu = 0.1f;
         f.nu = kNu * clampf(std::pow(440.f / fr, 0.4f), 0.7f, 2.5f);
         f.X = f.X0;
         f.V = 0.f;
@@ -732,8 +728,7 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
         else {
             // the lips' place on the edge for this note: offset of the jet (even harmonics, brightness)
             const float y0 = s.y0 * (1.f + 0.8f * (p_[kEdge] - 50.f) * 0.01f) + 5.f * v.var.brightness + 4.f * v.var.position;
-            static const float kGF = getenv("GF") ? (float)std::atof(getenv("GF")) : 1.f;
-            setupJet(v, p, fStart, s.xi, y0, s.loopGain * kGF);
+            setupJet(v, p, fStart, s.xi, y0, s.loopGain);
         }
         v.nPipes = 1;
     } else if (v.family == kVessel) {
@@ -921,7 +916,7 @@ void Winds::control(Voice& v, float dt, int n) {
         const float zDyn = reedDyn(u, s.cone != 0);
         // absolute scale: the mouth pressure and the reed's closing pressure (lips) follow the dynamic together,
         // gamma = p_mouth / p_closing stays in its narrow playable band (1 at the calibration dynamic u = 0.55)
-        v.absGain += (std::pow((0.35f + u) / 0.9f, 1.6f) - v.absGain) * onePole(dt, 0.02f);
+        v.absGain += (std::pow((0.35f + u) / 0.9f, 1.6f) * (1.f + 2.5f * (vb - 1.f)) - v.absGain) * onePole(dt, 0.01f);
         v.zeta += (v.zetaT * zDyn * (v.expr ? std::pow(2.f, (v.xT - 0.5f) * 0.8f) : 1.f) - v.zeta) * onePole(dt, 0.02f);
         v.nzAmt = (0.25f * air + 0.05f) * s.noise * 4.f * (1.f + v.var.noise * 4.f) + chiffEnv;
         v.airAmt = 0.f;
@@ -930,19 +925,20 @@ void Winds::control(Voice& v, float dt, int n) {
         const float burst = 1.f + 0.35f * tg * std::exp(-std::max(0.f, local) / 0.03f) * (gate ? 1.f : 0.f);
         const float P = (s.pLo + (s.pHi - s.pLo) * u) * burst;
         // lip aperture: the dynamics, and this note's embouchure (brightness)
-        v.aperture += ((0.3f + 1.3f * u) * (1.f + 6.f * v.var.brightness) - v.aperture) * onePole(dt, 0.03f);
+        // (breath vibrato pulses the flow of the jet: amplitude and timbre)
+        v.aperture += ((0.3f + 1.3f * u) * (1.f + 6.f * v.var.brightness) * (1.f + 3.f * (vb - 1.f)) - v.aperture) *
+                      onePole(dt, 0.01f);
         v.gam = P * v.blow;
         const float U = std::sqrt(std::max(v.gam, 1e-4f));
         // jet travel time: the player keeps the jet near its optimum (lips follow the dynamics: only 35 % of the
         // change of jet speed shows); Overblow pushes the jet past it (next register); Embouchure covers the hole
         const float tone = (p_[kTone] - 50.f) * 0.01f + (v.expr ? (v.xT - 0.5f) * 0.6f : 0.f);
-        static const float kXiF = getenv("XIF") ? (float)std::atof(getenv("XIF")) : 1.f;
-        const float xi = kXiF * s.xi * (1.f - 0.12f * tone) * (1.f - 0.48f * overblow) * (1.f + 0.03f * v.var.position * 10.f);
+        const float xi = s.xi * (1.f - 0.12f * tone) * (1.f - 0.48f * overblow) * (1.f + 0.03f * v.var.position * 10.f);
         v.tauNow = xi / v.f0 * fs_ * std::pow(std::max(U, 0.05f), -0.35f);
         // turbulence: the radiated tone grows with frequency, the noise band does not: even breathiness across
         // the range needs a turbulence that follows the note
-        static const float kNzE = getenv("NZE") ? (float)std::atof(getenv("NZE")) : 2.0f;
-        static const float kNzG = getenv("NZG") ? (float)std::atof(getenv("NZG")) : 0.5f;
+        constexpr float kNzE = 2.0f;
+        constexpr float kNzG = 0.5f;
         const float fk = std::pow(clampf(v.f0 / 523.f, 0.1f, 4.f), kNzE) * kNzG;
         v.nzAmt = ((air * 1.4f + 0.1f) * s.noise * (1.f + 3.f * v.var.noise) * 0.5f + chiffEnv * 1.5f) * fk;
         v.airAmt = (air * s.noise * 0.12f * (1.f + 3.f * v.var.noise) + chiffEnv * 0.15f) * fk;
@@ -1079,7 +1075,7 @@ void Winds::renderJet(Voice& v, Pipe& p, float* buf, int n, bool solo) {
         p.tau = t1;
     }
     const float K = p.K, Ag = p.Ag, y0 = p.y0, dGain = p.dGain, ajl = p.ajl;
-    static const float kCv = getenv("CV") ? (float)std::atof(getenv("CV")) : 2.f;
+    constexpr float kCv = 2.f;
     const float cv = kCv * p.cv;
     // lip aperture (jet cross-section): the flow of the jet, hence the loudness (solo jets; organ pipes: fixed)
     const float ap = solo ? v.aperture : 1.f;
@@ -1219,7 +1215,7 @@ void Winds::renderFree(Voice& v, float* L, float* R, int n) {
     const float inv = 1.f / (float)n;
     const float dg = (v.gam - v.gamPrev) * inv;
     const float fade0 = v.fadePrev, dfade = (v.fade - v.fadePrev) * inv;
-    static const float kUpw = getenv("UPW") ? (float)std::atof(getenv("UPW")) : 0.1f;
+    constexpr float kUpw = 0.1f;
     // breath noise of the note: the hiss of the air through the slots, one source for all its reeds
     float* qsum = buf_.data();
     std::fill(qsum, qsum + n, 0.f);

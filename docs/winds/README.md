@@ -307,6 +307,19 @@ Huit notes identiques (vélocité 0,7, 1,8 s, analyse 0,7–1,38 s, sans vibrato
 
 Life 0 : identiques à l'échantillon près (l'harmonium garde la respiration de ses pédales : spectralement identique).
 
+### Vibrato
+
+Note tenue, Vibrato 60 %, Life 0, fenêtre 1,5–2,9 s (après l'arrivée du vibrato) : variation de hauteur (écart-type /
+étendue) et de niveau (étendue, fenêtres de 10 ms) — la pulsation de souffle fait varier le débit, donc l'amplitude et
+le timbre, et un peu la hauteur à travers la physique :
+
+| | hauteur | niveau |
+|---|---|---|
+| Flûte la4 | 5,3 / 15,2 cents | 3,7 dB |
+| Hautbois sol4 | 3,0 / 8,7 cents | 3,1 dB |
+| Shakuhachi mi4 (yuri, de hauteur) | 14,6 / 41,7 cents | 2,8 dB |
+| sans vibrato (flûte) | 0,0 / 0,1 cent | 0,3 dB |
+
 ### Vent partagé (`wind.csv`)
 
 Orgue (8' + 8' bouché + 4'), une note la4 tenue, puis un accord de 7 notes (21 tuyaux) :
@@ -363,16 +376,16 @@ Haute : ≈ 2,5 ×, 14 %).
 
 | Preset | crête | efficace |
 |---|---|---|
-| Night Flute | −4,3 dBFS | −19,9 dBFS |
-| Alto Lullaby | −6,5 dBFS | −20,6 dBFS |
-| Bass Flute Murmur | −5,1 dBFS | −19,4 dBFS |
-| Bamboo Breath | −6,0 dBFS | −21,0 dBFS |
+| Night Flute | −4,4 dBFS | −19,9 dBFS |
+| Alto Lullaby | −6,4 dBFS | −20,6 dBFS |
+| Bass Flute Murmur | −5,3 dBFS | −19,4 dBFS |
+| Bamboo Breath | −6,1 dBFS | −21,0 dBFS |
 | Bansuri Dawn | −5,6 dBFS | −20,2 dBFS |
-| Pan Pipes in Fog | −6,3 dBFS | −20,4 dBFS |
-| Ocarina Clay | −7,5 dBFS | −22,0 dBFS |
+| Pan Pipes in Fog | −6,0 dBFS | −20,4 dBFS |
+| Ocarina Clay | −7,4 dBFS | −22,0 dBFS |
 | Clarinet Low Voice | −6,8 dBFS | −21,9 dBFS |
 | Bass Clarinet Shadow | −5,8 dBFS | −25,6 dBFS |
-| Oboe Elegy | −5,8 dBFS | −22,4 dBFS |
+| Oboe Elegy | −5,8 dBFS | −22,3 dBFS |
 | Cor Anglais Distance | −7,4 dBFS | −21,7 dBFS |
 | Harmonium Hymn | −4,1 dBFS | −21,6 dBFS |
 | Reed Organ Dust | −7,2 dBFS | −22,5 dBFS |
