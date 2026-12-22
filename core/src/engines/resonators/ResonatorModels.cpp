@@ -192,6 +192,7 @@ struct Ctx {
     float ring, tilt, spreadMul, wear, kd, pan;
     float thetaS, thetaRub;
     bool rubRing;          // rubbed ring with a fixed bow (bells, plates, gongs): the bow's shapes are fixed
+    bool rubAfterStrike;   // Strike + Rub
     float mass, hMass;
     float speed, speed08, tau08;
 };
@@ -300,6 +301,9 @@ void normalise(Ctx& c, bool rubbed) {
                S.mass[i];
     const float est = J * sum * 0.5f / c.fs;
     S.gain = 0.178f / std::max(est, 1e-12f) * levelTrim(c.model, c.note, rubbed);
+    // struck, then rubbed: the singing must not rise above the strike's calibration
+    if (!rubbed && c.S.rubKind != kRubNone && c.rubAfterStrike)
+        S.gain *= std::min(1.f, levelTrim(c.model, c.note, true) / levelTrim(c.model, c.note, false));
 }
 
 /// Statistical high band above the bank: nb bands up to 16 kHz with the model's decay law.
@@ -607,9 +611,17 @@ float levelTrim(int model, float note, bool rubbed) {
     };
     // rubbed notes: the sustained level (singing) relative to the strike calibration, dB at C1 .. C8
     static const float kRub[kNumModels][8] = {
-        {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0},
-        {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0},
-        {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0},
+        {30.6f, 32.7f, 27.3f, 27.6f, 23.7f, 8.4f, 18.7f, 18.7f},  // Church Bell
+        {3.9f, 3.9f, 3.9f, 4.9f, 5.2f, 1.9f, 0.9f, -3.1f},  // Handbell
+        {-20.1f, -20.1f, -17.8f, -4.4f, 6.8f, 2.3f, 5.5f, 5.5f},  // Singing Bowl
+        {-26.8f, -26.8f, -26.8f, -19.4f, -12.8f, -15.8f, -13.9f, -14.1f},  // Glass Harmonica
+        {-3.6f, 5.6f, -5.1f, -10.0f, -10.0f, -10.0f, -10.0f, -10.0f},  // Tam-tam
+        {12.4f, 12.4f, 12.4f, 16.9f, 19.2f, 18.4f, 18.9f, 18.9f},  // Opera Gong
+        {11.6f, 10.9f, 13.8f, 6.8f, 1.7f, -4.2f, -4.9f, -4.9f},  // Bell Plate
+        {18.3f, 19.3f, 21.8f, 25.9f, 28.8f, 28.8f, 28.8f, 28.8f},  // Frame Drum
+        {26.9f, 26.2f, 36.7f, 40.0f, 40.0f, 40.0f, 40.0f, 40.0f},  // Timpani
+        {2.8f, 2.8f, 3.0f, 10.1f, 17.0f, 17.1f, 14.4f, 14.4f},  // Slit Drum
+        {18.2f, 18.2f, 19.1f, 25.1f, 19.9f, 24.0f, 13.1f, 11.9f},  // Lithophone
     };
     const int m = std::clamp(model, 0, kNumModels - 1);
     const float x = clampf((note - 24.f) / 12.f, 0.f, 6.999f);
@@ -641,7 +653,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     const float beat = P.beating <= 0.5f ? 2.f * P.beating : 1.f + 6.f * (P.beating - 0.5f);
     Ctx c{S, P, org, v, M, model, note, velocity, f0, 0.47f * P.fs, P.fs, modeBudget(model, P.quality),
           std::pow(4.f, 2.f * P.decay - 1.f), tilt, beat * org.keySpread(note) * v.spread, org.wear(),
-          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, false, 0.f, 0.f, 0.f, 0.f, 0.f};
+          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, false, false, 0.f, 0.f, 0.f, 0.f, 0.f};
     // where the object sits (a set of bells / bowls / stones laid out), and this note's own lean
     c.pan = clampf(0.18f * std::tanh((note - 64.f) / 20.f) + 0.08f * org.keyGauss(note, 7u) + v.pan, -0.5f, 0.5f);
     // strike angle on circular objects (the organic position moves it: the doublets are excited differently)
@@ -758,6 +770,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     // the (2,0) mode of a ring), so it turns at about 0.6 of the glass's rate past the listener
     S.spin = R->kind == kRubSpin ? 0.6f * out.rubSpeed / S.radius : 0.f;
     S.strike = out.strike;
+    c.rubAfterStrike = out.strike && out.rub;
     normalise(c, out.rub && !out.strike);
     S.seed = v.seed;
     return out;
