@@ -64,6 +64,13 @@ if(NOT MSVC)
     target_compile_options(penombre_test_strings PRIVATE -O2 -Wall -Wextra)
 endif()
 
+# ---- Piano engine (core/src/engines/piano): measurements, tests, renders (tests/engines/piano)
+add_executable(penombre_test_piano ../tests/engines/piano/test_piano.cpp)
+target_link_libraries(penombre_test_piano PRIVATE penombre_core)
+if(NOT MSVC)
+    target_compile_options(penombre_test_piano PRIVATE -O2 -Wall -Wextra)
+endif()
+
 # "Analog" engine (poly voice cards, mono ladder synth, string machine): tests, measurements, renders
 # (tests/engines/analog/, docs/analog/README.md). Run from the repository root: build/tools/penombre_test_analog
 add_executable(penombre_test_analog ../tests/engines/analog/test_analog.cpp)
