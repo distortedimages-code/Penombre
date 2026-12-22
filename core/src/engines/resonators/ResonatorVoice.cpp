@@ -383,12 +383,13 @@ float ResonatorVoice::strikeForce(const float* pf) {
         cPeak_ = std::max(cPeak_, F);
         sepCount_ = 0;
     } else if (cCount_ > 0) {
+        if (sepCount_ == 0 && cTime_ <= 0.f) cTime_ = (float)cCount_ * k_;   // first contact (a rebound may follow)
         ++sepCount_;
     }
     // the beater leaves (the player lifts it: no second blow); safety: 40 ms at most
     if ((cCount_ > 0 && sepCount_ > 6 && etaNext < 0.f) || cCount_ + sepCount_ > (int)(0.04f * fs_)) {
         contact_ = false;
-        cTime_ = (float)cCount_ * k_;
+        if (cTime_ <= 0.f) cTime_ = (float)cCount_ * k_;
     }
     return F;
 }
@@ -540,7 +541,7 @@ void ResonatorVoice::bands(int n, float* L, float* R) {
     float src = eTop;
     for (int b = 0; b < nBands_; ++b) {
         float& E = bandE_[b];
-        E *= std::exp(-13.8155f * dt / bandT60_[b]);
+        E *= std::exp(-(13.8155f / bandT60_[b] + 2.f * damp_) * dt);   // a hand on the object damps these modes too
         if (rate > 0.f) {
             const float moved = std::min(src, src * rate * dt);
             E += moved;

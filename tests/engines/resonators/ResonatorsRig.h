@@ -105,13 +105,13 @@ struct Rig {
         size_t e = 0, h = 0;
         for (int b = 0; b < nb; ++b) {
             const double t = b * 32.0 / host;
-            while (h < harm.size() && harm[h].t <= t) {
+            while (h < harm.size() && harm[h].t <= t + 1e-7) {
                 const float sc[7] = {60, 62, 64, 65, 67, 69, 71};
                 eng.setHarmonyPitches(harm[h].c.data(), (int)harm[h].c.size(), sc, 7, 12.f);
                 ++h;
             }
             const size_t e0 = e;
-            while (e < ev.size() && ev[e].t <= t) ++e;
+            while (e < ev.size() && ev[e].t <= t + 1e-7) ++e;   // (events on the block grid, despite rounding)
             bool pchg = false;
             for (size_t k = e0; k < e; ++k)
                 if (ev[k].type == 2 && ev[k].a >= 0.f) {

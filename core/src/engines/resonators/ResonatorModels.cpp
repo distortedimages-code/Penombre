@@ -193,6 +193,7 @@ struct Ctx {
     float thetaS, thetaRub;
     bool rubRing;          // rubbed ring with a fixed bow (bells, plates, gongs): the bow's shapes are fixed
     bool rubAfterStrike;   // Strike + Rub
+    float rubHeight;       // rings: how far below the rim the stick / finger rubs (0..1)
     float mass, hMass;
     float speed, speed08, tau08;
 };
@@ -276,7 +277,10 @@ void setBeater(Ctx& c) {
     }
     // Hardness: x4 softer .. x4 harder (contact time); the note's touch and the key's own (uneven) beater
     tau *= std::pow(4.f, 1.f - 2.f * c.P.hardness);
-    tau *= std::exp(-1.5f * c.v.hardness - 1.2f * c.org.keyBrightness(c.note) - 0.6f * c.v.brightness);
+    // how much the touch varies the contact (a big soft beater on a tam-tam is already wildly variable through the
+    // nonlinear plate; a slit drum's tongue hides it behind its fundamental)
+    const float touch = c.model == kTamTam ? 0.4f : (c.model == kSlitDrum ? 2.0f : (c.model == kLithophone ? 1.6f : 1.f));
+    tau *= std::exp(touch * (-3.5f * c.v.hardness - 1.5f * c.v.brightness) - 1.2f * c.org.keyBrightness(c.note));
     tau = clampf(tau, 2e-5f, 0.03f);
     S.hMass = c.hMass * mm;
     S.p = p;
@@ -403,7 +407,8 @@ void designRing(Ctx& c, const RingPartial* T, int nT, float T0, float alpha, flo
         // struck lower on the wall: the higher orders, which live near the rim, are reached less
         const float amp = p.lip * std::pow(clampf(1.f - 0.5f * height, 0.2f, 1.f), (float)(p.m - 1));
         const float rad = p.rad * std::pow(p.r, 0.5f * c.v.brightness);
-        ringMode(c, f, split, p.m, t60, c.mass, amp, rad, 1.f, 0.f, 1.f, 300u + 7u * (uint32_t)i);
+        const float reach = std::pow(clampf(1.f - 0.5f * c.rubHeight, 0.2f, 1.f), (float)(p.m - 2));
+        ringMode(c, f, split, p.m, t60, c.mass, amp, rad, reach, 0.f, 1.f, 300u + 7u * (uint32_t)i);
     }
 }
 
@@ -523,8 +528,8 @@ float cantilever(int n, float x) {
 void designSlitDrum(Ctx& c) {
     auto kg = [&](uint32_t salt) { return c.org.keyGauss(c.note, salt); };
     // strike along the tongue: 0.5 = near the tip (as played), 0 = the very tip, 1 = towards the root
-    const float x = clampf(natural(c.P.position, 0.98f, 0.85f, 0.45f) - 1.5f * c.v.position, 0.2f, 1.f);
-    const float lateral = 0.22f + 6.f * c.v.position + 0.08f * kg(511u);
+    const float x = clampf(natural(c.P.position, 0.98f, 0.85f, 0.45f) - 10.f * c.v.position, 0.2f, 1.f);
+    const float lateral = 0.22f + 20.f * c.v.position + 0.08f * kg(511u);
     const float T0 = clampf(2.2f / (0.011f * c.f0), 0.15f, 3.f);
     struct W { float r; int kind; int n; float rad; };   // kind 0 bending, 1 torsion, 2 cavity, 3 log body
     const float rt = 2.3f * (1.f + 0.06f * kg(501u));
@@ -558,7 +563,7 @@ void designLithophone(Ctx& c) {
     for (int i = 0; i < 20; ++i)
         r[i] = i == 0 ? 1.f : kBase[i] * (1.f + (0.045f + 0.01f * c.wear) * c.org.keyGauss(c.note, 500u + (uint32_t)i));
     std::sort(r + 1, r + 20);
-    const float x = clampf(natural(c.P.position, 0.1f, 0.3f, 0.6f) + c.v.position, 0.f, 1.f);
+    const float x = clampf(natural(c.P.position, 0.1f, 0.3f, 0.6f) + 3.f * c.v.position, 0.f, 1.f);
     const float T0 = clampf(2.2f / (0.0045f * c.f0), 0.4f, 4.f);
     for (int i = 0; i < 20 && c.S.n < c.budget; ++i) {
         const float ci = 0.6f + 0.37f * (float)i, di = 0.5f * c.org.keyGauss(c.note, 560u + (uint32_t)i);
@@ -653,11 +658,12 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     const float beat = P.beating <= 0.5f ? 2.f * P.beating : 1.f + 6.f * (P.beating - 0.5f);
     Ctx c{S, P, org, v, M, model, note, velocity, f0, 0.47f * P.fs, P.fs, modeBudget(model, P.quality),
           std::pow(4.f, 2.f * P.decay - 1.f), tilt, beat * org.keySpread(note) * v.spread, org.wear(),
-          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, false, false, 0.f, 0.f, 0.f, 0.f, 0.f};
+          org.keyDecay(note) * v.decay, 0.f, 0.f, 0.f, false, false, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+    c.rubHeight = clampf(0.08f + 8.f * v.position, 0.f, 0.5f);
     // where the object sits (a set of bells / bowls / stones laid out), and this note's own lean
     c.pan = clampf(0.18f * std::tanh((note - 64.f) / 20.f) + 0.08f * org.keyGauss(note, 7u) + v.pan, -0.5f, 0.5f);
     // strike angle on circular objects (the organic position moves it: the doublets are excited differently)
-    c.thetaS = 0.1f * org.keyGauss(note, 30u) + 6.f * v.position;
+    c.thetaS = 0.1f * org.keyGauss(note, 30u) + 2.f * v.position;
     c.thetaRub = 0.6f + 0.2f * org.keyGauss(note, 31u);
     const RubSpec* R = rubSpec(model);
     c.rubRing = R->kind == kRubFixed;
@@ -689,7 +695,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
         } break;
         case kTamTam: {
             const float T0 = clampf(45.f * std::pow(f0 / 50.f, -0.5f), 10.f, 90.f);
-            const float rs = clampf(natural(P.position, 0.05f, 0.35f, 0.9f) + 2.f * v.position, 0.f, 0.97f);
+            const float rs = clampf(natural(P.position, 0.05f, 0.35f, 0.9f) + 1.f * v.position, 0.f, 0.97f);
             designFreePlate(c, 0, rs, 0.004f, 0.006f, T0, 0.7f, false);
             addNonlinear(c, 1.5e-3f, 0.02f + 4.f * P.bloom * P.bloom);
             addBands(c, 6, 1.5f, T0, 0.7f, M.bandKappa);
@@ -731,7 +737,8 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
                                         : clampf(25.f / f0, 0.03f, 0.3f);
     const float g = P.grip;
     S.muD = R->muD;
-    S.muS = R->muD + (R->muS - R->muD) * (0.4f + 1.2f * g);
+    // the note's own grip (a drier or wetter finger, more or less rosin)
+    S.muS = R->muD + (R->muS - R->muD) * (0.4f + 1.2f * g) * clampf(1.f + 5.f * v.brightness, 0.6f, 1.4f);
     S.v0 = R->v0;
     S.serialK = R->serialK;
     S.serialR = R->serialR;

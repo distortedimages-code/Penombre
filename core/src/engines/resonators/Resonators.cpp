@@ -102,6 +102,7 @@ void Resonators::prepare(double sampleRate, int maxBlock) {
     handF_.prepare(fs_, 0.25f, seed_ ^ 0x0F0Fu);
     prepared_ = true;
     reset();
+    snapOutput();
 }
 
 void Resonators::reset() {
@@ -176,8 +177,20 @@ int Resonators::pickVoice() {
     return best;
 }
 
+void Resonators::snapOutput() {
+    const float width = clampf(p_[kWidth] * 0.01f, 0.f, 1.f), dist = clampf(p_[kDistance] * 0.01f, 0.f, 1.f);
+    level_ = levelTarget_;
+    side_ = 1.5f * width;
+    lpA_ = 1.f - std::exp(-kTwoPi * std::min(20000.f * std::pow(0.2f, dist), 0.45f * fs_) / fs_);
+    distGain_ = 1.f - 0.3f * dist;
+    lpL_ = lpR_ = 0.f;
+    dcL_.reset();
+    dcR_.reset();
+}
+
 void Resonators::noteOn(float note, float velocity) {
     if (!prepared_) return;
+    if (isSilent()) snapOutput();   // the host skips process() while silent: the output settings take effect now
     velocity = clampf(velocity, 0.f, 1.f);
     const float life = organic_.life();
     NoteVariation v = organic_.note(note, velocity);
@@ -451,6 +464,7 @@ void Resonators::process(float* outL, float* outR, int numSamples) {
             any = true;
         }
         if (!any && tail_ < 1e-7f) {
+            snapOutput();   // at rest: the output settings take their values at once
             pos += n;
             continue;
         }

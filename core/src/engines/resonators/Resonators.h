@@ -104,6 +104,7 @@ private:
     void retuneSym();
     void processSym(const float* in, float* L, float* R, int n);
     float ringScale() const;
+    void snapOutput();
 
     float fs_ = 48000.f;
     bool prepared_ = false;
