@@ -19,7 +19,8 @@ int main() {
     std::vector<float> l(256), r(256);
     auto idx = [&](const char* id) { int i = e.paramIndex(id); if (i < 0) std::printf("missing %s\n", id); return i; };
     auto setPlain = [&](const char* id, float v) { int i = idx(id); e.setParamNorm(i, L.toNorm(i, v)); };
-    // the Lames engine (slot 4) declares its macros in Macros.cpp: "m_strike" moves hardness +0.4, dynamics +0.1
+    // the Lames engine (slot 4, "Mallets") declares its first layer with addLayer (Lames.cpp): "m_strike" (Mallet) moves
+    // hardness +0.4, dynamics +0.1 (normalised offsets at +100 %)
     setPlain("t2.mix.engine", 4);
     const int force = idx("t2.lames.hardness"), speed = idx("t2.lames.dynamics");
     auto nrm = [&](int i) { return L.toNorm(i, e.paramPlain(i)); };

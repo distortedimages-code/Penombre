@@ -1,20 +1,45 @@
-// Penombre — tests, measurements and renders for the "Lames" engine (uncommon tuned percussion and toys).
-//   g++ -std=c++17 -O2 -Wall -Wextra -I. -Icore/src tests/engines/test_lames.cpp core/src/engines/Lames.cpp
-//       core/src/engines/lames/*.cpp -o test_lames && ./test_lames [quick|valgrind|only <test>...]
-// Run from the repository root: writes renders/lames_*.wav (48 kHz) and the measurement tables docs/lames/*.csv; the
-// figures are drawn from those by tests/engines/plot_lames.py (the modal tables come from tests/engines/lames_modes.py).
+// Penombre — tests, measurements and renders for the "Lames" engine (UI: Mallets; tuned percussion).
+//   build/tools/penombre_test_lames [quick | valgrind | mp3 | only <test>...]      (run from the repository root)
+// Writes the measurement tables docs/lames/*.csv, WAV renders in build/lames_wav/ (48 kHz) and, with "mp3" (or
+// "only renders"), the demonstrations as MP3 in renders/lames_mp3/ (ffmpeg, 192 kb/s). Figures:
+// tests/engines/lames/plot_lames.py; modal tables: tests/engines/lames/lames_modes.py and lames_tuned_bars.py.
 #include <algorithm>
+#include <atomic>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
-#include "../../core/src/dsp/Oversampler.h"
-#include "../../core/src/engines/Lames.h"
-#include "../TestUtil.h"
+#include "../../../core/src/dsp/Oversampler.h"
+#include "../../../core/src/engines/Lames.h"
+#include "../../TestUtil.h"
+
+// ---- allocation counter (the audio thread must not allocate)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
+static std::atomic<long> gAllocs{0};
+static std::atomic<bool> gCountAllocs{false};
+void* operator new(std::size_t n) {
+    if (gCountAllocs.load(std::memory_order_relaxed)) gAllocs.fetch_add(1, std::memory_order_relaxed);
+    void* p = std::malloc(n ? n : 1);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+void* operator new[](std::size_t n) {
+    if (gCountAllocs.load(std::memory_order_relaxed)) gAllocs.fetch_add(1, std::memory_order_relaxed);
+    void* p = std::malloc(n ? n : 1);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -22,10 +47,11 @@ using namespace pnb;
 using namespace pnb::lames;
 using LA = Lames;
 
-const std::string kOut = "renders/";
+const std::string kOut = "build/lames_wav/";   // (ignored by git) MP3s: renders/lames_mp3/
+const std::string kMp3 = "renders/lames_mp3/";
 const std::string kDoc = "docs/lames/";
 int gFail = 0;
-bool gQuick = false, gValgrind = false;
+bool gQuick = false, gValgrind = false, gMp3 = false, gVerbose = std::getenv("LAMES_VERBOSE") != nullptr;
 
 #define CHECK(cond, ...)                \
     do {                                \
@@ -100,9 +126,22 @@ struct Rig {
     }
 };
 
+float peakOf(const std::vector<float>& L, const std::vector<float>& R, size_t a = 0, size_t b = (size_t)-1);
 void save(const std::string& name, const std::vector<float>& L, const std::vector<float>& R) {
     if (gValgrind) return;
+    if (std::system(("mkdir -p " + kOut).c_str()) != 0) return;
     pnbtest::writeWav(kOut + name, L, R, 48000);
+    if (gMp3) {
+        // the MP3 demonstrations are brought to a -6 dBFS peak (a plain gain: easier to compare by ear)
+        const float pk = std::max(peakOf(L, R), 1e-6f), g = std::pow(10.f, -6.f / 20.f) / pk;
+        std::vector<float> l2(L), r2(R);
+        for (size_t i = 0; i < l2.size(); ++i) { l2[i] *= g; r2[i] *= g; }
+        pnbtest::writeWav(kOut + "norm_" + name, l2, r2, 48000);
+        if (std::system(("mkdir -p " + kMp3).c_str()) != 0) return;
+        const std::string base = name.substr(0, name.size() - 4);
+        const std::string cmd = "ffmpeg -loglevel error -y -i '" + kOut + "norm_" + name + "' -codec:a libmp3lame -b:a 192k '" + kMp3 + base + ".mp3'";
+        if (std::system(cmd.c_str()) != 0) std::printf("  ffmpeg failed for %s\n", name.c_str());
+    }
     pnbtest::printStats(name.c_str(), L, R);
     const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
     CHECK(a.finite && b.finite, "%s not finite", name.c_str());
@@ -114,7 +153,7 @@ std::vector<float> mono(const std::vector<float>& L, const std::vector<float>& R
     for (size_t i = 0; i < L.size(); ++i) m[i] = 0.5f * (L[i] + R[i]);
     return m;
 }
-float peakOf(const std::vector<float>& L, const std::vector<float>& R, size_t a = 0, size_t b = (size_t)-1) {
+float peakOf(const std::vector<float>& L, const std::vector<float>& R, size_t a, size_t b) {
     float p = 0.f;
     b = std::min(b, L.size());
     for (size_t i = a; i < b; ++i) p = std::max(p, std::max(std::fabs(L[i]), std::fabs(R[i])));
@@ -216,23 +255,29 @@ double clickIndexDb(const std::vector<float>& x, double fromSec = 0.0) {
     return 10.0 * std::log10(best);
 }
 
-const char* kShort[kNumModels] = {"pianojouet", "glockenspiel", "celesta", "boite", "kalimba", "handpan",
-                                  "langues", "gender", "crotales", "verres"};
+const char* kShort[kNumModels] = {"toypiano", "glockenspiel", "celesta", "musicbox", "kalimba", "handpan",
+                                  "tonguedrum", "gender", "crotales", "glasses", "marimba", "vibraphone"};
 // a representative range per model (MIDI): low, middle, high
 const int kRange[kNumModels][3] = {{60, 72, 89}, {79, 91, 108}, {60, 79, 103}, {72, 86, 100}, {60, 71, 88},
-                                   {50, 62, 77}, {55, 67, 81}, {55, 64, 76}, {84, 96, 108}, {67, 76, 88}};
+                                   {50, 62, 77}, {55, 67, 81}, {55, 64, 76}, {84, 96, 108}, {67, 76, 88},
+                                   {36, 60, 96}, {53, 65, 89}};
 
 // ===========================================================================
 void testParams() {
     std::printf("\n== Parameters\n");
     ParamLayout lay;
     auto P = pnbtest::defaultParams(LA::addParams, lay, "t1.lames.");
-    CHECK((int)P.size() == LA::kNumParams, "param count %zu vs enum %d", P.size(), LA::kNumParams);
-    const char* ids[LA::kNumParams] = {"model", "modelb", "blend", "blendmode", "exciter", "hardness", "position", "dynamics",
-                                       "variation", "damper", "shape", "decay", "hfdamp", "detune", "beat", "nonlin", "modes",
-                                       "body", "resonator", "resotune", "buzz", "mech", "sympathy", "width", "proximity",
-                                       "voices"};
-    for (int i = 0; i < LA::kNumParams && i < lay.size(); ++i) {
+    // the detail parameters (Param enum), then the six macros of the first layer
+    CHECK((int)P.size() == LA::kNumParams + 6, "param count %zu vs enum %d + 6 macros", P.size(), LA::kNumParams);
+    const char* ids[LA::kNumParams] = {"model", "modelb", "blend", "blendmode", "octave", "exciter", "hardness", "position",
+                                       "dynamics", "roll", "shape", "decay", "hfdamp", "detune", "beat", "nonlin", "modes",
+                                       "damper", "pedal", "body", "resonator", "resotune", "buzz", "mech", "sympathy",
+                                       "motor", "motorspeed", "width", "proximity", "level", "voices", "life", "wear"};
+    for (int i = 0; i < lay.size(); ++i) {
+        if (i >= LA::kNumParams) {
+            CHECK(lay.def(i).id.rfind("t1.lames.m_", 0) == 0 && lay.def(i).primary >= 0, "macro %d: %s", i, lay.def(i).id.c_str());
+            continue;
+        }
         const std::string want = std::string("t1.lames.") + ids[i];
         CHECK(lay.def(i).id == want, "param %d is %s, enum expects %s", i, lay.def(i).id.c_str(), want.c_str());
         size_t chars = 0;  // UTF-8 characters
@@ -241,6 +286,14 @@ void testParams() {
     }
     CHECK(lay.def(LA::kModel).choices.size() == (size_t)kNumModels, "model choices");
     CHECK(lay.def(LA::kModelB).choices.size() == (size_t)kNumModels + 1, "model B choices");
+    int primary = 0;
+    for (int i = 0; i < lay.size(); ++i) primary += lay.def(i).primary >= 0;
+    CHECK(primary == 8 && lay.def(LA::kModel).primary == 0, "first layer: %d primary controls, model in slot %d", primary,
+          lay.def(LA::kModel).primary);
+    // English names in the interface (no accents but the instrument names: Gendèr)
+    for (int i = 0; i < lay.size(); ++i)
+        for (unsigned char ch : lay.def(i).name) CHECK(ch < 0x80, "non-English name %s", lay.def(i).name.c_str());
+    for (const auto& c : lay.def(LA::kModel).choices) std::printf("  model: %s\n", c.c_str());
     std::printf("  %d parameters, %d models, %d exciters\n", (int)P.size(), kNumModels, (int)kNumExciters);
 }
 
@@ -274,7 +327,7 @@ void testContactCore() {
             Rng rng(1);
             for (int b = 0; b < (int)(0.02f * fs) / 64; ++b) {
                 std::fill(L.begin(), L.end(), 0.f);
-                vo.render(64, VoiceBus{L.data(), R.data(), F.data(), V.data()}, rng);
+                vo.render(64, VoiceBus{L.data(), R.data(), F.data(), V.data()});
             }
             const double mst = (double)m * M / (m + M);
             const double T = 2.9432 * std::pow(1.25 * mst / K, 0.4) * std::pow((double)v, -0.2);
@@ -404,19 +457,24 @@ void testRatios() {
 }
 
 // ---------------------------------------------------------------------------
-struct NoteRes { float peak; double pitch, peakF; };
+struct NoteRes { float peak; double pitch, peakF, target; };
+/// One note, Life 0 (no per-note variation) and Wear 0 (a new instrument: its keys still carry their small tuning
+/// errors, sigma 0.6 cent; the target is the pitch the engine designed for that key).
 NoteRes playOne(int model, float note, float vel, double secs, std::vector<float>* outL = nullptr, std::vector<float>* outR = nullptr,
                 std::function<void(Rig&)> setup = nullptr) {
     Rig rig(1);
     rig.P[LA::kModel] = (float)model;
-    rig.P[LA::kVariation] = 0.f;
+    rig.P[LA::kLife] = 0.f;
+    rig.P[LA::kWear] = 0.f;
     if (setup) setup(rig);
+    rig.eng.setParams(rig.P.data());
+    const double target = rig.eng.designedPitch(note);
     rig.on(0.0, note, vel);
     std::vector<float> L, R;
     rig.render(secs, L, R);
-    NoteRes r{peakOf(L, R), 0.0, 0.0};
+    NoteRes r{peakOf(L, R), 0.0, 0.0, target};
     const auto m = mono(L, R);
-    const double f0 = midiToHz(note);
+    const double f0 = midiToHz((float)target);
     const size_t a = (size_t)(0.15 * 48000), n = (size_t)std::min<double>(0.8 * 48000, (double)m.size() - a);
     // perceived pitch: subharmonic summation, then the centroid of the fundamental region (doublets heard at their mean)
     const double shs = perceivedPitch(m, a, n, f0, 48000.0);
@@ -439,7 +497,7 @@ void testPitch() {
             for (int fr = 0; fr < (gQuick ? 1 : 3); ++fr) {
                 const float note = (float)kRange[m][k] + fracs[fr];
                 const NoteRes r = playOne(m, note, 0.8f, 2.0, nullptr, nullptr, [](Rig& rig) { rig.P[LA::kBeat] = 0.f; });
-                const double f0 = midiToHz(note);
+                const double f0 = midiToHz((float)r.target);
                 const double cp = cents(r.pitch, f0), cf = cents(r.peakF, f0);
                 worstP = std::max(worstP, std::fabs(cp));
                 worstF = std::max(worstF, std::fabs(cf));
@@ -562,7 +620,7 @@ float contactOf(int model, int exc, float hard, float vel, float note, float* pe
     rig.P[LA::kModel] = (float)model;
     rig.P[LA::kExciter] = (float)exc;
     rig.P[LA::kHardness] = hard;
-    rig.P[LA::kVariation] = 0.f;
+    rig.P[LA::kLife] = 0.f;
     rig.on(0.0, note, vel);
     float ct = 0.f, pf = 0.f;
     rig.hook = [&](double t, LA& e) {
@@ -653,7 +711,7 @@ void testBlends() {
         rig.P[LA::kModelB] = (float)(kGlock + 1);
         rig.P[LA::kBlend] = blend;
         rig.P[LA::kBlendMode] = (float)mode;
-        rig.P[LA::kVariation] = 0.f;
+        rig.P[LA::kLife] = 0.f;
         rig.P[LA::kExciter] = (float)kWood;  // the same striker for every case
         rig.on(0.0, note, 0.8f);
         rig.hook = [&](double t, LA& e) {
@@ -853,7 +911,7 @@ void testClicks() {
             Rig rig(1);
             rig.P[LA::kModel] = (float)m;
             rig.P[LA::kVoices] = 1.f;
-            rig.P[LA::kVariation] = 0.f;
+            rig.P[LA::kLife] = 0.f;
             rig.P[LA::kBuzz] = 0.f;
             rig.P[LA::kSympathy] = 0.f;
             rig.P[LA::kBody] = 0.f;   // shared parts: keep the two renders' notes independent
@@ -871,9 +929,12 @@ void testClicks() {
         std::vector<float> d(a.size());
         for (size_t i = 0; i < a.size(); ++i) d[i] = a[i] - b[i];
         const double ci = clickIndexDb(d, 0.1);
-        // control: the same tail cut dead at the steal (what a voice reset would do): the detector must see it
+        // control: the same tail cut dead at the steal (what a voice reset would do), at its largest sample of the next
+        // millisecond (not at a zero crossing): the detector must see it
         std::vector<float> cut = d;
-        for (size_t i = (size_t)(0.15 * 48000) + 7; i < cut.size(); ++i) cut[i] = 0.f;
+        size_t at = (size_t)(0.15 * 48000);
+        for (size_t i = at; i < at + 48; ++i) if (std::fabs(d[i]) > std::fabs(d[at])) at = i;
+        for (size_t i = at; i < cut.size(); ++i) cut[i] = 0.f;
         const double cc = clickIndexDb(cut, 0.1);
         std::printf("  %-16s stolen tail click index %.1f dB (the same tail cut dead: %.1f dB)\n", modelSpec(m).name, ci, cc);
         CHECK(ci < 12.0, "%s steal click %.1f dB", modelSpec(m).name, ci);
@@ -883,7 +944,7 @@ void testClicks() {
         Rig rig(1);
         rig.P[LA::kModel] = (float)m;
         rig.P[LA::kDamper] = 1.f;
-        rig.P[LA::kVariation] = 0.f;
+        rig.P[LA::kLife] = 0.f;
         rig.note(0.0, 0.5, (float)kRange[m][1], 1.f);
         std::vector<float> L, R;
         rig.render(1.2, L, R);
@@ -949,10 +1010,11 @@ void testFuzz() {
         e.allNotesOff(false);
         Instrument::LiveGesture g0;
         e.setLiveGesture(g0);
-        // the longest tails: Résonance 1 (T60 x 4) on a 20 s law: 80 s, 80 dB in 107 s
+        // the longest tails: Résonance 1 (T60 x 4) on a 20 s law: 80 s, 80 dB in 107 s; the sympathetic objects (at
+        // Sympathy 1) ring down to their own -150 dB threshold: up to ~180 s
         std::vector<float> zL((size_t)blk), zR((size_t)blk);
         int blocks = 0;
-        while (!e.isSilent() && blocks < (int)((gValgrind ? 1.0 : 150.0) * sr / blk)) {
+        while (!e.isSilent() && blocks < (int)((gValgrind ? 1.0 : 240.0) * sr / blk)) {
             std::fill(zL.begin(), zL.end(), 0.f);
             std::fill(zR.begin(), zR.end(), 0.f);
             e.process(zL.data(), zR.data(), blk);
@@ -960,7 +1022,9 @@ void testFuzz() {
             ++blocks;
         }
         const bool silent = e.isSilent() || gValgrind;
-        if (!finite || pk > 0.85f || std::fabs(dc) > 0.01 || !silent) {
+        // (the "DC" is the mean over 0.8 s: a loud low note at +12 dB Level is not centred over so short a window; the
+        // output itself goes through a DC blocker)
+        if (!finite || pk > 0.85f || std::fabs(dc) > 0.002 + 0.04 * pk || !silent) {
             ++bad;
             std::printf("  trial %d (sr %.0f): finite %d peak %.2f dc %.4f silent %d (A %d B %d, body %.1e) voices %d model %.0f/%.0f"
                         " blend %.2f decay %.2f buzz %.2f sym %.2f\n", tr, sr, finite, pk, dc, silent, (int)e.shared(0).silent(),
@@ -981,14 +1045,15 @@ void testFuzz() {
 // ---------------------------------------------------------------------------
 void testCpu() {
     std::printf("\n== CPU at 48 kHz host: 8 voices ringing (restruck every 0.4 s), best of 3 runs\n");
-    FILE* f = csv("cpu.csv", "cas,qualite,pourcent_coeur,pourcent_par_voix");
+    FILE* f = csv("cpu.csv", "cas,qualite,pourcent_coeur,pourcent_par_voix");  // (cpu_wasm.csv: bench_lames.cpp under node)
     struct Case { const char* name; int model, quality, modes; float blend; int bmode; };
     std::vector<Case> cases;
     for (int m = 0; m < kNumModels; ++m) cases.push_back({modelSpec(m).name, m, 1, 28, 0.f, 0});
-    cases.push_back({"Gendèr eco (1x)", kGender, 0, 28, 0.f, 0});
-    cases.push_back({"Gendèr 48 modes", kGender, 1, 48, 0.f, 0});
-    cases.push_back({"Parallèle gendèr x crotales", kGender, 1, 28, 0.5f, 0});
-    cases.push_back({"Morphose kalimba x boîte", kKalimba, 1, 28, 0.5f, 1});
+    cases.push_back({"Marimba eco (1x)", kMarimba, 0, 28, 0.f, 0});
+    cases.push_back({"Vibraphone eco (1x)", kVibraphone, 0, 28, 0.f, 0});
+    cases.push_back({"Vibraphone 48 modes", kVibraphone, 1, 48, 0.f, 0});
+    cases.push_back({"Parallel gender x crotales", kGender, 1, 28, 0.5f, 0});
+    cases.push_back({"Morph kalimba x music box", kKalimba, 1, 28, 0.5f, 1});
     for (const Case& c : cases) {
         double pct = 1e9;
         int active = 0;
@@ -999,6 +1064,8 @@ void testCpu() {
             rig.P[LA::kBlend] = c.blend;
             rig.P[LA::kBlendMode] = (float)c.bmode;
             rig.P[LA::kDecay] = 0.8f;  // long tails
+            rig.P[LA::kMotor] = c.model == kVibraphone ? 1.f : 0.f;  // (the motor updates the tubes every block)
+            rig.P[LA::kPedal] = 1.f;
             const int base = kRange[c.model][0];
             const int iv[8] = {0, 2, 4, 7, 9, 12, 14, 16};
             const double secs = gQuick ? 1.5 : 4.0;
@@ -1012,7 +1079,10 @@ void testCpu() {
         }
         std::printf("  %-30s q%d: %5.2f %% of a core (%.2f %% per voice), active %d\n", c.name, c.quality, pct, pct / 8.0, active);
         if (f) std::fprintf(f, "%s,%d,%.3f,%.3f\n", c.name, c.quality, pct, pct / 8.0);
-        if (c.quality == 1) CHECK(pct / 8.0 < 1.5, "%s: %.2f %% per voice", c.name, pct / 8.0);
+        // the requirement is for the default settings (28 modes, one object); a blend is two objects per note and 48 modes
+        // nearly doubles the modes: their own limits (the machine is shared: +-20 % between runs)
+        if (c.quality == 1)
+            CHECK(pct < (c.blend > 0.f ? 10.0 : (c.modes > 28 ? 7.0 : 5.0)), "%s: %.2f %% of a core for 8 voices", c.name, pct);
     }
     if (f) std::fclose(f);
 }
@@ -1039,6 +1109,24 @@ void fft(std::vector<std::complex<double>>& a) {
             }
         }
     }
+}
+
+double centroid(const std::vector<float>& x, size_t a, size_t n, double sr, double fmax = 12000.0) {
+    std::vector<std::complex<double>> X(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double h = 0.5 - 0.5 * std::cos(2.0 * kPiD * (double)i / (double)(n - 1));
+        X[i] = a + i < x.size() ? h * (double)x[a + i] : 0.0;
+    }
+    fft(X);
+    double sw = 0.0, sf = 0.0;
+    for (size_t k = 2; k < n / 2; ++k) {
+        const double fr = (double)k * sr / (double)n;
+        if (fr > fmax) break;
+        const double m = std::abs(X[k]);
+        sw += m;
+        sf += m * fr;
+    }
+    return sw > 0.0 ? sf / sw : 0.0;
 }
 
 /// Spectrum of one note per model (middle of its range, velocity 0.8): power averaged over 4096-point Hann frames from
@@ -1077,6 +1165,337 @@ void testSpectra() {
                     midiToHz(note));
     }
     if (f) std::fclose(f);
+}
+
+// ---------------------------------------------------------------------------
+/// Level (dB) of a slowly varying envelope, 5 ms frames, of x band-passed at f (two RBJ band-passes, Q 8).
+std::vector<double> bandEnvelopeDb(const std::vector<float>& x, double f, double sr) {
+    Biquad b1, b2;
+    b1.set(Biquad::BandPass, (float)f, 8.f, 0.f, (float)sr);
+    b2.set(Biquad::BandPass, (float)f, 8.f, 0.f, (float)sr);
+    const size_t F = (size_t)(0.005 * sr);
+    std::vector<double> e;
+    double acc = 0.0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        const double y = b2.tick(b1.tick(x[i]));
+        acc += y * y;
+        if ((i + 1) % F == 0) { e.push_back(10.0 * std::log10(acc / (double)F + 1e-30)); acc = 0.0; }
+    }
+    return e;
+}
+/// Peak-to-peak (dB) of a dB envelope between frames a and b once its straight-line decay is removed, and the rate (Hz)
+/// of its oscillation (upward zero crossings of the residual).
+void modulation(const std::vector<double>& e, size_t a, size_t b, double& ppDb, double& rateHz) {
+    b = std::min(b, e.size());
+    double sx = 0, sy = 0, sxx = 0, sxy = 0;
+    const double n = (double)(b - a);
+    for (size_t i = a; i < b; ++i) { const double x = (double)i; sx += x; sy += e[i]; sxx += x * x; sxy += x * e[i]; }
+    const double k = (n * sxy - sx * sy) / (n * sxx - sx * sx), c = (sy - k * sx) / n;
+    double mn = 1e9, mx = -1e9;
+    int cross = 0;
+    double prev = 0.0;
+    size_t first = 0, last = 0;
+    for (size_t i = a; i < b; ++i) {
+        const double r = e[i] - (k * (double)i + c);
+        mn = std::min(mn, r);
+        mx = std::max(mx, r);
+        if (i > a && prev < 0.0 && r >= 0.0) { if (!cross) first = i; last = i; ++cross; }
+        prev = r;
+    }
+    ppDb = mx - mn;
+    (void)first; (void)last;
+    // rate: the strongest component of the residual between 0.3 and 15 Hz (DFT of the 200 Hz frame sequence)
+    double best = 0.0;
+    rateHz = 0.0;
+    for (double fr = 0.3; fr <= 15.0; fr += 0.01) {
+        double re = 0.0, im = 0.0;
+        for (size_t i = a; i < b; ++i) {
+            const double r = e[i] - (k * (double)i + c), ph = 2.0 * kPiD * fr * (double)i * 0.005;
+            re += r * std::cos(ph);
+            im += r * std::sin(ph);
+        }
+        if (re * re + im * im > best) { best = re * re + im * im; rateHz = fr; }
+    }
+}
+/// Largest energy above 15 kHz in a 1 ms frame between two times (dB, arbitrary reference).
+double hfPeakDb(const std::vector<float>& x, double from, double to) {
+    Biquad h1, h2;
+    h1.set(Biquad::HighPass, 15000.f, 0.5412f, 0.f, 48000.f);
+    h2.set(Biquad::HighPass, 15000.f, 1.3066f, 0.f, 48000.f);
+    double acc = 0.0, best = 1e-30;
+    for (size_t i = 0; i < x.size(); ++i) {
+        const double h = h2.tick(h1.tick(x[i]));
+        acc += h * h;
+        if ((i + 1) % 48 == 0) {
+            const double t = (double)i / 48000.0;
+            if (t >= from && t < to) best = std::max(best, acc);
+            acc = 0.0;
+        }
+    }
+    return 10.0 * std::log10(best);
+}
+
+/// Marimba and vibraphone: contact times of their own mallets, the balance of the tuned partials, the tubes.
+void testMallets() {
+    std::printf("\n== Marimba and vibraphone: mallet contact, partials 1 : 4 : 10, tubes (velocity 0.8, Life 0)\n");
+    FILE* f = csv("marimba_vibraphone.csv", "modele,note,contact_dur0_ms,contact_dur05_ms,contact_dur1_ms,crete_dbfs,p4_db,p10_db,"
+                                            "t60_fond_sans_tube_s,t60_fond_avec_tube_s,gain_tube_db,attaque_centroide_hz");
+    for (int m : {(int)kMarimba, (int)kVibraphone}) {
+        const std::vector<int> notes = m == kMarimba ? std::vector<int>{36, 48, 60, 72, 84, 96} : std::vector<int>{53, 65, 77, 89};
+        for (int note : notes) {
+            float ct[3];
+            for (int k = 0; k < 3; ++k) ct[k] = contactOf(m, 0, 0.5f * (float)k, 0.8f, (float)note);
+            float rr[kMaxSet];
+            const int nr = modeRatios(m, midiToHz((float)note), 0.f, rr, kMaxSet);
+            float r4 = 4.f, r10 = 10.f;
+            for (int i = 0; i < nr; ++i) {
+                if (std::fabs(rr[i] - 4.f) < 0.15f) r4 = rr[i];
+                if (rr[i] > 9.f && rr[i] < 10.5f) r10 = rr[i];
+            }
+            double lv[2] = {0, 0}, t60[2] = {0, 0}, p4 = 0, p10 = 0, cen = 0;
+            float pk = 0.f;
+            for (int k = 0; k < 2; ++k) {
+                std::vector<float> L, R;
+                const double secs = m == kMarimba ? 5.0 : 14.0;
+                NoteRes r = playOne(m, (float)note, 0.8f, gQuick ? std::min(secs, 8.0) : secs, &L, &R, [&](Rig& g) {
+                    g.P[LA::kResonator] = k == 0 ? 0.f : 0.5f;
+                    g.P[LA::kSympathy] = 0.f;
+                    g.P[LA::kBody] = 0.f;
+                });
+                const auto mo = mono(L, R);
+                const double f0 = midiToHz((float)r.target);
+                lv[k] = db(dftMag(mo, 0, 9600, f0, 48000.0));
+                t60[k] = schroederT60(mo, f0, 48000.0);
+                if (k == 1) {
+                    pk = r.peak;
+                    const size_t a = 240, n = 4800;  // 5 .. 105 ms
+                    const double a1 = dftMag(mo, a, n, f0, 48000.0);
+                    p4 = db(dftMag(mo, a, n, f0 * r4, 48000.0) / a1);
+                    p10 = f0 * r10 < 20000.0 ? db(dftMag(mo, a, n, f0 * r10, 48000.0) / a1) : -99.0;
+                    cen = centroid(mo, 0, 4096, 48000.0);
+                }
+            }
+            std::printf("  %-10s %3d: contact %.2f / %.2f / %.2f ms (hardness 0 / 0.5 / 1), peak %5.1f dBFS, 4f %+5.1f dB, 10f %+5.1f dB"
+                        " (first 100 ms), T60 f1 %5.2f s alone -> %5.2f s with tube, tube %+4.1f dB, attack centroid %4.0f Hz\n",
+                        modelSpec(m).name, note, ct[0] * 1e3, ct[1] * 1e3, ct[2] * 1e3, db(pk), p4, p10, t60[0], t60[1], lv[1] - lv[0], cen);
+            if (f) std::fprintf(f, "%s,%d,%.3f,%.3f,%.3f,%.2f,%.2f,%.2f,%.3f,%.3f,%.2f,%.0f\n", kShort[m], note, ct[0] * 1e3, ct[1] * 1e3,
+                                ct[2] * 1e3, db(pk), p4, p10, t60[0], t60[1], lv[1] - lv[0], cen);
+            CHECK(ct[0] > ct[1] && ct[1] > ct[2], "%s %d: contact must shorten with hardness", modelSpec(m).name, note);
+            CHECK(t60[1] < t60[0], "%s %d: the tube must shorten the fundamental", modelSpec(m).name, note);
+            CHECK(lv[1] > lv[0], "%s %d: the tube must reinforce the fundamental", modelSpec(m).name, note);
+        }
+    }
+    if (f) std::fclose(f);
+}
+
+/// Vibraphone motor: amplitude modulation of the fundamental (through the tube), much less on the 4th partial (the
+/// bar radiates it directly): the colour changes with the tremolo. Motor off: no modulation.
+void testMotor() {
+    std::printf("\n== Vibraphone motor: tremolo depth on the fundamental and on 4 f1, rate (F4, pedal down)\n");
+    FILE* f = csv("moteur.csv", "vitesse_hz,profondeur_fond_db,profondeur_4f_db,vitesse_mesuree_hz,centroide_pp_pct");
+    for (float speed : {0.f, 2.f, 5.f, 9.f}) {
+        std::vector<float> L, R;
+        playOne(kVibraphone, 65.f, 0.8f, 4.0, &L, &R, [&](Rig& g) {
+            g.P[LA::kPedal] = 1.f;
+            g.P[LA::kMotor] = speed > 0.f ? 1.f : 0.f;
+            g.P[LA::kMotorSpeed] = speed > 0.f ? speed : 4.5f;
+            g.P[LA::kSympathy] = 0.f;
+            g.P[LA::kBody] = 0.f;
+        });
+        const auto mo = mono(L, R);
+        const double f0 = midiToHz(65.f);
+        double d1, r1, d4, r4;
+        modulation(bandEnvelopeDb(mo, f0, 48000.0), 200, 760, d1, r1);  // 1.0 .. 3.8 s
+        modulation(bandEnvelopeDb(mo, 4.0 * f0, 48000.0), 200, 500, d4, r4);
+        // centroid in 85 ms frames from 1 to 2.5 s
+        double cmin = 1e9, cmax = 0;
+        for (size_t a = 48000; a + 4096 < (size_t)(2.5 * 48000); a += 2048) {
+            const double c = centroid(mo, a, 4096, 48000.0, 6000.0);
+            cmin = std::min(cmin, c);
+            cmax = std::max(cmax, c);
+        }
+        const double cpp = 100.0 * (cmax - cmin) / (0.5 * (cmax + cmin));
+        std::printf("  motor %s %4.1f Hz: fundamental %5.1f dB p-p, 4 f1 %5.1f dB p-p, measured rate %5.2f Hz, centroid swing %4.1f %%\n",
+                    speed > 0.f ? "on " : "off", speed, d1, d4, r1, cpp);
+        if (f) std::fprintf(f, "%.1f,%.2f,%.2f,%.3f,%.2f\n", speed, d1, d4, r1, cpp);
+        if (speed == 0.f) CHECK(d1 < 1.0, "motor off: modulation %.2f dB", d1);
+        else {
+            CHECK(d1 > 4.0, "motor %.1f Hz: tremolo %.2f dB", speed, d1);
+            CHECK(d4 < 0.5 * d1, "motor %.1f Hz: the 4th partial must move less (%.2f vs %.2f dB)", speed, d4, d1);
+            CHECK(std::fabs(r1 / speed - 1.0) < 0.1, "motor %.1f Hz: measured rate %.2f Hz", speed, r1);
+        }
+    }
+    if (f) std::fclose(f);
+}
+
+/// Damper and pedal: released notes are damped unless the pedal is down; lifting the pedal damps what still rings.
+void testPedal() {
+    std::printf("\n== Damper and pedal (vibraphone F4, Damper 1)\n");
+    const double f0 = midiToHz(65.f);
+    double t60[2];
+    for (int k = 0; k < 2; ++k) {
+        std::vector<float> L, R;
+        playOne(kVibraphone, 65.f, 0.8f, 4.0, &L, &R, [&](Rig& g) {
+            g.P[LA::kDamper] = 1.f;
+            g.P[LA::kPedal] = (float)k;
+            g.P[LA::kSympathy] = 0.f;
+            g.off(0.3, 65.f);
+        });
+        const auto mo = mono(L, R);
+        std::vector<float> tail(mo.begin() + (long)(0.35 * 48000), mo.end());
+        t60[k] = schroederT60(tail, f0, 48000.0);
+    }
+    // pedal down for 1.5 s, then released: the ringing note stops
+    std::vector<float> L, R;
+    Rig rig(1);
+    rig.P[LA::kModel] = (float)kVibraphone;
+    rig.P[LA::kDamper] = 1.f;
+    rig.P[LA::kPedal] = 1.f;
+    rig.P[LA::kSympathy] = 0.f;
+    rig.note(0.0, 0.2, 65.f, 0.8f);
+    rig.param(1.5, LA::kPedal, 0.f);
+    rig.render(3.0, L, R);
+    const auto mo = mono(L, R);
+    const double before = db(peakOf(L, R, (size_t)(1.3 * 48000), (size_t)(1.5 * 48000)));
+    const double after = db(peakOf(L, R, (size_t)(2.0 * 48000), (size_t)(2.2 * 48000)));
+    const double ci = clickIndexDb(mo, 1.2);
+    std::printf("  T60 after the note-off: pedal up %.2f s, pedal down %.2f s; pedal released while ringing: %.1f dB within 0.5 s,"
+                " click index %.1f dB\n", t60[0], t60[1], before - after, ci);
+    CHECK(t60[0] > 0.0 && t60[0] < 0.6 && t60[1] > 5.0, "pedal: %.2f / %.2f s", t60[0], t60[1]);
+    CHECK(before - after > 30.0, "pedal release damps (%.1f dB)", before - after);
+    CHECK(ci < 12.0, "pedal release click %.1f dB", ci);
+}
+
+/// Roll: a held note is struck again and again by two mallets (Roll), each stroke a little different.
+void testRoll() {
+    std::printf("\n== Roll (marimba C4 held 2 s)\n");
+    for (float roll : {0.25f, 0.75f}) {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        rig.P[LA::kRoll] = roll;
+        int strikes = 0;
+        rig.hook = [&](double, LA& e) {
+            const int pv = e.poolIndexOf(60.f);
+            if (pv >= 0) strikes = std::max(strikes, e.poolVoice(pv).contactCount());
+        };
+        rig.note(0.0, 2.0, 60.f, 0.7f);
+        std::vector<float> L, R;
+        rig.render(3.0, L, R);
+        const double expect = 2.0 * (4.0 + 14.0 * roll);
+        // every stroke is an impact (wide-band by nature): none may be harsher than the first, played as a note-on
+        const auto mo = mono(L, R);
+        const double first = hfPeakDb(mo, 0.0, 0.02), rest = hfPeakDb(mo, 0.05, 2.0);
+        std::printf("  Roll %.2f: %d strokes in 2 s (nominal %.0f), peak %.1f dBFS, strongest stroke above 15 kHz %+.1f dB re the"
+                    " first\n", roll, strikes, expect + 1.0, db(peakOf(L, R)), rest - first);
+        CHECK(std::fabs((double)strikes - expect - 1.0) < 0.2 * expect + 2.0, "roll strokes %d vs %.0f", strikes, expect);
+        CHECK(peakOf(L, R) < 0.5f, "roll peak");
+        CHECK(rest - first < 6.0, "roll stroke harsher than a note-on (%.1f dB)", rest - first);
+    }
+}
+
+/// Octave (transposing instruments): exact.
+void testOctave() {
+    std::printf("\n== Octave\n");
+    const NoteRes r = playOne(kGlock, 72.f, 0.8f, 1.5, nullptr, nullptr, [](Rig& g) { g.P[LA::kOctave] = 2.f; });
+    std::printf("  glockenspiel, key C5, Octave +2: fundamental %.2f Hz (C7 %.2f Hz, designed %+.2f cents)\n", r.peakF, midiToHz(96.f),
+                100.0 * (r.target - 96.0));
+    CHECK(std::fabs(cents(r.peakF, midiToHz((float)r.target))) < 1.0 && std::fabs(r.target - 96.0) < 0.05, "octave");
+}
+
+/// 8 identical notes: different notes of the same instrument at Life 50 %, identical at Life 0.
+void testOrganic() {
+    std::printf("\n== Organic: 8 identical notes (middle of the range, velocity 0.7, damped after 1.2 s)\n");
+    FILE* f = csv("organique.csv", "modele,life,centroide_hz,centroide_ecart_pct,hauteur_ecart_cents,difference_max_db");
+    for (int m = 0; m < kNumModels; ++m) {
+        for (float life : {50.f, 0.f}) {
+            Rig rig(1);
+            rig.P[LA::kModel] = (float)m;
+            rig.P[LA::kLife] = life;
+            rig.P[LA::kDamper] = 1.f;
+            rig.P[LA::kSympathy] = 0.f;
+            rig.P[LA::kBuzz] = 0.f;     // (the rattling parts are chaotic: never twice the same)
+            rig.P[LA::kBody] = 0.f;     // (the shared body keeps the previous notes' motion)
+            rig.P[LA::kMech] = 0.f;
+            const float note = (float)kRange[m][1];
+            const double gap = 3.5;
+            for (int i = 0; i < 8; ++i) rig.note(0.2 + gap * i, 1.2, note, 0.7f);
+            // every note from rest: the previous one's undamped modes (nodes under the damper) are silenced first
+            int done = 0;
+            rig.hook = [&](double t, LA& e) {
+                if (done < 8 && t > 0.2 + gap * done - 0.05) { if (done > 0) e.allNotesOff(true); ++done; }
+            };
+            std::vector<float> L, R;
+            rig.render(0.2 + gap * 8, L, R);
+            const auto x = mono(L, R);
+            std::vector<double> cen, pit;
+            std::vector<std::vector<float>> seg;
+            const double f0 = midiToHz(note);
+            for (int i = 0; i < 8; ++i) {
+                const size_t a = (size_t)std::llround((0.2 + gap * i) * 48000.0);
+                cen.push_back(centroid(x, a, 16384, 48000.0));
+                pit.push_back(cents(centroidFreq(x, a + 4800, 24000, peakFreq(x, a + 4800, 24000, f0, 48000.0, 40.0), 48000.0, 20.0), f0));
+                seg.emplace_back(x.begin() + (long)a, x.begin() + (long)(a + (size_t)(0.6 * 48000)));
+            }
+            auto stdev = [](const std::vector<double>& v) {
+                double mu = 0, s2 = 0;
+                for (double a : v) mu += a;
+                mu /= (double)v.size();
+                for (double a : v) s2 += (a - mu) * (a - mu);
+                return std::make_pair(mu, std::sqrt(s2 / (double)(v.size() - 1)));
+            };
+            const auto c = stdev(cen), p = stdev(pit);
+            double maxDiff = 0.0, ref = 0.0;
+            for (float v : seg[0]) ref = std::max(ref, (double)std::fabs(v));
+            for (int i = 1; i < 8; ++i)
+                for (size_t k = 0; k < seg[0].size(); ++k) maxDiff = std::max(maxDiff, (double)std::fabs(seg[(size_t)i][k] - seg[0][k]));
+            const double cpct = 100.0 * c.second / c.first;
+            if (gVerbose) { for (double v : cen) std::printf(" %.0f", v); std::printf("\n"); }
+            std::printf("  %-12s Life %3.0f%%: centroid %6.0f Hz, std %5.2f %%, pitch std %5.2f ct, max sample difference %6.1f dB re peak\n",
+                        modelSpec(m).name, life, c.first, cpct, p.second, db(maxDiff / std::max(ref, 1e-9)));
+            if (f) std::fprintf(f, "%s,%.0f,%.0f,%.3f,%.3f,%.1f\n", kShort[m], life, c.first, cpct, p.second, db(maxDiff / std::max(ref, 1e-9)));
+            if (life > 0.f) {
+                CHECK(p.second < 2.0, "%s pitch std %.2f ct", modelSpec(m).name, p.second);
+                CHECK(cpct >= 1.0 && cpct <= 3.0, "%s centroid std %.2f %%", modelSpec(m).name, cpct);
+            } else {
+                CHECK(maxDiff / std::max(ref, 1e-9) < 1e-3, "%s: Life 0 notes differ (%.1f dB)", modelSpec(m).name, db(maxDiff / ref));
+            }
+        }
+    }
+    if (f) std::fclose(f);
+}
+
+/// Real time: no allocation on the audio thread.
+void testAllocations() {
+    std::printf("\n== Real time: no allocation in setParams / noteOn / noteOff / noteExpression / process\n");
+    long total = 0;
+    for (int m = 0; m < kNumModels; ++m) {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)m;
+        rig.P[LA::kMotor] = 1.f;
+        rig.P[LA::kRoll] = (float)(m % 2) * 0.4f;
+        rig.eng.setParams(rig.P.data());
+        std::vector<float> L(64), R(64);
+        gAllocs = 0;
+        gCountAllocs = true;
+        for (int b = 0; b < 3000; ++b) {
+            if (b % 97 == 0) rig.eng.noteOn(48.f + (float)(b % 31), 0.8f);
+            if (b % 97 == 50) rig.eng.noteOff(48.f + (float)((b - 50) % 31));
+            if (b % 31 == 0) rig.eng.noteExpression(48.f, 0.5f, 0.7f, 0.3f);
+            if (b % 500 == 0) { rig.P[LA::kPedal] = (float)((b / 500) % 2); rig.eng.setParams(rig.P.data()); }
+            if (b == 1000) {
+                const float ch[3] = {60.f, 63.86f, 67.02f}, sc[7] = {60, 62, 64, 65, 67, 69, 71};
+                rig.eng.setHarmonyPitches(ch, 3, sc, 7, 12.f);
+            }
+            std::fill(L.begin(), L.end(), 0.f);
+            std::fill(R.begin(), R.end(), 0.f);
+            rig.eng.process(L.data(), R.data(), 64);
+        }
+        gCountAllocs = false;
+        total += gAllocs.load();
+        if (gAllocs.load()) std::printf("  %-12s %ld allocations\n", modelSpec(m).name, gAllocs.load());
+    }
+    std::printf("  %ld allocations on the audio thread (12 models, 3000 blocks each)\n", total);
+    CHECK(total == 0, "%ld allocations on the audio thread", total);
 }
 
 // ---------------------------------------------------------------------------
@@ -1130,65 +1549,138 @@ std::vector<Ph> phrase(int kind, int root, double beat) {
 }
 
 void renders() {
-    std::printf("\n== Renders (renders/lames_*.wav, 48 kHz)\n");
+    std::printf("\n== Demonstrations (build/lames_wav/*.wav, 48 kHz; MP3 in renders/lames_mp3/ with \"mp3\")\n");
+    const int chord[3] = {9, 0, 4}, scale[7] = {9, 11, 0, 2, 4, 5, 7};  // A minor
+    auto harmony = [&](Rig& rig) {
+        auto sent = std::make_shared<bool>(false);
+        rig.hook = [sent, chord, scale](double, LA& e) { if (!*sent) { e.setHarmony(chord, 3, scale, 7); *sent = true; } };
+    };
+    // marimba range: C2 .. C7 by fifths and fourths, each note left to ring, then a fast scale down the instrument
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        harmony(rig);
+        const int notes[] = {36, 43, 48, 55, 60, 67, 72, 79, 84, 91, 96};
+        double t = 0.05;
+        for (int n : notes) { rig.note(t, 0.5, (float)n, 0.72f); t += n < 60 ? 1.1 : 0.7; }
+        t += 0.6;
+        for (int k = 0; k < 22; ++k) {
+            static const int deg[7] = {0, 2, 3, 5, 7, 8, 10};
+            const int n = 93 - 12 * (k / 7) - (11 - deg[6 - k % 7] ) + 1;
+            rig.note(t, 0.12, (float)n, 0.6f + 0.1f * (float)(k % 2));
+            t += 0.11;
+        }
+        std::vector<float> L, R;
+        rig.render(t + 3.0, L, R);
+        save("demo_marimba_range_c2_c7.wav", L, R);
+    }
+    // marimba mallets: the same phrase with soft, medium and hard mallets (Hardness 0.1, 0.5, 0.9)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        harmony(rig);
+        const float hard[3] = {0.1f, 0.5f, 0.9f};
+        for (int i = 0; i < 3; ++i) {
+            const double t0 = 0.05 + 4.0 * i;
+            rig.param(t0 - 0.01, LA::kHardness, hard[i]);
+            for (int n : {45, 52, 57}) rig.note(t0, 1.0, (float)n, 0.65f);
+            const int mel[6] = {72, 71, 69, 64, 67, 69};
+            for (int k = 0; k < 6; ++k) rig.note(t0 + 0.9 + 0.38 * k, 0.3, (float)mel[k], 0.7f);
+        }
+        std::vector<float> L, R;
+        rig.render(13.5, L, R);
+        save("demo_marimba_mallets_soft_medium_hard.wav", L, R);
+    }
+    // marimba roll: a held chord rolled slowly, then faster (Roll 0.25, 0.6)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        rig.P[LA::kHardness] = 0.25f;
+        harmony(rig);
+        rig.param(0.0, LA::kRoll, 0.25f);
+        for (int n : {45, 52, 60, 64}) rig.note(0.05, 3.2, (float)n, 0.6f);
+        rig.param(3.6, LA::kRoll, 0.6f);
+        for (int n : {41, 48, 57, 60, 65}) rig.note(3.7, 3.2, (float)n, 0.6f);
+        std::vector<float> L, R;
+        rig.render(8.5, L, R);
+        save("demo_marimba_roll.wav", L, R);
+    }
+    // vibraphone: motor off, slow (2.5 Hz), fast (7 Hz), pedal down; then pedal up (notes damped at release)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kVibraphone;
+        rig.P[LA::kPedal] = 1.f;
+        rig.P[LA::kDamper] = 0.9f;
+        harmony(rig);
+        const float speed[3] = {0.f, 2.5f, 7.f};
+        for (int i = 0; i < 3; ++i) {
+            const double t0 = 0.05 + 4.5 * i;
+            rig.param(t0 - 0.02, LA::kMotor, speed[i] > 0.f ? 1.f : 0.f);
+            if (speed[i] > 0.f) rig.param(t0 - 0.02, LA::kMotorSpeed, speed[i]);
+            rig.param(t0 - 0.03, LA::kPedal, 0.f);   // the pedal is lifted between the chords ...
+            rig.param(t0 - 0.01, LA::kPedal, 1.f);   // ... and pressed again
+            for (int n : {57, 64, 67, 72}) rig.note(t0, 0.4, (float)n, 0.6f);
+            rig.note(t0 + 2.0, 0.4, 76.f, 0.62f);
+            rig.note(t0 + 2.6, 0.4, 74.f, 0.55f);
+        }
+        rig.param(13.6, LA::kPedal, 0.f);
+        rig.param(13.6, LA::kMotor, 0.f);
+        const int mel[8] = {69, 72, 76, 74, 72, 71, 72, 69};
+        for (int k = 0; k < 8; ++k) rig.note(13.7 + 0.35 * k, 0.22, (float)mel[k], 0.65f);
+        std::vector<float> L, R;
+        rig.render(18.5, L, R);
+        save("demo_vibraphone_motor_off_slow_fast_then_pedal_up.wav", L, R);
+    }
+    // organic: the same note 8 times at Life 50 %, then 8 times at Life 0 (marimba C4)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kMarimba;
+        for (int i = 0; i < 8; ++i) rig.note(0.05 + 0.55 * i, 0.3, 60.f, 0.7f);
+        rig.param(4.6, LA::kLife, 0.f);
+        for (int i = 0; i < 8; ++i) rig.note(4.8 + 0.55 * i, 0.3, 60.f, 0.7f);
+        std::vector<float> L, R;
+        rig.render(10.0, L, R);
+        save("demo_organic_8_notes_life50_then_life0.wav", L, R);
+    }
+    // wear 0 vs 100: a new instrument just tuned, then an old one (vibraphone, motor off, the same phrase)
+    {
+        Rig rig(1);
+        rig.P[LA::kModel] = (float)kVibraphone;
+        rig.P[LA::kPedal] = 0.7f;
+        rig.P[LA::kDamper] = 0.9f;
+        harmony(rig);
+        for (int w = 0; w < 2; ++w) {
+            const double t0 = 0.05 + 6.5 * w;
+            rig.param(t0 - 0.02, LA::kWear, w ? 100.f : 0.f);
+            const int mel[10] = {64, 67, 71, 72, 74, 72, 71, 67, 69, 64};
+            for (int k = 0; k < 10; ++k) rig.note(t0 + 0.42 * k, 0.35, (float)mel[k], 0.62f);
+            for (int n : {57, 60, 64}) rig.note(t0 + 4.3, 1.4, (float)n, 0.55f);
+        }
+        std::vector<float> L, R;
+        rig.render(13.5, L, R);
+        save("demo_wear_0_then_100.wav", L, R);
+    }
+    // a few of the other instruments, alone, on a short figure (Life 50 %)
     struct Demo { const char* name; int model, kind, root; double beat; std::function<void(Rig&)> setup; double secs; };
     const std::vector<Demo> demos = {
-        {"lames_pianojouet.wav", kToyPiano, 0, 67, 0.42, nullptr, 9.0},
-        {"lames_glockenspiel.wav", kGlock, 3, 84, 0.3, nullptr, 8.0},
-        {"lames_celesta.wav", kCelesta, 4, 72, 0.5, [](Rig& r) { r.P[LA::kDamper] = 0.6f; }, 9.0},
-        {"lames_boite.wav", kMusicBox, 3, 79, 0.36, nullptr, 9.0},
-        {"lames_kalimba.wav", kKalimba, 0, 60, 0.4, [](Rig& r) { r.P[LA::kBuzz] = 0.45f; }, 9.0},
-        {"lames_handpan.wav", kHandpan, 2, 50, 0.42, nullptr, 9.5},
-        {"lames_langues.wav", kTongue, 2, 55, 0.5, nullptr, 10.0},
-        {"lames_gender.wav", kGender, 1, 62, 0.45, [](Rig& r) { r.P[LA::kDamper] = 0.6f; }, 9.0},
-        {"lames_crotales.wav", kCrotales, 4, 84, 0.6, nullptr, 10.0},
-        {"lames_verres.wav", kGlasses, 4, 67, 0.6, nullptr, 10.0},
-        // blends
-        {"lames_melange_pianojouet_glock.wav", kToyPiano, 0, 67, 0.42,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kGlock + 1); r.P[LA::kBlend] = 0.5f; }, 9.0},
-        {"lames_melange_kalimba_boite_morph.wav", kKalimba, 3, 72, 0.4,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kMusicBox + 1); r.P[LA::kBlend] = 0.5f; r.P[LA::kBlendMode] = 1.f; }, 9.0},
-        {"lames_melange_handpan_langues.wav", kHandpan, 2, 50, 0.42,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kTongue + 1); r.P[LA::kBlend] = 0.4f; }, 9.5},
-        {"lames_melange_gender_crotales.wav", kGender, 1, 62, 0.45,
-         [](Rig& r) { r.P[LA::kModelB] = (float)(kCrotales + 1); r.P[LA::kBlend] = 0.35f; r.P[LA::kDamper] = 0.5f; }, 9.0},
+        {"demo_toypiano_lullaby.wav", kToyPiano, 0, 67, 0.42, nullptr, 8.0},
+        {"demo_gender_ombak.wav", kGender, 1, 62, 0.45, [](Rig& r) { r.P[LA::kDamper] = 0.6f; }, 8.5},
+        {"demo_handpan_groove.wav", kHandpan, 2, 50, 0.42, nullptr, 9.0},
+        {"demo_blend_kalimba_musicbox_morph.wav", kKalimba, 3, 72, 0.4,
+         [](Rig& r) { r.P[LA::kModelB] = (float)(kMusicBox + 1); r.P[LA::kBlend] = 0.5f; r.P[LA::kBlendMode] = 1.f; r.P[LA::kLevel] = -6.f; },
+         9.0},
     };
     for (const Demo& d : demos) {
         Rig rig(1);
         rig.P[LA::kModel] = (float)d.model;
         if (d.setup) d.setup(rig);
         for (const Ph& n : phrase(d.kind, d.root, d.beat)) rig.note(0.05 + n.t, n.dur, n.note, n.vel);
-        const int chord[3] = {0, 4, 7}, scale[5] = {0, 2, 4, 7, 9};
+        const int ch[3] = {0, 4, 7}, sc[5] = {0, 2, 4, 7, 9};
         bool sent = false;
-        rig.hook = [&](double, LA& e) { if (!sent) { e.setHarmony(chord, 3, scale, 5); sent = true; } };
+        rig.hook = [&](double, LA& e) { if (!sent) { e.setHarmony(ch, 3, sc, 5); sent = true; } };
         std::vector<float> L, R;
         rig.render(d.secs, L, R);
         save(d.name, L, R);
-    }
-    // the same note through the exciters (glockenspiel C6), and Forme sweeps
-    {
-        Rig rig(1);
-        rig.P[LA::kModel] = (float)kGlock;
-        const int ex[] = {kBrass, kPlastic, kRubber, kYarn, kWood};
-        for (int i = 0; i < 5; ++i) {
-            rig.param(0.01 + 1.2 * i, LA::kExciter, (float)ex[i]);
-            rig.note(0.02 + 1.2 * i, 1.0, 84.f, 0.8f);
-        }
-        std::vector<float> L, R;
-        rig.render(6.5, L, R);
-        save("lames_glock_maillets.wav", L, R);
-    }
-    {
-        Rig rig(1);
-        rig.P[LA::kModel] = (float)kGlock;
-        rig.P[LA::kExciter] = (float)kRubber;
-        for (int i = 0; i < 5; ++i) {
-            rig.param(0.01 + 1.2 * i, LA::kShape, -1.f + 0.5f * (float)i);
-            rig.note(0.02 + 1.2 * i, 1.0, 72.f, 0.8f);
-        }
-        std::vector<float> L, R;
-        rig.render(6.5, L, R);
-        save("lames_barre_forme.wav", L, R);
     }
 }
 
@@ -1227,11 +1719,14 @@ int main(int argc, char** argv) {
     pnb::ScopedNoDenormals nd;
     const struct { const char* n; void (*f)(); } tests[] = {
         {"params", testParams}, {"contact", testContactCore}, {"ratios", testRatios}, {"pitch", testPitch},
+        {"mallets", testMallets}, {"motor", testMotor}, {"pedal", testPedal}, {"roll", testRoll}, {"octave", testOctave},
+        {"organic", testOrganic}, {"alloc", testAllocations},
         {"levels", [] { testLevels(false); }}, {"calib", [] { testLevels(true); }}, {"decay", testDecay},
         {"sweep", testContactSweep}, {"energy", testEnergy}, {"blends", testBlends}, {"ombak", testOmbak}, {"buzz", testBuzz},
         {"nonlinear", testNonlinear}, {"damper", testDamper}, {"clicks", testClicks}, {"fuzz", testFuzz}, {"cpu", testCpu},
         {"renders", renders}, {"spectra", testSpectra}};
     if (argc > 2 && std::strcmp(argv[1], "only") == 0) {  // ./test_lames only <test> [<test>...]
+        gMp3 = true;
         for (int a = 2; a < argc; ++a)
             for (const auto& t : tests)
                 if (!std::strcmp(argv[a], t.n)) t.f();
@@ -1239,6 +1734,7 @@ int main(int argc, char** argv) {
         return gFail ? 1 : 0;
     }
     if (argc > 1 && std::strcmp(argv[1], "quick") == 0) gQuick = true;
+    if (argc > 1 && std::strcmp(argv[1], "mp3") == 0) gMp3 = true;
     if (argc > 1 && std::strcmp(argv[1], "valgrind") == 0) gValgrind = gQuick = true;
     testParams();
     if (gValgrind) {
@@ -1260,7 +1756,14 @@ int main(int argc, char** argv) {
     testBuzz();
     testNonlinear();
     testDamper();
+    testMallets();
+    testMotor();
+    testPedal();
+    testRoll();
+    testOctave();
+    testOrganic();
     testClicks();
+    testAllocations();
     testSpectra();
     renders();
     testFuzz();

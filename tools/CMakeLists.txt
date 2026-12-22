@@ -86,3 +86,11 @@ target_link_libraries(penombre_test_resonators PRIVATE penombre_core)
 if(NOT MSVC)
     target_compile_options(penombre_test_resonators PRIVATE -O2 -Wall -Wextra)
 endif()
+
+# "Lames" engine (UI: Mallets; marimba, vibraphone, glockenspiel ... docs/lames/README.md): tests, measurements and
+# renders (run from the repository root): build/tools/penombre_test_lames [quick | mp3 | only <test>...]
+add_executable(penombre_test_lames ../tests/engines/lames/test_lames.cpp)
+target_link_libraries(penombre_test_lames PRIVATE penombre_core)
+if(NOT MSVC)
+    target_compile_options(penombre_test_lames PRIVATE -O2 -Wall -Wextra)
+endif()

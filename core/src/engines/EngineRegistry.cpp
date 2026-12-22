@@ -24,7 +24,7 @@ const EngineDesc kEngines[kNumEngineTypes] = {
     desc<Strings>(),
     desc<Winds>(),
     desc<Voices>(),
-    EngineDesc{Lames::kId, Lames::kName, &Lames::addParams, &make<Lames>, nullptr},
+    desc<Lames>(),
     desc<Resonators>(),
     desc<Electric>(),
     desc<Analog>(),

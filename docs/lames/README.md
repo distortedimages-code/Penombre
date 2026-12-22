@@ -1,215 +1,388 @@
-# Lames — modèles physiques de percussions accordées rares et de jouets
+# Lames (« Mallets ») — percussions accordées en modèles physiques
 
-Moteur n° 9 de Pénombre (`kId = "lames"`, `core/src/engines/Lames.*` et `core/src/engines/lames/`).
-Dix instruments rendus par **synthèse modale pilotée par la physique** : chaque note est un vrai objet (barre, tige,
-lame, langue, champ de tôle, disque, coupe de verre) dont les modes viennent de la théorie des poutres de Timoshenko
-(éléments finis) ou de mesures publiées, frappé ou pincé par un **contact non linéaire** (loi de puissance de Hertz /
-feutre, hystérésis de Hunt-Crossley) résolu sans itération avec un bilan d'énergie garanti. Autour de chaque objet :
-étouffoirs et mains, résonateurs d'air (tubes, boîtes, cavité de Helmholtz), caisse, grésillement (capsules qui
-décollent), objets sympathiques, mécanique. Deux instruments peuvent être **mélangés** physiquement.
+Emplacement n° 4 de Pénombre (`kId = "lames"`, affiché **Mallets**), `core/src/engines/Lames.*` et
+`core/src/engines/lames/`. Douze instruments rendus par **synthèse modale pilotée par la physique** : chaque note est
+un vrai objet (barre, tige, lame, langue, champ de tôle, disque, coupe de verre) dont les modes viennent de la théorie
+des poutres de Timoshenko (éléments finis) ou de mesures publiées, frappé ou pincé par un **contact non linéaire**
+(loi de puissance de Hertz / feutre, hystérésis de Hunt-Crossley) résolu sans itération avec un bilan d'énergie garanti.
+Autour de chaque objet : étouffoirs, pédale et mains, résonateurs d'air (tubes, boîtes, cavité de Helmholtz), caisse,
+grésillement, objets sympathiques, mécanique. Deux instruments peuvent être **mélangés** physiquement.
 
-Aucun échantillon : tout est calculé.
+Version de décembre 2026 (cahier des charges `docs/MOTEURS_V2.md`) :
+- **marimba** (palissandre, barres creusées 1 : 4 : 10) et **vibraphone** (aluminium, 1 : 4, moteur et disques,
+  pédale), tubes quart d'onde sous chaque barre, maillets de laine et de corde ;
+- **couche organique** (`organic/Organic.h`) : chaque note légèrement différente, chaque touche avec ses défauts ;
+- **première couche** à huit commandes (`addLayer`), noms anglais, paramètres `pedal`, `motor`, `motorspeed`, `roll`,
+  `octave`, `level`, `life`, `wear` ;
+- **16 presets** avec leurs effets de voix ; démonstrations et rendus des presets dans `renders/lames_mp3/`.
+
+Aucun échantillon : tout est calculé. **Je n'ai rien écouté** : tout ce qui suit est mesuré sur les rendus, estimé, ou
+repris de la littérature, et chaque chiffre dit lequel.
+
+| Fichier | Rôle |
+|---|---|
+| `Lames.h/.cpp` | l'instrument : paramètres, première couche, voix, couche organique, pédale, moteur, roulement |
+| `lames/LamesModels.*` | les objets : matériaux, géométrie, pertes, maillets, caisses ; `designSet()` |
+| `lames/LamesVoice.*` | un objet modal + contact quadratisé, tubes (et leurs disques), retard d'attaque |
+| `lames/LamesShared.*` | caisse, cavité, capsules, objets sympathiques (harmonie microtonale), mécanique |
+| `lames/LamesTables.cpp`, `LamesTunedTables.cpp` | tables modales générées (`lames_modes.py`, `lames_tuned_bars.py`) |
+| `lames/LamesPresets.cpp` | les 16 presets |
+| `tests/engines/lames/` | `test_lames.cpp` (cible `penombre_test_lames`), `bench_lames.cpp` (CPU WebAssembly), scripts Python |
 
 ---
 
 ## 1. Première couche (8 commandes) et réglages de détail
 
-La page *Macros* montre huit commandes ; tout le reste est dans les pages de détail.
-
 | Emplacement | Commande | Rôle |
 |---|---|---|
-| 1 | **Modèle** (`model`) | l'instrument |
-| 2 | **Mélange** (`blend`) | 0 = l'instrument seul … 1 = le modèle B seul (B = « Auto » : le partenaire naturel) |
-| 3 | **Frappe** (macro `m_strike`) | dureté du maillet / de l'ongle, dynamique, proximité du micro |
-| 4 | **Position** (`position`) | point de frappe ou de pincement (0,3 = l'endroit habituel du modèle) |
-| 5 | **Tenue** (macro `m_ring`) | résonance, amorti aigu, étouffoir, sympathie |
-| 6 | **Caisse** (macro `m_body`) | caisse, résonateurs, mécanique |
-| 7 | **Caractère** (macro `m_char`) | grésillement, battement, désaccord, couplage non linéaire |
-| 8 | **Espace** (macro `m_space`) | largeur stéréo, distance du micro |
+| 1 | **Model** (`model`) | l'instrument (12 choix) |
+| 2 | **Mallet** (macro `m_strike`) | dureté du maillet +0,4, dynamique +0,1, proximité +0,15 |
+| 3 | **Strike point** (`position`) | point de frappe (0,3 = l'endroit habituel du modèle) |
+| 4 | **Sustain** (macro `m_ring`) | résonance +0,4, amorti aigu −0,3, étouffoir −0,35, pédale +0,5, sympathie +0,2 |
+| 5 | **Resonators** (macro `m_body`) | tubes / cavité +0,45, caisse +0,4, mécanique +0,25 |
+| 6 | **Motion** (macro `m_motion`) | vitesse du moteur +0,45, battement +0,3, Life +0,3 |
+| 7 | **Character** (macro `m_char`) | Wear +0,4, grésillement +0,45, désaccord +0,2, couplage +0,3, forme +0,15 |
+| 8 | **Space** (macro `m_space`) | largeur +0,4, proximité −0,35 |
 
-Réglages de détail (identifiants `tN.lames.<id>`) :
+(Profondeurs : décalage normalisé à +100 %. `m_strike`, `m_ring` gardent leurs identifiants : scènes et tests.)
+
+Réglages de détail (`tN.lames.<id>`, valeurs 0..1 affichées en %) :
 
 | Section | id | Nom | Plage (défaut) | Effet physique |
 |---|---|---|---|---|
-| Modèle | `model` | Modèle | 10 choix (Glockenspiel) | l'objet, son matériau, sa géométrie, son excitateur, sa caisse |
-| | `modelb` | Modèle B | Auto + 10 (Auto) | second objet des mélanges |
-| | `blend` | Mélange | 0..1 (0) | poids des deux objets |
-| | `blendmode` | Type mélange | Parallèle / Morphose | deux objets sous un même contact / un objet intermédiaire |
-| Excitation | `exciter` | Excitateur | Auto, Laiton, Plastique, Caoutchouc, Laine, Feutre, Bois, Doigt, Pouce, Ergot | masse, raideur, exposant, hystérésis du contact ; pinceurs |
-| | `hardness` | Dureté | 0..1 (0,5) | raideur du contact ±1 décade, pertes, vitesse de glissement des pinceurs |
-| | `position` | Position | 0..1 (0,3) | point d'excitation sur l'objet (formes modales) |
-| | `dynamics` | Dynamique | 0..1 (0,5) | loi vélocité → vitesse de frappe / profondeur de pincement (exposant 0,6 .. 2) |
-| | `variation` | Variation | 0..1 (0,25) | dispersion humaine : position, décentrage, vitesse |
-| | `damper` | Étouffoir | 0..1 (0,3) | étouffoir / main posée au relâchement de la touche |
-| Objet | `shape` | Forme | -1..1 (0) | géométrie autour de la valeur nominale du modèle (voir §2) |
-| | `decay` | Résonance | 0..1 (0,5) | toutes les pertes ×4 .. ÷4 (T60 ÷4 .. ×4) |
-| | `hfdamp` | Amorti aigu | 0..1 (0,5) | pertes structurelles ×2^u, pertes aiguës ×8^u |
-| | `detune` | Désaccord | 0..1 (0) | désaccord de la touche (±25 cents) et des partiels |
-| | `beat` | Battement | 0..1 (0,5) | paire d'objets désaccordés : 0 = seul, 0,5 = nominal du modèle, 1 = 8 Hz |
-| | `nonlin` | Couplage | 0..1 (0,5) | non-linéarité quadratique de la coque (handpan) |
+| Model | `model` | Model | 12 choix (Marimba) | l'objet, son matériau, sa géométrie, son maillet, sa caisse |
+| | `modelb` | Model B | Auto + 12 (Auto) | second objet des mélanges |
+| | `blend` | Blend | 0..1 (0) | poids des deux objets |
+| | `blendmode` | Blend type | Parallel / Morph | deux objets sous un même contact / un objet intermédiaire |
+| | `octave` | Octave | −2..+3 (0) | transposition exacte (instruments transpositeurs : glockenspiel, célesta…) |
+| Mallet | `exciter` | Mallet | Auto, Brass, Plastic, Rubber, Yarn, Felt, Wood, Finger, Thumb, Pin | masse, raideur, exposant, hystérésis ; pinceurs |
+| | `hardness` | Hardness | 0..1 (0,5) | raideur du contact ±1 décade (→ durée du contact) |
+| | `position` | Strike point | 0..1 (0,3) | point d'excitation (formes modales) |
+| | `dynamics` | Dynamics | 0..1 (0,5) | loi vélocité → vitesse de frappe (exposant 0,6 .. 2) |
+| | `roll` | Roll | 0..1 (0) | roulement des notes tenues : 0 = non, puis 4 à 18 coups/s, deux maillets |
+| Bar | `shape` | Shape | −1..1 (0) | géométrie autour de la valeur nominale (marimba / vibraphone : −1 barre non creusée, 0 accordée, +1 creusée plus) |
+| | `decay` | Sustain | 0..1 (0,5) | toutes les pertes ×4 .. ÷4 |
+| | `hfdamp` | HF damping | 0..1 (0,5) | pertes structurelles ×2^u, aiguës ×8^u |
+| | `detune` | Detune | 0..1 (0) | désaccord (±25 cents) et partiels |
+| | `beat` | Beat | 0..1 (0,5) | paires désaccordées (ombak, dents jumelles) |
+| | `nonlin` | Coupling | 0..1 (0,5) | non-linéarité quadratique de la coque (handpan) |
 | | `modes` | Modes | 8..48 (28) | modes par objet |
-| Corps | `body` | Corps | 0..1 (0,5) | caisse / coque / boîte |
-| | `resonator` | Résonateur | 0..1 (0,5) | tubes, boîtes, cavité |
-| | `resotune` | Accord réso | ±12 demi-tons (0) | accord des résonateurs d'air |
-| | `buzz` | Grésillement | 0..1 (0,3) | capsules / pièces lâches (seuil d'accélération) |
-| | `mech` | Mécanique | 0..1 (0,3) | chocs d'action, régulateur de la boîte à musique |
-| | `sympathy` | Sympathie | 0..1 (0,3) | autres lames / champs accordés sur l'harmonie |
-| Espace | `width` | Largeur | 0..1 (0,6) | image stéréo (deux micros virtuels sur l'objet) |
-| | `proximity` | Proximité | 0..1 (0,5) | micro proche : plus de partiels aigus |
-| Jeu | `voices` | Voix | 1..8 (8) | polyphonie |
+| Damper | `damper` | Damper | 0..1 (0,3) | étouffoir / main au relâchement de la touche |
+| | `pedal` | Pedal | 0..1 (0) | pédale : lève l'étouffoir (1 = tout résonne) ; relâchée, elle étouffe ce qui résonne encore |
+| Body | `body` | Body | 0..1 (0,5) | caisse / coque / boîte / cadre |
+| | `resonator` | Resonator | 0..1 (0,5) | tubes, boîtes, cavité (0,5 = niveau étalonné) |
+| | `resotune` | Reso tuning | ±12 demi-tons (0) | accord des résonateurs d'air |
+| | `buzz` | Buzz | 0..1 (0,3) | capsules / pièces lâches |
+| | `mech` | Mechanics | 0..1 (0,3) | chocs d'action, régulateur |
+| | `sympathy` | Sympathy | 0..1 (0,3) | autres barres / champs accordés sur l'harmonie |
+| Motor | `motor` | Motor | Off / On (Off) | disques tournants dans les tubes |
+| | `motorspeed` | Motor speed | 0,5..12 Hz (4,5) | vitesse du trémolo (deux ouvertures par tour) |
+| Space | `width` | Width | 0..1 (0,6) | image stéréo |
+| | `proximity` | Proximity | 0..1 (0,5) | micro proche : plus de partiels aigus |
+| | `level` | Level | −24..+12 dB (0) | niveau de sortie (équilibre des presets) |
+| Play | `voices` | Polyphony | 1..12 (10) | polyphonie (16 voix physiques : les voix volées s'éteignent en 8 ms) |
+| Organic | `life`, `wear` | Life, Wear | 0..100 % (50, 30) | couche organique (§4) |
 
-Expression : **pression** MPE = main posée (sourdine progressive) — sur le kalimba, la main couvre le trou de la boîte
-(effet « wah ») ; **glissé** (CC74) = accord des résonateurs d'air ; **bend** = hauteur. **Geste** (page BOW) : roulement
-(re-frappes des notes tenues, cadence = vitesse, vélocité = pression, position = hauteur du doigt). **Harmonie** : accorde
-les objets sympathiques.
+Expression : **pression** MPE = main posée (sourdine) ; sur le kalimba, la main couvre le trou. **Glissé** (CC74) = accord
+des résonateurs d'air. **Bend** = hauteur. **Geste** (page BOW) : roulement. **Harmonie** (`setHarmonyPitches`, hauteurs
+fractionnaires et période de l'accordage) : accorde les objets sympathiques.
+
+Le moteur garde les **indices des modèles** des versions précédentes (projets et scènes enregistrés) : marimba et
+vibraphone sont ajoutés en 11e et 12e positions. La grille de l'interface (`web/app.js`, `choices.slice(0, 12)`) montre
+exactement les 12 modèles : aucune modification du web n'était nécessaire.
 
 ---
 
 ## 2. Les instruments
 
-Hauteur : le mode fondamental est exactement à la fréquence de la note (notes MIDI fractionnaires comprises) ;
-les doublets dégénérés (tiges rondes, disques, verres) sont placés pour que leur moyenne pondérée — ce que l'oreille
-entend — tombe juste.
+Hauteur : le mode fondamental est exactement à la fréquence de la note (notes fractionnaires comprises), plus l'erreur
+d'accord propre à la touche (couche organique, §4).
 
-| Modèle | Objet et physique | Excitateur « Auto » | Autour | Forme (-1 … +1) |
-|---|---|---|---|---|
-| **Piano jouet** | tiges d'acier rondes (Ø 4,2 mm) encastrées : console de Timoshenko, 1 : 6,23 : 17,3 (6,02 en haut : tiges épaisses), deux polarisations séparées par l'asymétrie du serrage (battements lents) | petit marteau de bois gradué (plus léger et plus dur vers l'aigu) | caisse en bois (8 modes) qui grésille, chocs de touches | serrage rigide … lâche |
-| **Glockenspiel** | barres d'acier libres-libres (8,5 mm) : 1 : 2,73 : 5,3 en bas, 2,64 en haut ; modes de torsion (frappe décentrée) | maillet plastique dur | châssis | barre creusée (1 : 4, marimba) … bombée |
-| **Célesta** | plaques d'acier minces (5 mm) | marteau de feutre gradué (p = 2,5) | une boîte de bois accordée sous chaque plaque, étouffoirs, mécanique | idem barres |
-| **Boîte à musique** | dents de peigne en console, lestées de plomb dans le grave (f2/f1 de 6,2 à 13) ; dents jumelles désaccordées | ergot d'acier : la dent part de sa déflexion statique et glisse en 30 µs | boîte en bois (10 modes) qui porte le son, régulateur, « bourdonnement » de l'étouffoir quand une dent vibrante est repincée | moins … plus de plomb |
-| **Kalimba** | lames d'acier à ressort : f2/f1 réglable de 5,26 à 6,49 (mesures de Chapman : 5,3 .. 6,8), 6,0 par défaut | pouce (pulpe + ongle) qui roule hors de la lame | table d'harmonie, boîte de Helmholtz (240 Hz), capsules qui grésillent | bout aminci … long talon derrière le chevalet |
-| **Handpan** | champs elliptiques accordés 1 : 2 : 3 + modes non accordés ; le fondamental nourrit l'octave (non-linéarité quadratique de coque mince, résonance interne 1:2) | doigt (pulpe sur os, contact ~3,6 ms) | coque, cavité du « Gu » (85 Hz), autres champs en sympathie, sourdine de la main | — |
-| **Tambour à langues** | langues découpées dans une cuve : poutre-plaque conique à encastrement élastique (f2/f1 5,8), torsion (3,9) | maillet caoutchouc | cuve, cavité (115 Hz), langues voisines | langue plus large … plus pointue |
-| **Gendèr** | lames de bronze bombées (1 : 2,62 : 5,05 ; gangsa mesuré 2,7 : 4,63), torsion ; **ombak** : paire de lames à 5,5 Hz d'écart, battement constant sur toute l'étendue | panggul (disque de bois rembourré) | tubes de bambou fermés (f, 3f) qui chargent la lame, main qui étouffe | creusée … très bombée |
-| **Crotales** | disques de bronze B20 serrés au centre : (3,0)/(2,0) = 2,0 ; (4,0)/(2,0) = 3,5 (Deutsch et al. 2004), modes (n,0) supérieurs par loi de Chladni ; doublets séparés | maillet de laiton | — | — |
-| **Verres** | coupes à vin : modes (n,0) de Rayleigh aplatis, eau ajoutée (masse dépendant de n : le (2,0) descend plus que le (3,0)) ; doublets | baguette de bois légère | — | coupe vide … pleine aux trois quarts |
+| Modèle | Objet et physique | Maillet « Auto » | Autour |
+|---|---|---|---|
+| **Toy Piano** | tiges d'acier rondes encastrées (console de Timoshenko 1 : 6,23 : 17,3), deux polarisations | petit marteau de bois gradué | caisse qui grésille, chocs de touches |
+| **Glockenspiel** | barres d'acier libres-libres (1 : 2,73 : 5,3 ; 2,64 en haut), torsion | maillet plastique | châssis |
+| **Celesta** | plaques d'acier minces | marteau de feutre gradué | boîte accordée sous chaque plaque, étouffoirs |
+| **Music Box** | dents de peigne lestées (f2/f1 6,2 à 13), dents jumelles | ergot d'acier | boîte, régulateur, bourdonnement de l'étouffoir |
+| **Kalimba** | lames d'acier à ressort (f2/f1 5,26 .. 6,41 ; Chapman : 5,3 .. 6,8) | pouce | table, boîte de Helmholtz, capsules |
+| **Handpan** | champs 1 : 2 : 3 + modes non accordés, l'octave nourrie par le fondamental | doigt | coque, cavité du Gu (85 Hz), champs sympathiques |
+| **Tongue Drum** | langues coniques à encastrement élastique (f2/f1 3,9 ; torsion) | maillet caoutchouc | cuve, cavité (115 Hz) |
+| **Gendèr** | lames de bronze bombées (1 : 2,62 : 5,05), paires battant à 5,5 Hz (ombak) | panggul rembourré | tubes de bambou |
+| **Crotales** | disques B20 : (3,0)/(2,0) = 2,0, (4,0)/(2,0) = 3,5 (Deutsch et al. 2004) | laiton | — |
+| **Glasses** | coupes à vin accordées à l'eau, doublets | baguette de bois | — |
+| **Marimba** | palissandre, creusée **1 : 4 : 10** exactement (éléments finis), torsion | laine graduée | tube quart d'onde sous chaque barre, cadre |
+| **Vibraphone** | aluminium, creusée **1 : 4** (le 3e partiel tombe à 9,3–9,4) | corde | tubes à disques motorisés, barre d'étouffoir + pédale |
 
-### Mélanges (« Modèle B », « Mélange », « Type »)
-
-* **Parallèle** : les deux objets sont sous le même point de contact. Le maillet ressent la somme des deux admittances
-  (poids √(1-β) et √β, réciproques) : la durée du contact et l'énergie transmise changent (ex. baguette de bois :
-  piano jouet 375 µs, glockenspiel 188 µs, mélange 281 µs) et chaque objet sonne avec ses propres modes.
-* **Morphose** : un seul objet dont chaque mode est interpolé entre ceux de A et de B (fréquences et masses
-  géométriquement, formes et pertes linéairement) ; avec l'excitateur « Auto », le maillet se transforme aussi.
-* « Auto » choisit le partenaire naturel : piano jouet ↔ glockenspiel, kalimba ↔ boîte à musique, handpan ↔ tambour à
-  langues, gendèr → crotales…
+Mélanges (« Model B », « Blend », « Blend type ») : **Parallel** = deux objets sous le même maillet (chaque objet sonne
+avec ses modes, le maillet ressent les deux) ; **Morph** = un objet dont chaque mode est interpolé entre A et B. « Auto »
+choisit le partenaire naturel (marimba ↔ vibraphone, piano jouet ↔ glockenspiel, kalimba ↔ boîte à musique…).
 
 ---
 
-## 3. Numérique
+## 3. Marimba et vibraphone
 
-### Objet modal
-Chaque mode : M_i (q̈ + 2σ_i q̇ + ω_i² q) = φ_i F. Récurrence exacte (invariance impulsionnelle) écrite comme le schéma
-centré équivalent, sous la forme bien conditionnée p⁺ = r² p + A q + b F, q⁺ = q + p⁺ (A = -(1-r)² - 4r sin²(ωk/2)) :
-la fréquence est exacte en simple précision même pour un grave à 192 kHz. Modes par groupes de 8 (vectorisation),
-sorties accumulées par voies puis réduites une fois par bloc.
+### Barres creusées (`lames_tuned_bars.py` → `LamesTunedTables.cpp`)
 
-### Contact (frappe, pincement, butée)
-F = V'(η) + λ K η^p η̇ avec V = K η^(p+1)/(p+1) (Hertz p = 3/2 ; feutre et laine p = 2,5 .. 2,8) et η = y - u
-(maillet - objet au point de contact). Quadratisation de l'énergie (Ducceschi, Bilbao, Willemsen, Serafin 2021) :
-ψ = √(2V), g = dψ/dη pris à l'instant n, ψ^{n+½} = ψ^{n-½} + g/2 (η^{n+1} - η^{n-1}). La force est alors linéaire en
-l'inconnue : F = (g ψ + Z (η_libre - η^{n-1})) / (1 + Z A), Z = g²/4 + λKη^p/2k ≥ 0, A = k²/m + Σ b_i φ_i > 0. Pas
-d'itération ; l'énergie discrète ne peut que décroître par le contact (ψ est tronqué à 0, jamais d'adhérence).
-Pinceurs (pouce, ergot) : mouvement imposé, la lame part de la déflexion statique exacte du système discret
-(q = bF/(-A)), puis la prise s'annule en cosinus surélevé sur le temps de glissement. Butée unilatérale :
-l'étouffoir de la boîte à musique. Après le rebond, le poignet retire le maillet (400 m/s² après 1 ms : les re-contacts
-de la première milliseconde sont de vrais doubles coups).
+Une barre de marimba est une barre libre-libre dont le milieu est creusé par en dessous : amincir le milieu baisse
+beaucoup plus le fondamental (qui y courbe la barre) que le deuxième mode (qui y a un nœud). Le facteur amène ainsi le
+premier partiel à deux octaves (4 f1) et, en façonnant l'arche, le second à trois octaves et une tierce (10 f1)
+(Moore 1970 ; Bork 1995 ; Petrolito & Legge 1997 ; Fletcher & Rossing 1998, ch. 19). Le vibraphone est creusé de même
+mais accordé 1 : 4 seulement.
+
+Modèle : la poutre de Timoshenko de `lames_modes.py` (600 éléments), bois orthotrope (**E/G = 14 le long du fil,
+estimé** ; coefficient de cisaillement 5/6), aluminium ν = 0,33. Profil h(x) = h0 (1 − c1 a(x; 0,35) − c2 a(x; 0,10)),
+a(x; w) = max(0, 1 − ((x − ½)/w)²) : une arche large sur 70 % de la longueur et un terme étroit au centre.
+**Mesuré** (sur le modèle) : une arche unique, quelles que soient sa largeur et son exposant, plafonne vers
+1 : 4,15 : 9,8 ; le second terme (c2 < 0 : une arête un peu plus épaisse au milieu de l'arche, la coupe la plus profonde
+de part et d'autre du centre, comme sur les vraies barres) atteint les deux cibles exactement. Pour chaque élancement
+h0/L (0,02 à 0,13), (c1, c2) est résolu par moindres carrés (marimba) ou c1 par dichotomie (vibraphone) :
+
+| | c1 | c2 | épaisseur au plus mince | Ω1 | rapports obtenus | nœud du fondamental |
+|---|---|---|---|---|---|---|
+| marimba, h/L 0,035 → 0,13 | 0,739 → 0,837 | −0,063 → −0,079 | 0,32 → 0,23 h0 | 6,36 → 4,33 | 1 : 4,0000 : 10,0000 : 17,2 → 16,0 | 0,185 → 0,175 L |
+| vibraphone, h/L 0,035 → 0,13 | 0,641 → 0,679 | 0 | 0,36 → 0,32 h0 | 7,73 → 6,69 | 1 : 4,0000 : 9,38 → 9,28 | 0,192 → 0,189 L |
+
+La table a un second axe, la géométrie (Shape) : −1 barre uniforme, −0,5 moitié de la coupe, 0 barre accordée, +0,5 / +1
+arche plus profonde. Les cordons tiennent la barre aux nœuds calculés du fondamental ; les modes de torsion sont
+abaissés par le milieu aminci (quotient de Rayleigh sur le profil : 0,44 / 0,77 / 0,88 de la barre uniforme).
+
+Dimensions qui en résultent (**estimées** : épaisseur 22 mm, largeur 52 mm à C4 et ∝ f^−0,12 pour le marimba ;
+12,7 mm, 46 mm à F4 et ∝ f^−0,18 pour le vibraphone ; palissandre E = 19 GPa, ρ = 1000 kg/m³ d'après Holz 1996 ;
+aluminium 6061 E = 69 GPa, ρ = 2700) : marimba C2 0,64 m × 61 mm, C4 0,31 m, C5 0,20 m ; vibraphone F3 0,36 m,
+C4 0,29 m, C5 0,21 m. Ordres de grandeur des instruments réels (C2 ≈ 0,58 m, F3 ≈ 0,37 m) : le modèle est un peu long
+dans le grave du marimba (les vraies barres graves sont plus épaisses).
 
 ### Pertes
-σ(f) = m·(σ_support + η π f) + √m·h (f/5 kHz)², ancrées sur un T60 du fondamental par modèle (limité à 20 s),
-m = 4^(1-2·Résonance). Étouffoirs et mains : amortisseurs ponctuels dont la résistance est déduite du taux visé sur
-le fondamental (R = 2σM/φ²), les autres modes suivant leur forme au point d'appui (approximation du premier ordre).
 
-### Parties partagées
-* caisse / coque : 5 à 10 modes excités par les forces aux supports (réaction d'encastrement ω² ρAL ∫φ, cordons aux
-  nœuds), filtrées par le montage ;
-* cavité de Helmholtz : excitée par la vitesse volumique des champs / langues ou par la table (kalimba) ;
-* capsules : masse posée sur la caisse, contact unilatéral (même loi quadratisée), gravité + fil qui la retient ;
-  elles décollent quand l'accélération de la caisse dépasse g_eff (Grésillement) : seuil physique ;
-* objets sympathiques : jusqu'à 12 objets × 3 modes accordés sur l'accord et la gamme en cours ;
-* tubes et boîtes sous chaque lame (gendèr, célesta), accordés sur le fondamental, qui chargent la lame (amortissement
-  de rayonnement).
+Bois : facteur de perte η = 0,0055 (**estimé** ; Holz 1996 donne tan δ ≈ 0,006 pour le palissandre), donc chaque partiel
+s'éteint à peu près en proportion de sa fréquence (4 f1 dure un quart, 10 f1 un dixième du fondamental : la barre
+sonne « boisée »). T60 de la barre seule ancré à 1,4 s à C4, ∝ f^−0,75 (**estimé**). Aluminium : η = 3·10⁻⁴, barre seule
+20 s à F3, ∝ f^−0,65 (**estimé** ; Rossing parle de « plusieurs dizaines de secondes » pour les graves).
+
+### Tubes
+
+Sous chaque barre, un tube fermé (résonances f et ≈ 2,98 f), facteur de qualité 40 (marimba) et 45 (vibraphone,
+**estimés**), excité par la vitesse volumique de la barre sous l'embouchure et rayonnant ; l'énergie qu'il prend est un
+amortissement ajouté au fondamental (couplage dans un seul sens) : une fois le décroissement de la barre au réglage
+nominal, moins dans l'aigu (∝ (f_ref/f)^0,4) et moins si le tube est désaccordé (résonance de qualité Q). Chaque tube est
+légèrement désaccordé par rapport à sa barre (0,2 % + 0,8 % × Wear d'écart-type : facteur, température). Le temps de
+montée du tube (Q/πf : 0,2 s à C2, 24 ms à C5) donne la « floraison » du grave. Corrigé dans cette version : un tube
+gardait autrefois son air remis à zéro quand la même barre était refrappée (clic de 54 dB au-dessus de la frappe ;
+gendèr et célesta aussi) ; l'air continue désormais de bouger.
+
+### Maillets
+
+Marimba : laine sur noyau de caoutchouc, couche douce en loi de puissance (p = 2,6), 24 g ; **gradués** comme ceux d'un
+marimbiste (plus doux et plus lourds pour le grave : K ∝ (f/262)^1, m ∝ (f/262)^−0,15). Vibraphone : corde serrée sur
+caoutchouc, plus dure et plus légère. Durées de contact **mesurées** à vélocité 0,8 : tableau du §7 (marimba C4 :
+2,2 / 0,95 / 0,47 ms à Hardness 0 / 0,5 / 1 ; vibraphone F4 : 1,4 / 0,69 / 0,33 ms). Ordres de grandeur **publiés** pour
+des maillets de laine : 0,5 à 4 ms.
+
+### Étouffoir et pédale
+
+Au relâchement d'une touche, l'étouffoir agit avec la force `damper × (1 − pedal)`. Pédale enfoncée (1) : tout résonne ;
+relâchée pendant que des notes sonnent, elles sont étouffées (lissage 15 ms : pas de clic). Le paramètre se module (LFO,
+automation) comme une vraie pédale ; demi-pédale = contact léger du feutre. Vibraphone : T60 0,33 s pédale levée,
+7,3 s pédale enfoncée (§7).
+
+### Moteur du vibraphone
+
+Des disques sur un arbre (un par rangée : naturelles et altérations, déphasées) tournent dans le haut des tubes. Un disque
+fermé laisse 15 % du couplage (**estimé**) et abaisse le tube de 0,35 demi-ton (correction d'extrémité ajoutée,
+**estimé**) ; l'ouverture varie en sin² de l'angle : deux ouvertures par tour, la vitesse affichée est celle du trémolo.
+L'ouverture règle à la fois l'entrée du tube et son rayonnement (réciprocité : même orifice), la charge sur la barre et
+l'accord du tube ; elle est interpolée sur chaque bloc. Le moteur démarre et ralentit en 0,6 s ; à l'arrêt, les disques
+sont tournés ouverts (son pur). Sa vitesse dérive très légèrement (Drift, Life). **Mesuré** : le fondamental (rayonné
+surtout par le tube) est modulé de 10,4 / 9,0 / 6,9 dB crête à crête à 2 / 5 / 9 Hz — moins vite, l'inertie du tube
+lisse — et le 4e partiel (rayonné par la barre) de 0,1 dB seulement : la couleur change avec le trémolo (centroïde ±16 %).
+Moteur arrêté : 0,8 dB.
+
+### Roulement (`roll`)
+
+Les notes tenues sont refrappées par deux maillets en alternance (4 + 14 × Roll coups/s), chaque coup un peu différent
+en force, en point de frappe et en instant (davantage avec Life) ; la barre garde son mouvement entre les coups.
 
 ---
 
-## 4. Mesures (`tests/engines/test_lames.cpp`, tables CSV et figures dans ce dossier)
+## 4. Couche organique
+
+`Organic` par instance (graine = piste et emplacement, `setInstanceSeed`), paramètres Life et Wear.
+
+| Écart | Ce qu'il devient ici |
+|---|---|
+| `note()` vélocité | vitesse du maillet (et, par la loi de contact, durée du contact et brillance) |
+| `note()` dureté | décalage de Hardness, pondéré par modèle (0,1 pour le tambour à langues, très sensible ; 1 pour les barres) |
+| `note()` position | point de frappe, pondéré par modèle : un maillet tenu à la main erre d'environ 1 % de la barre à Life 50 % ; une mécanique (piano jouet, célesta, ergots) frappe où elle est réglée ; plus le décentrage latéral (torsion) en proportion |
+| `note()` brillance, déclin | amorti aigu et Sustain de la voix |
+| `note()` micro-retard | retard de la frappe (0 à ~3 ms), compté à l'échantillon dans la voix |
+| `note()` stéréo, bruit | position de la note, bruit de contact ; chaque note a sa graine de bruit (fixe à Life 0) |
+| `note()` hauteur | 15 % seulement (une barre a une hauteur), plus une dérive lente commune (température, ±0,6 cent × Life) |
+| `keyCents` | erreur d'accord de chaque barre / tige / lame |
+| `keyGauss` | accord des deux premiers partiels de chaque barre (2 + 12 × Wear cents, 3 + 18 × Wear), accord de chaque tube, battement de chaque paire (2 % + 25 % × Wear), angle de chaque disque |
+| `keyBrightness`, `keyDecay` | voicing et décroissance de chaque touche |
+| `memory()` | action fatiguée d'un clavier joué vite (piano jouet, célesta : la frappe suivante plus faible) ; une barre qui sonne encore et qu'on refrappe garde son mouvement (le maillet rencontre une barre qui bouge) |
+
+Life 0 donne des notes identiques à l'échantillon près (mesuré : différence −240 dB, soit nulle) ; les mesures du §7
+partent du repos (les modes non étouffés de la note précédente sont arrêtés avant chaque note).
+
+---
+
+## 5. Numérique
+
+Objet modal : M_i (q̈ + 2σ_i q̇ + ω_i² q) = φ_i F, récurrence exacte (invariance impulsionnelle) sous forme bien
+conditionnée p⁺ = r² p + A q + b F, q⁺ = q + p⁺ ; modes par groupes de 8, modes au-dessus de 22 kHz omis (inaudibles,
+le décimateur les retirerait). Contact : F = V'(η) + λ K η^p η̇, quadratisation de l'énergie (Ducceschi, Bilbao,
+Willemsen, Serafin 2021) : linéaire en la force, sans itération, l'énergie discrète ne peut que décroître par le contact.
+Étouffoirs : amortisseurs ponctuels (R = 2σM/φ²). Parties partagées : caisse (modes excités par les forces aux supports),
+cavité de Helmholtz, capsules (contact unilatéral), jusqu'à 12 objets sympathiques × 3 modes accordés sur l'harmonie
+en cours (hauteurs fractionnaires, période de l'accordage), mécanique. Qualité Éco : taux de l'hôte ; Haute / Ultra : 2×.
+Aucune allocation ni verrou dans `setParams`, `noteOn`, `noteOff`, `process`.
+
+---
+
+## 6. Presets (`lames/LamesPresets.cpp`)
+
+Niveaux **mesurés** avec `build/tools/penombre_audition lames` (phrase de l'outil, moteur complet avec effets de voix).
+`octave` place la phrase dans le registre de l'instrument, comme on écrit ses parties.
+
+| # | Nom | Catégorie | Modèle et réglages | Effets de voix | Crête / RMS (dBFS) |
+|---|---|---|---|---|---|
+| 1 | Rosewood Lullaby | Marimba | laine douce, tubes 0,55 | Halo 22 %, Wood Room 1,6 s | −3,7 / −29,4 |
+| 2 | Glass Pulse | Marimba | maillets moyens, Life 40 | Chamber 1,3 s | −3,6 / −29,6 |
+| 3 | Rolled Dusk | Pads | Roll 0,45, maillets doux | Swell 40 %, Hall 3,5 s | −4,5 / −20,1 |
+| 4 | Woody Bass | Bass | octave +1, maillets très doux, tubes 0,6 | Wood Room 1,2 s | −5,3 / −20,4 |
+| 5 | Midnight Vibes | Vibraphone | moteur 3,2 Hz, pédale | Hall 2,8 s | −6,3 / −25,6 |
+| 6 | Still Vibes | Vibraphone | moteur arrêté, demi-pédale | Plate 2,2 s | −4,7 / −25,1 |
+| 7 | Halo Bars | Ambient | frappe au centre, très doux, pédale | Halo 50 %, Cloud 7 s | −5,1 / −24,4 |
+| 8 | Moonlit Blend | Ambient | marimba + vibraphone en parallèle, moteur 2,2 Hz | Dimension, Hall 4 s | −4,0 / −28,2 |
+| 9 | Music Box Memory | Toys | boîte à musique, régulateur, Wear 45 | Tape 35 %, Wood Room | −6,0 / −27,8 |
+| 10 | Nursery Toy Piano | Toys | piano jouet, grésillement, Wear 60 | Wood Room 1,2 s | −4,4 / −30,1 |
+| 11 | Celesta Snow | Bells | célesta | Swell 25 %, Hall 3 s | −5,3 / −26,7 |
+| 12 | Glockenspiel Stars | Bells | glockenspiel, octave +2, plastique doux | Shimmer 4 s | −5,4 / −26,8 |
+| 13 | Kalimba Hearth | Plucked | kalimba, capsules | Tape 18 %, Wood Room | −5,7 / −29,0 |
+| 14 | Handpan Tide | World | handpan + 25 % tambour à langues, sympathie | Cloud 5 s | −6,6 / −21,3 |
+| 15 | Gendèr Ombak | World | gendèr, ombak nominal | Hall 2,8 s | −3,5 / −25,0 |
+| 16 | Glass Harmonics | Ambient | verres + 25 % crotales | Halo 40 %, Cloud 6 s | −5,2 / −24,2 |
+
+Les sons courts et secs (marimba, piano jouet, kalimba) ont un RMS plus bas que les nappes : c'est la phrase, pas le
+niveau des notes. Le handpan est intrinsèquement fort quand ses notes se superposent (T60 ~7 s, l'octave qui
+s'épanouit) : son preset est à −19 dB. (Mesures après la fusion de `main` du 22 décembre.)
+
+---
+
+## 7. Mesures (`build/tools/penombre_test_lames`, tables CSV et figures dans ce dossier)
+
+Hôte 48 kHz, qualité Haute (2×) sauf mention. Toutes les valeurs ci-dessous sont **mesurées** sur les rendus du moteur.
 
 | Mesure | Résultat |
 |---|---|
-| Tables modales (`lames_modes.py`) | éléments finis de Timoshenko vérifiés : libre-libre 1 : 2,7565 : 5,4037 : 8,9324 (théorie 2,7565 : 5,4039 : 8,9330), console 1 : 6,2665 : 17,546 (6,2669 : 17,548), masse modale 0,2500 (0,25), participation 0,3915 (0,3915), masse en bout µ = 1 : Ω1 = 1,5573 (Laura 1974 : 1,5573) — `modes_*.csv`, `modes_barres.png`, `modes_lames_pincees.png`, `formes_modales.png` |
-| Contact seul (choc de Hertz de deux masses) | durée à ±1,5 échantillon de la théorie (0,3 % pour un contact de 1,1 ms, 3,3 % pour 160 µs à 96 kHz) ; restitution 1,000 ; bilan d'énergie du contact ≤ 0 — `hertz.csv`, `hertz.png` |
-| Durées de contact (C6, vélocité 0,8, Dureté 0,5) | laiton 0,063 ms, plastique 0,17, bois 0,19, caoutchouc 1,3, feutre 1,3, laine 3,3 ; doigt sur handpan 3,6 ms ; elles raccourcissent avec la dureté et la vitesse (p > 1) — `contact.csv`, `contact.png` |
-| Justesse (3 notes × 3 hauteurs fractionnaires par modèle) | hauteur perçue (sommation sous-harmonique + centroïde des doublets) à ≤ 1,1 cent partout, ≤ 0,33 cent hors piano jouet (doublet de polarisations) — `justesse.csv`, `justesse.png` |
-| Rapports de modes | voir §2 ; `ratios.csv` |
-| Niveaux | une note à vélocité 0,8 : -15,0 dBFS sur toute l'étendue de chaque modèle ; accord de 4 notes frappées ensemble : -4,2 à -9,7 dBFS — `niveaux.csv` |
-| Décroissance | T60 mesuré (Schroeder) = loi à ±2 % (verres -13 %, crotales -5 % : doublets) ; Résonance 0 / 1 = ÷4 / ×4 — `decroissance.csv`, `decroissance.png` |
-| Énergie | décroissance libre : jamais de hausse ; le contact ne crée jamais d'énergie — `energie.csv` |
-| Ombak | battement mesuré 5,50 Hz sur les trois registres (réglage 5,5 Hz) — `ombak.csv` |
-| Grésillement (kalimba) | 0 choc à Grésillement 0 ; à 0,5 : 30 chocs à vélocité 0,15, ~310 à 0,5 : le seuil d'accélération — `buzz.csv` |
-| Couplage du handpan | octave / fondamental de -5,5 → -7 dB sans couplage (la frappe à 0,02 s → 1,2 s), de -2,7 → +0,2 dB avec : l'octave s'épanouit après la frappe — `nonlineaire.csv`, `phenomenes.png` |
-| Étouffoirs | T60 après relâchement : célesta 2,64 → 0,23 s, gendèr 7,1 → 0,27 s, handpan 6,2 → 0,27 s ; pression 0,9 : -60 dB en 0,9 s |
-| Clics | queue d'une voix volée et rampe d'étouffoir : indice de clic 0 dB (la même queue coupée net : 30 à 100 dB) |
-| Spectres | une note par modèle — `spectres.csv`, `spectres.png` |
-| Robustesse | 200 combinaisons aléatoires de réglages, notes, expressions, gestes, à 44,1 / 48 / 96 / 192 kHz : sorties finies, silence atteint ; valgrind : 0 erreur |
-| CPU (48 kHz hôte, 8 voix qui résonnent, 2× en Haute) | natif 0,23–0,57 % d'un cœur par voix (mélange parallèle gendèr × crotales 0,88 %, Éco 0,25 %) ; WebAssembly (node) 0,23–0,59 % par voix, 0,17–0,30 % en Éco — `cpu.csv`, `cpu_wasm.csv`, `cpu.png` |
+| Rapports des barres accordées (`modes_marimba_vibraphone.csv`, `ratios.csv`) | marimba 1 : 4,0000 : 10,0000 sur toute la table (h/L 0,02 à 0,13) ; C4 rendu : 1 : 4,000 : 4,823 (torsion) : 10,000 : 16,66 ; vibraphone F4 : 1 : 4,000 : 4,48 (torsion) : 9,36 |
+| Justesse (3 notes × 3 hauteurs fractionnaires par modèle, `justesse.csv`) | fondamental à ≤ 0,94 cent de la hauteur conçue (marimba), ≤ 0,01 cent (vibraphone), ≤ 0,81 cent partout ; perçue (sommation sous-harmonique) ≤ 0,82 cent |
+| Niveaux (vélocité 0,8, `niveaux.csv`) | une note : −16,6 à −13,9 dBFS sur l'étendue de chaque modèle (marimba −14,0 / −14,8 / −15,0 à C2 / C4 / C7 ; vibraphone −14,4 / −14,7 / −15,6 à F3 / F4 / F6) ; accord de 4 notes frappées ensemble ≤ −3,3 dBFS |
+| Contact des maillets (`marimba_vibraphone.csv`) | marimba C2 / C4 / C7 à Hardness 0,5 : 1,43 / 0,95 / 0,60 ms ; vibraphone 0,68–0,88 ms ; toujours plus court quand la dureté monte |
+| Partiels du marimba à l'attaque (0–100 ms, re fondamental) | 4 f1 : −11 dB (C2), −14 (C3), −18 (C4), −29 (C5) ; 10 f1 : −10, −21, −38 dB : le grave garde son bois, l'aigu est presque pur |
+| Tubes | renforcent le fondamental de +10,4 dB (C2) à +2,3 dB (C7) ; T60 du fondamental barre seule → avec tube : C2 3,95 → 2,32 s, C4 1,37 → 0,75 s ; vibraphone F3 20,0 → 11,8 s, F6 4,4 → 3,4 s |
+| Moteur (`moteur.csv`) | voir §3 : fondamental 10,4 / 9,0 / 6,9 dB, 4 f1 0,1 dB, vitesse mesurée 1,94 / 4,84 / 8,76 Hz pour 2 / 5 / 9 Hz |
+| Pédale | T60 après relâchement 0,33 s (levée) / 7,33 s (enfoncée) ; pédale relâchée pendant la résonance : note éteinte en moins de 0,5 s, indice de clic 0 dB |
+| Roulement | 16 et 30 coups en 2 s (nominal 16, 30) ; aucun coup plus dur au-dessus de 15 kHz que la première frappe (−7 / −3,5 dB) |
+| Organique (`organique.csv`, `organique.png`) | 8 notes identiques à Life 50 % : écart-type du centroïde 1,1 % (boîte à musique) à 2,9 % (crotales) — marimba 1,41 %, vibraphone 2,52 % —, hauteur 0,09 à 0,11 cent ; à Life 0 : identiques |
+| Décroissance (`decroissance.csv`) | T60 mesuré = loi à ±2 % (verres −13 %, crotales −5 % : doublets) ; marimba 1,37 s (loi 1,40), vibraphone 12,7 s (loi 12,8) |
+| Clics | voix volées, rampes d'étouffoir, pédale, roulement : indice de clic 0 dB (la même queue coupée net : 32 à 106 dB) |
+| Temps réel | 0 allocation (12 modèles × 3000 blocs : notes, relâchements, expression, paramètres, harmonie microtonale) |
+| Robustesse | 200 combinaisons aléatoires à 44,1 / 48 / 96 / 192 kHz : sorties finies, crête ≤ 0,80, silence atteint ; valgrind (chemins courts de chaque modèle, maillet, mélange, roulement, expression) : 0 erreur |
+| Ombak, grésillement, couplage du handpan, énergie, contact de Hertz | inchangés : 5,46 / 5,42 / 5,32 Hz (réglage 5,5 ; Wear 0) ; seuil d'accélération des capsules ; l'octave du handpan s'épanouit (−2,7 → +0,2 dB) ; décroissance libre sans gain d'énergie ; choc de Hertz à ±1,5 échantillon |
 
-Les figures sont redessinées par `python3 tests/engines/plot_lames.py` à partir des CSV.
+### Processeur (8 notes qui résonnent, refrappées toutes les 0,4 s, 48 kHz hôte, meilleur de 3)
+
+| Cas | natif (`cpu.csv`, g++ -O2) | WebAssembly (`cpu_wasm.csv`, em++ -O3 -msimd128, node 22) |
+|---|---|---|
+| Marimba | 4,31 % (3,6 à 4,3 % selon les exécutions) | 3,64 % |
+| Vibraphone (moteur en marche) | 3,08 % | 3,43 % |
+| Gendèr (paires : deux fois plus de modes) | 4,80 % | 4,28 % |
+| Autres modèles | 2,1 à 3,3 % | 2,2 à 3,4 % |
+| Marimba / vibraphone en Éco (1×) | 1,95 / 1,63 % | 1,90 / 1,85 % |
+| Vibraphone 48 modes | 3,14 % (jusqu'à 5,2 % mesuré) | — |
+| Mélange parallèle gendèr × crotales | 6,42 % (jusqu'à 8,5 % mesuré) | 5,45 % |
+
+Machine partagée (4 cœurs) : ±20 % d'une exécution à l'autre ; le tableau donne la dernière exécution complète.
+Réglages par défaut : sous les 5 % demandés, en natif comme en WebAssembly ; un mélange coûte deux objets par note.
+Banc WebAssembly : `tests/engines/lames/bench_lames.cpp` (commande en tête du fichier).
 
 ### Reproduire
 ```bash
-python3 tests/engines/lames_modes.py          # tables modales (numpy, scipy) -> core/src/engines/lames/LamesTables.cpp
-g++ -std=c++17 -O2 -Wall -Wextra -I. -Icore/src tests/engines/test_lames.cpp core/src/engines/Lames.cpp \
-    core/src/engines/lames/*.cpp -o /tmp/test_lames && /tmp/test_lames     # depuis la racine du dépôt
-/tmp/test_lames quick | valgrind | only <test>...   # calib : propose gains et pentes de niveau
-python3 tests/engines/plot_lames.py
+cmake --build build --target penombre_test_lames
+build/tools/penombre_test_lames            # tout (≈ 15 min) ; quick | mp3 | valgrind | only <test>...
+python3 tests/engines/lames/lames_tuned_bars.py   # tables du marimba et du vibraphone (≈ 7 min)
+python3 tests/engines/lames/lames_modes.py        # tables des autres barres, tiges, lames
+python3 tests/engines/lames/plot_lames.py         # figures
+build/tools/penombre_audition lames renders/lames_mp3 mp3   # rendus des presets
 ```
-Rendus : `renders/lames_*.wav` (48 kHz) et `renders/lames_mp3/` (démonstrations de chaque modèle, mélanges, et les
-scènes « Berceuse mécanique » et « Ombak » sur 60 s).
 
 ---
 
-## 5. Sources
+## 8. Rendus (`renders/lames_mp3/`)
 
-* Timoshenko, poutres : S. M. Han, H. Benaroya, T. Wei, « Dynamics of transversely vibrating beams using four
-  engineering theories », J. Sound Vib. 225 (1999) ; coefficient de cisaillement : G. R. Cowper, J. Appl. Mech. 33 (1966).
-* Console à masse en bout : P. A. A. Laura, J. L. Pombo, E. A. Susemihl, J. Sound Vib. 37 (1974).
-* Barres, marimba, résonateurs : N. H. Fletcher, T. D. Rossing, *The Physics of Musical Instruments* (Springer, 1998) ;
-  T. D. Rossing, *Science of Percussion Instruments* (World Scientific, 2000) ; A. Chaigne, V. Doutaut, « Numerical
-  simulations of xylophones I », JASA 101 (1997) ; I. Bork, « Practical tuning of xylophone bars and resonators »,
-  Applied Acoustics 46 (1995) ; A. Chaigne, J. Kergomard, *Acoustics of Musical Instruments* (Springer, 2016).
-* Contact : H. Hertz (1882) ; K. L. Johnson, *Contact Mechanics* (1985) ; K. H. Hunt, F. R. E. Crossley, J. Appl. Mech.
-  42 (1975) ; A. Stulov, « Hysteretic model of the grand piano hammer felt », JASA 97 (1995) ; M. Ducceschi,
-  S. Bilbao, S. Willemsen, S. Serafin, « Linearly-implicit schemes for collisions in musical acoustics based on energy
-  quadratisation », JASA 149 (2021) ; S. Bilbao, *Numerical Sound Synthesis* (Wiley, 2009).
-* Kalimba : D. Chapman, « Investigating the sound of an African thumb piano (kalimba) », Canadian Acoustics (2012) :
-  f2/f1 5,3 .. 5,9 ; résumé ASA 155e congrès (2008) : 5,9 .. 6,8 sur un kalimba Hugh Tracey ; modèle chevalet appuyé /
-  barre encastrée.
-* Hang / handpan : T. D. Rossing, U. J. Hansen, F. Rohner, S. Schärer, « Acoustics of the Hang », ISMA 2007 ;
-  A. Morrison, T. D. Rossing, « The extraordinary sound of the hang », Physics Today 62(3) (2009) : trois partiels
-  1 : 2 : 3, Ding couplé à la résonance de Helmholtz, Gu = col du résonateur ; pic de cavité vers 85 Hz (résumé ASA,
-  155e congrès, 2008).
-* Crotales : B. M. Deutsch, C. L. Ramirez, T. R. Moore, « The dynamics and tuning of orchestral crotales », JASA 116 (2004).
-* Verres : A. P. French, « In vino veritas: a study of wineglass acoustics », Am. J. Phys. 51 (1983) ; T. D. Rossing,
-  « Acoustics of the glass harmonica », JASA 95 (1994).
-* Gamelan : mesures de métallophones balinais de l'université Brigham Young (K. Gee et coll. : mêmes formes modales
-  que la barre libre, rapports plus bas et plus variables ; gangsa 1 : 2,7 : 4,63) ; ombak : C. McPhee, *Music in Bali*
-  (1966), M. Tenzer, *Gamelan Gong Kebyar* (2000) — battements de quelques hertz, constants sur l'étendue.
-* Piano jouet : brevets Schoenhut (tiges d'acier fixées à une extrémité, marteaux sur bras pivotants).
+- `lames_01_…` à `lames_16_…` : chaque preset seul sur la phrase de l'outil d'audition (moteur complet, effets de voix) ;
+- `demo_marimba_range_c2_c7` : le marimba de C2 à C7, puis une gamme qui descend tout l'instrument ;
+- `demo_marimba_mallets_soft_medium_hard` : la même phrase avec Hardness 0,1 / 0,5 / 0,9 ;
+- `demo_marimba_roll` : accords tenus roulés (Roll 0,25 puis 0,6) ;
+- `demo_vibraphone_motor_off_slow_fast_then_pedal_up` : moteur arrêté, 2,5 Hz, 7 Hz (pédale enfoncée), puis pédale levée ;
+- `demo_organic_8_notes_life50_then_life0` : C4 au marimba 8 fois à Life 50 %, puis 8 fois à Life 0 ;
+- `demo_wear_0_then_100` : la même phrase au vibraphone, instrument neuf puis usé ;
+- `demo_toypiano_lullaby`, `demo_gender_ombak`, `demo_handpan_groove`, `demo_blend_kalimba_musicbox_morph`.
+
+Les démonstrations (moteur seul, sans effets) sont amenées à −6 dBFS de crête (gain simple) ; les presets gardent leur
+niveau mesuré. Les anciens rendus (noms français, moteur précédent) ont été retirés.
+
+---
+
+## 9. Sources
+
+* Barres creusées, marimba, vibraphone : J. L. Moore, *Acoustics of bar percussion instruments*, thèse, Ohio State
+  University (1970) ; I. Bork, « Practical tuning of xylophone bars and resonators », Applied Acoustics 46 (1995) ;
+  J. Petrolito, K. A. Legge, « Optimal undercuts for the tuning of percussive beams », JASA 102 (1997) ; A. Chaigne,
+  V. Doutaut, « Numerical simulations of xylophones I », JASA 101 (1997) et V. Doutaut, D. Matignon, A. Chaigne, « … II :
+  resonator and radiated sound », JASA 104 (1998) ; N. H. Fletcher, T. D. Rossing, *The Physics of Musical Instruments*
+  (Springer, 1998), ch. 19 ; T. D. Rossing, *Science of Percussion Instruments* (World Scientific, 2000) ;
+  D. Holz, « Acoustically important properties of xylophone-bar materials », Acta Acustica 82 (1996).
+* Timoshenko : S. M. Han, H. Benaroya, T. Wei, J. Sound Vib. 225 (1999) ; G. R. Cowper, J. Appl. Mech. 33 (1966).
+  Console à masse en bout : P. A. A. Laura, J. L. Pombo, E. A. Susemihl, J. Sound Vib. 37 (1974).
+* Contact : H. Hertz (1882) ; K. L. Johnson, *Contact Mechanics* (1985) ; K. H. Hunt, F. R. E. Crossley (1975) ;
+  A. Stulov, JASA 97 (1995) ; M. Ducceschi, S. Bilbao, S. Willemsen, S. Serafin, JASA 149 (2021) ; S. Bilbao,
+  *Numerical Sound Synthesis* (Wiley, 2009).
+* Kalimba : D. Chapman, Canadian Acoustics (2012). Hang / handpan : T. D. Rossing, U. J. Hansen, F. Rohner,
+  S. Schärer, ISMA 2007 ; A. Morrison, T. D. Rossing, Physics Today 62(3) (2009). Crotales : B. M. Deutsch,
+  C. L. Ramirez, T. R. Moore, JASA 116 (2004). Verres : A. P. French, Am. J. Phys. 51 (1983). Gamelan : mesures BYU
+  (K. Gee et coll.), C. McPhee (1966), M. Tenzer (2000). Piano jouet : brevets Schoenhut.
 
 Aucun code tiers n'est repris : tout est écrit à partir de ces publications.
 
 ---
 
-## 6. Limites
+## 10. Limites (honnêtes)
 
-* Tables modales calculées pour un coefficient de Poisson d'acier (ν = 0,29) pour toutes les barres (bronze : écart
-  négligeable sur les rapports) ; les modes au-delà du 8e utilisent les formes d'Euler-Bernoulli.
-* Champs du handpan, crotales et verres : modèles analytiques recalés sur les mesures publiées, pas d'éléments finis
-  de coque ; le couplage entre champs passe par la banque sympathique, pas par une coque modale complète.
-* Résonateurs d'air couplés dans un seul sens (la charge de rayonnement sur la lame est un amortissement ajouté).
-* Étouffoirs : amortissement modal du premier ordre (pas de couplage entre modes) ; seul l'étouffoir de la boîte à
-  musique est un vrai contact.
-* L'étalonnage de niveau corrige une parabole en octaves par modèle : au-delà de l'étendue mesurée, les niveaux suivent
-  la physique, sans garantie de -15 dBFS.
-* Les objets très graves pour leur modèle (glockenspiel à C3…) restent physiques mais extrapolent les tables (élancement
-  borné à 0,005–0,11).
+* **Rien n'a été écouté.** La couleur du marimba grave (« boisé, chaud, pas boomy ») est réglée par mesure : partiels
+  4 f1 et 10 f1 à −10…−14 dB à l'attaque du grave, floraison du tube en 0,2 s, T60 2,3 s à C2 ; à valider à l'oreille.
+* **Estimé, non mesuré sur un instrument** : E, ρ et E/G du palissandre ; facteurs de perte ; T60 d'ancrage ; Q des
+  tubes, leur charge sur la barre, l'ouverture minimale et le désaccord des disques ; masses et raideurs des maillets ;
+  épaisseurs et largeurs des barres ; gradation des maillets du marimba ; profondeurs des variations organiques (réglées
+  pour que 8 notes identiques donnent 1–3 % d'écart du centroïde, la cible du cahier des charges).
+* **Publié et repris** : les cibles d'accord 1 : 4 : 10 (marimba) et 1 : 4 (vibraphone), l'existence et l'ordre de
+  grandeur des effets (floraison et raccourcissement par le tube, trémolo du fondamental par les disques, ordres de
+  grandeur des durées de contact).
+* Famille de profils à deux termes : elle atteint 1 : 4 : 10 exactement mais ce n'est pas la forme d'une barre réelle
+  particulière ; les modes au-delà du 3e en dépendent (17,2 → 16,0 f1). Le grave du marimba est un peu plus long que
+  les vraies barres (épaisseur constante de 22 mm).
+* Tubes couplés dans un seul sens : pas de dédoublement barre-tube (deux modes couplés) quand le tube est très près de
+  la barre ; la charge est un amortissement ajouté. Le disque est une ouverture et un désaccord, pas un calcul acoustique
+  de l'orifice.
+* Torsion des barres creusées : quotient de Rayleigh avec la forme du mode uniforme (surestime un peu la fréquence).
+* Étouffoirs : amortissement modal du premier ordre (les modes dont le nœud est sous l'étouffoir continuent de sonner,
+  comme sur l'instrument).
+* Étalonnage du niveau : une parabole en octaves par modèle, mesurée sur trois notes ; hors de l'étendue mesurée les
+  niveaux suivent la physique. Les maillets autres que « Auto » ne sont pas étalonnés (un maillet de caoutchouc sur un
+  glockenspiel aigu est bien plus faible : c'est physique).
+* Processeur : mesuré sur une machine partagée (±20 %) ; le gendèr (paires) et le marimba sont les plus près de la
+  limite (4,8 et 4,3 % au plus mauvais de la dernière exécution).
+* valgrind : `valgrind --show-mismatched-frees=no build/tools/penombre_test_lames valgrind` → 0 erreur (l'option est
+  nécessaire parce que le test remplace `operator new` pour compter les allocations).

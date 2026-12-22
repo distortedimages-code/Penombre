@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Figures for the "Lames" engine, drawn from the tables written into docs/lames/*.csv by
-tests/engines/lames_modes.py (modal tables) and tests/engines/test_lames.cpp (measurements).
-    python3 tests/engines/plot_lames.py"""
+"""Figures for the "Lames" engine (UI: Mallets), drawn from the tables written into docs/lames/*.csv by
+tests/engines/lames/lames_modes.py and lames_tuned_bars.py (modal tables) and tests/engines/lames/test_lames.cpp
+(measurements).
+    python3 tests/engines/lames/plot_lames.py"""
 import csv
 import math
 import os
@@ -12,7 +13,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "lames")
+DOC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "docs", "lames")
 # the repository's categorical palette (fixed order, validated for colour-vision deficiencies) and text inks
 C = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 INK, INK2, GRID = "#191919", "#666666", "#e4e4e4"
@@ -22,9 +23,9 @@ plt.rcParams.update({
     "axes.spines.right": False, "legend.frameon": False, "axes.titlesize": 10, "axes.titleweight": "bold",
     "lines.linewidth": 2.0, "figure.dpi": 130,
 })
-NAMES = {"pianojouet": "Piano jouet", "glockenspiel": "Glockenspiel", "celesta": "Célesta", "boite": "Boîte à musique",
-         "kalimba": "Kalimba", "handpan": "Handpan", "langues": "Tambour à langues", "gender": "Gendèr",
-         "crotales": "Crotales", "verres": "Verres"}
+NAMES = {"toypiano": "Toy Piano", "glockenspiel": "Glockenspiel", "celesta": "Celesta", "musicbox": "Music Box",
+         "kalimba": "Kalimba", "handpan": "Handpan", "tonguedrum": "Tongue Drum", "gender": "Gendèr",
+         "crotales": "Crotales", "glasses": "Glasses", "marimba": "Marimba", "vibraphone": "Vibraphone"}
 ORDER = list(NAMES.keys())
 
 
@@ -208,7 +209,7 @@ def fig_spectra():
     by = defaultdict(list)
     for r in rows:
         by[r["modele"]].append((r["frequence_hz"], r["niveau_dbfs"]))
-    fig, axs = plt.subplots(2, 5, figsize=(14, 5), sharex=True, sharey=True)
+    fig, axs = plt.subplots(2, 6, figsize=(16, 5), sharex=True, sharey=True)
     for ax, m in zip(axs.flat, ORDER):
         pts = sorted(by[m])
         ax.plot([p[0] for p in pts], [p[1] for p in pts], color=C[0], lw=1.2)
@@ -227,23 +228,76 @@ def fig_spectra():
 
 def fig_cpu():
     rows = read("cpu.csv")
-    fig, ax = plt.subplots(figsize=(9, 3.4))
+    wasm = {r["cas"]: r["pourcent_coeur"] for r in read("cpu_wasm.csv")} if os.path.exists(os.path.join(DOC, "cpu_wasm.csv")) else {}
+    fig, ax = plt.subplots(figsize=(9, 4.2))
     names = [r["cas"] for r in rows]
-    vals = [r["pourcent_par_voix"] for r in rows]
-    ax.barh(range(len(names)), vals, color=C[0], height=0.6)
+    vals = [r["pourcent_coeur"] for r in rows]
+    ax.barh([i - 0.18 for i in range(len(names))], vals, color=C[0], height=0.34, label="natif (test, g++ -O2)")
+    wv = [wasm.get(n, 0.0) for n in names]
+    if any(wv):
+        ax.barh([i + 0.18 for i in range(len(names))], wv, color=C[1], height=0.34, label="WebAssembly (node, bench_lames)")
     for i, v in enumerate(vals):
-        ax.annotate("%.2f %%" % v, (v, i), xytext=(3, 0), textcoords="offset points", va="center", fontsize=7, color=INK)
+        ax.annotate("%.2f %%" % v, (v, i - 0.18), xytext=(3, 0), textcoords="offset points", va="center", fontsize=7, color=INK)
+    ax.axvline(5.0, color=INK2, lw=0.8, ls="--")
     ax.set_yticks(range(len(names)))
     ax.set_yticklabels(names, fontsize=8)
     ax.invert_yaxis()
-    ax.set_xlabel("% d'un cœur par voix (48 kHz hôte, 8 voix qui résonnent)")
-    ax.set_title("Coût CPU natif")
+    ax.set_xlabel("% d'un cœur pour 8 notes qui résonnent (48 kHz hôte, qualité Haute = 2x)")
+    ax.set_title("Coût CPU")
+    ax.legend(loc="lower right", fontsize=7)
     save(fig, "cpu.png")
+
+
+def fig_marimba():
+    fig, axs = plt.subplots(1, 3, figsize=(13, 3.4))
+    rows = read("modes_marimba_vibraphone.csv")
+    for k, (bar, ttl) in enumerate((("marimba", "marimba (palissandre)"), ("vibraphone", "vibraphone (aluminium)"))):
+        for g, ls in ((0.0, "-"), (-1.0, ":")):
+            pts = sorted((r["h_sur_L"], r["r2"], r["r3"]) for r in rows if r["barre"] == bar and abs(r["forme"] - g) < 1e-6)
+            lab = ttl + (" accordée" if g == 0 else " non creusée")
+            axs[0].plot([p[0] for p in pts], [p[1] for p in pts], color=C[k], ls=ls, label=lab + " f2/f1")
+            axs[0].plot([p[0] for p in pts], [p[2] for p in pts], color=C[k], ls=ls, alpha=0.6)
+    axs[0].set_xlabel("élancement h0 / L")
+    axs[0].set_ylabel("rapport au fondamental")
+    axs[0].set_title("Barres creusées : 1 : 4 : 10 et 1 : 4")
+    axs[0].legend(loc="center right", fontsize=6)
+    mv = read("marimba_vibraphone.csv")
+    for k, m in enumerate(("marimba", "vibraphone")):
+        pts = sorted((r["note"], r["t60_fond_sans_tube_s"], r["t60_fond_avec_tube_s"], r["p4_db"]) for r in mv if r["modele"] == m)
+        axs[1].plot([p[0] for p in pts], [p[1] for p in pts], color=C[k], ls=":", marker="o", ms=3, label=m + " barre seule")
+        axs[1].plot([p[0] for p in pts], [p[2] for p in pts], color=C[k], marker="o", ms=3, label=m + " avec tube")
+    axs[1].set_yscale("log")
+    axs[1].set_xlabel("note MIDI")
+    axs[1].set_ylabel("T60 du fondamental (s)")
+    axs[1].set_title("Le tube raccourcit le fondamental")
+    axs[1].legend(loc="upper right", fontsize=6)
+    mo = read("moteur.csv")
+    xs = [r["vitesse_hz"] for r in mo]
+    axs[2].plot(xs, [r["profondeur_fond_db"] for r in mo], "o-", color=C[0], ms=4, label="fondamental (par le tube)")
+    axs[2].plot(xs, [r["profondeur_4f_db"] for r in mo], "o-", color=C[1], ms=4, label="4 f1 (rayonné par la barre)")
+    axs[2].set_xlabel("vitesse du moteur (Hz, 0 = arrêté)")
+    axs[2].set_ylabel("modulation crête à crête (dB)")
+    axs[2].set_title("Vibraphone : moteur et disques")
+    axs[2].legend(loc="center right", fontsize=7)
+    save(fig, "marimba_vibraphone.png")
+
+
+def fig_organic():
+    rows = read("organique.csv")
+    fig, ax = plt.subplots(figsize=(9, 3.0))
+    r50 = [r for r in rows if r["life"] == 50]
+    ax.bar(range(len(r50)), [r["centroide_ecart_pct"] for r in r50], color=C[0], width=0.6)
+    ax.axhspan(1.0, 3.0, color=C[2], alpha=0.12)
+    ax.set_xticks(range(len(r50)))
+    ax.set_xticklabels([NAMES.get(r["modele"], r["modele"]) for r in r50], rotation=30, ha="right")
+    ax.set_ylabel("écart-type du centroïde (%)")
+    ax.set_title("8 notes identiques à Life 50 % (bande : 1–3 %) ; à Life 0 elles sont identiques")
+    save(fig, "organique.png")
 
 
 if __name__ == "__main__":
     for f in (fig_bars, fig_tines, fig_shapes, fig_hertz, fig_contact, fig_pitch, fig_decay, fig_phenomena, fig_spectra,
-              fig_cpu):
+              fig_cpu, fig_marimba, fig_organic):
         try:
             f()
         except FileNotFoundError as e:

@@ -1,4 +1,4 @@
-// Penombre — "Lames": modal tables computed by tests/engines/lames_modes.py (Timoshenko beam finite
+// Penombre — "Lames": modal tables computed by tests/engines/lames/lames_modes.py (Timoshenko beam finite
 // elements). GENERATED FILE: edit the script, not this file. See LamesTables.h.
 #include "LamesTables.h"
 
