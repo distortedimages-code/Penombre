@@ -48,7 +48,7 @@ struct Pipe {
     // jet
     float tau = 20.f, tau0 = 20.f;  // current jet delay (samples) and its value at the nominal pressure
     float K = 2.f, Ag = 0.1f, y0 = 0.4f, dGain = 1.f, ajl = 0.1f, cv = 0.f;
-    float s1 = 0.f, v1 = 0.f, lp1 = 0.f, lp2 = 0.f, u1 = 0.f;
+    float s1 = 0.f, v1 = 0.f, lp1 = 0.f, lp2 = 0.f, u1 = 0.f, outc = 0.f;
     float out1 = 0.f;
     bool mouthOut = false;   // stopped pipe: the sound comes from the mouth
     float gL = 0.7071f, gR = 0.7071f;
@@ -61,6 +61,8 @@ struct FreeReedState {
     float level = 1.f;
     float w = 1.f, ws2 = 1.f, damp = 0.f;  // rad/s, pre-warped stiffness, mechanical damping
     float X = 0.f, V = 0.f, Pi = 0.f, q1 = 0.f, ch = 0.f;
+    bool half = false;                  // half-rate tongue (engine at 88.2 kHz and above)
+    float out1 = 0.f, outL = 0.f, outR = 0.f;
     float X0 = -0.3f, nu = 0.06f;
     float gL = 0.7071f, gR = 0.7071f;
     float cents = 0.f;       // this reed's tuning offset (rank detune + individuality)
@@ -123,6 +125,7 @@ struct Voice {
     Pipe pipe[kRanks];
     FreeReedState fr[kRanks];
     int nPipes = 0, nReeds = 0;
+    bool halfPh = false;              // organ pipes at half rate: phase of the interpolation
 };
 
 /// Shared wind supply of the organ, the harmonium and the accordion (control rate).
@@ -183,7 +186,7 @@ public:
     /// Output calibration of a model at a pitch (dB).
     static float levelCal(int model, float pitch);
     /// Test hooks: disable the ear (pitch-pulling measurements), bypass the safety limiter.
-    static bool measureNoEar, bypassLimiter;
+    static bool measureNoEar, bypassLimiter, debugNan;
     /// Test hook: gain applied before the limiter (level calibration).
     static float measureTrim;
 
@@ -209,6 +212,7 @@ private:
     float rankLevel(int r) const;
 
     float fs_ = 96000.f;
+    float rate_ = 96000.f;   // rate of the air column being set up (organ pipes: <= 48 kHz)
     int maxChunk_ = 64;
     bool prepared_ = false;
     float p_[kNumParams] = {};

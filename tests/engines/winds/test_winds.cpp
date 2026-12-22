@@ -212,6 +212,7 @@ void testOrganic() {
 
 // ===========================================================================
 // clicks: largest jump of the high-passed output relative to its local level, in situations prone to clicks
+double gWorstAt = 0, gWorstMed = 0, gWorstW = 0;
 double clickScore(const std::vector<float>& L, size_t a, size_t b) {
     std::vector<double> w;
     const size_t win = 48;
@@ -227,7 +228,7 @@ double clickScore(const std::vector<float>& L, size_t a, size_t b) {
         std::vector<double> nb(w.begin() + (long)lo, w.begin() + (long)hi);
         std::nth_element(nb.begin(), nb.begin() + (long)nb.size() / 2, nb.end());
         const double med = std::max(nb[nb.size() / 2], 1e-5);
-        if (w[k] > 1e-4) worst = std::max(worst, w[k] / med);
+        if (w[k] > 1e-4 && w[k] / med > worst) { worst = w[k] / med; gWorstAt = (double)(a + 2 + k * win) / 48000.0; gWorstMed = med; gWorstW = w[k]; }
     }
     return worst;
 }
@@ -237,7 +238,7 @@ void testClicks() {
     FILE* f = csv("clicks.csv", "situation,score");
     auto report = [&](const std::string& name, const std::vector<float>& L, const std::vector<float>& R, double limit) {
         const double s = std::max(clickScore(L, 0, L.size()), clickScore(R, 0, R.size()));
-        std::printf("  %-40s %6.1f\n", name.c_str(), s);
+        std::printf("  %-40s %6.1f   (worst at %.3f s: %.2e over median %.2e)\n", name.c_str(), s, gWorstAt, gWorstW, gWorstMed);
         if (f) std::fprintf(f, "%s,%.2f\n", name.c_str(), s);
         CHECK(s < limit, "%s: click score %.1f", name.c_str(), s);
     };
@@ -299,6 +300,7 @@ void testClicks() {
 // fuzz: random parameters, notes and expression at 44.1 .. 192 kHz, Eco and High: finite, bounded output
 void testFuzz() {
     std::printf("[fuzz] random parameters / notes / expression, 44.1 .. 192 kHz, Eco and High\n");
+    Winds::debugNan = getenv("DEBUGNAN") != nullptr;
     int runs = 0, bad = 0;
     float worst = 0.f;
     for (double rate : {44100.0, 48000.0, 96000.0, 192000.0}) {
@@ -320,7 +322,14 @@ void testFuzz() {
                 const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
                 ++runs;
                 worst = std::max(worst, std::max(a.peak, b.peak));
-                if (!a.finite || !b.finite || a.peak > 1.0f || b.peak > 1.0f) ++bad;
+                if (!a.finite || !b.finite || a.peak > 1.0f || b.peak > 1.0f) {
+                    ++bad;
+                    // first bad sample: time and the model then
+                    size_t at = 0;
+                    for (size_t i = 0; i < L.size(); ++i) if (!std::isfinite(L[i]) || std::fabs(L[i]) > 1.f) { at = i; break; }
+                    std::printf("    bad: %.0f Hz q%d seed %d finite %d/%d peak %.2f at %.3f s\n", rate, q, seed, a.finite, b.finite,
+                                std::max(a.peak, b.peak), (double)at / 48000.0 * 48000.0 / rate);
+                }
             }
         }
     }
@@ -334,7 +343,21 @@ double cpuOf(int model, int notes, int quality, const char* extra = nullptr, flo
     Rig r(quality);
     r.set("model", (float)model);
     r.set("voices", 12);
-    if (extra) r.set(extra, extraV);
+    if (extra) {  // "id=value,id=value" or a single id with extraV
+        std::string all = extra;
+        if (all.find('=') == std::string::npos) r.set(all, extraV);
+        else {
+            size_t at = 0;
+            while (at < all.size()) {
+                size_t e = all.find(',', at);
+                if (e == std::string::npos) e = all.size();
+                const std::string kv = all.substr(at, e - at);
+                const size_t q = kv.find('=');
+                r.set(kv.substr(0, q), (float)std::atof(kv.c_str() + q + 1));
+                at = e + 1;
+            }
+        }
+    }
     const float chord[8] = {48, 55, 60, 64, 67, 71, 74, 79};
     for (int i = 0; i < notes; ++i) r.on(0.0, chord[i] + (modelSpec(model).lo > 55 ? 12.f : 0.f), 0.7f);
     std::vector<float> L, R;
@@ -350,15 +373,12 @@ void testCpu() {
     struct C { const char* name; int model; const char* extra; float v; } cs[] = {
         {"8 notes, flute", kFlute, nullptr, 0}, {"8 notes, clarinet", kClarinet, nullptr, 0},
         {"8 notes, oboe", kOboe, nullptr, 0}, {"8 notes, ocarina", kOcarina, nullptr, 0},
-        {"8 notes, harmonium 8'", kHarmonium, nullptr, 0}, {"8 notes, accordion musette (3 reeds)", kAccordion, "r8b", 100},
-        {"8 notes, organ 8' (1 rank)", kOrgan, nullptr, 0}, {"8 notes, organ 16'+8'+8'+4' (4 ranks)", kOrgan, "r16", 100}};
+        {"8 notes, harmonium 8'", kHarmonium, nullptr, 0}, {"8 notes, accordion musette (3 reeds)", kAccordion, "r8b=100,r8c=100", 0},
+        {"8 notes, organ 8' (1 rank)", kOrgan, nullptr, 0}, {"8 notes, organ 16'+8'+8'+4' (4 ranks)", kOrgan, "r16=100,r8b=100,r4=100", 0}};
     for (const C& c : cs) {
         for (int q = 0; q < 2; ++q) {
             double v[3];
-            for (double& x : v) {
-                if (c.model == kAccordion) { Rig* dummy = nullptr; (void)dummy; }
-                x = cpuOf(c.model, 8, q, c.extra, c.v);
-            }
+            for (double& x : v) x = cpuOf(c.model, 8, q, c.extra, c.v);
             std::sort(v, v + 3);
             const char* qn = q == 0 ? "Eco" : "High";
             std::printf("  %-40s %-5s %5.2f %%\n", c.name, qn, v[1]);
@@ -540,6 +560,14 @@ void testProbe() {
     std::vector<float> L, R;
     r.render(dur + 0.6, L, R);
     const auto mo = mono(L, R);
+    if (getenv("FIRST")) {
+        std::printf("[probe] first 30 ms, 1 ms peak (dBFS) and max |2nd difference|:\n");
+        for (size_t i = (size_t)(0.05 * 48000); i < (size_t)(0.08 * 48000); i += 48) {
+            float pk = 0.f, d2 = 0.f;
+            for (size_t j = i; j < i + 48; ++j) { pk = std::max(pk, std::fabs(mo[j])); d2 = std::max(d2, std::fabs(mo[j] - 2.f * mo[j - 1] + mo[j - 2])); }
+            std::printf("  %4.1f ms: %6.1f  %.2e\n", (double)(i - (size_t)(0.05 * 48000)) / 48.0, db(pk), d2);
+        }
+    }
     std::printf("[probe] %s note %.2f vel %.2f: 20 ms RMS (dBFS):\n ", modelName(m), note, vel);
     for (size_t i = 0; i + 960 < mo.size(); i += 960) std::printf(" %.0f", db(rms(mo, i, i + 960)));
     const double f0 = midiToHz(folded(m, note));

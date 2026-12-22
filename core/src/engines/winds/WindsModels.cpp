@@ -54,7 +54,7 @@ const ModelSpec kSpecs[kNumModels] = {
      0.10f, 0.10f, 0.f, 0.f, 5.0f, 0.08f, 0.f},
     {"Accordion", kFree, 41, 96, kNone, kNone, {1, 1, 1}, 0, 0, 0.f, 0.f, 0.f, 0.f, 0.f,
      0, 0, 0, 0, 0, 0, 0, 0, 0, 0.55f, 1.35f, 0,
-     0.08f, 0.10f, 0.f, 0.f, 5.0f, 0.04f, 0.f},
+     0.14f, 0.10f, 0.f, 0.f, 5.0f, 0.04f, 0.f},
     {"Pipe Organ", kPipes, 36, 96, kNone, kNone, {1, 1, 1}, 0, 0, 0.f, 0.f, 0.f, 0.f, 0.f,
      0, 0, 0, 0, 0, 0, 0.55f, 0.30f, 3.0f, 1.f, 1.f, 0,
      0.20f, 0.35f, 0.f, 0.f, 5.0f, 0.05f, 0.f},
