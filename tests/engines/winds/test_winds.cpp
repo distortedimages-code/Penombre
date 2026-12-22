@@ -162,12 +162,74 @@ void testSurvey() {
 }
 
 // ===========================================================================
+// calibrate: output level per model (velocity 0.8 -> -15 dBFS peak) and the pitch residue of organ pipes and free
+// reeds -> tables kCalDb, kOrganCal, kFreeCal of Winds.cpp (printed: add them to the current ones)
+void testCalibrate() {
+    std::printf("[calibrate] corrections to ADD to the tables of Winds.cpp\n  kCalDb (dB):\n");
+    const char* rankIds[6] = {"r16", "r8", "r8b", "r8c", "r4", "r2"};
+    for (int m = 0; m < kNumModels; ++m) {
+        const ModelSpec& s = modelSpec(m);
+        std::printf("    {");
+        for (int k = 0; k < 7; ++k) {
+            const float note = std::round(s.lo + (s.hi - s.lo) * (float)k / 6.f);
+            Rig r(1, 48000.0, kSeed);
+            plain(r, m);
+            r.set("air", 35);
+            r.note(0.05, 1.5, note, 0.8f);
+            std::vector<float> L, R;
+            r.render(1.8, L, R);
+            std::printf("%s%.1f", k ? ", " : "", -15.0 - db(peakOf(L, R)));
+        }
+        std::printf("},  // %s\n", s.name);
+    }
+    auto pitchRow = [&](int m, const char* on, float octave, bool organ) {
+        std::printf("    {");
+        float last = 0.f;
+        std::vector<float> row;
+        for (int k = 0; k < 7; ++k) {
+            const float pp = 24.f + 14.f * (float)k;
+            const float key = pp - octave;
+            const ModelSpec& s = modelSpec(m);
+            bool ok = key >= s.lo - 12.f && key <= s.hi + 12.f && (!organ || pp <= 92.f);
+            float c = NAN;
+            if (ok) {
+                Rig r(1, 48000.0, kSeed);
+                plain(r, m);
+                for (const char* id : rankIds) r.set(id, 0);
+                r.set(on, 100);
+                r.set("detune", 0);
+                r.set("wind", 0);
+                r.note(0.05, 1.6, key, 0.8f);
+                std::vector<float> L, R;
+                r.render(1.7, L, R);
+                const auto mo = mono(L, R);
+                const double f0 = midiToHz(pp);
+                const double fm = pitchOf(mo, (size_t)(0.9 * 48000), 16384, f0, 48000, 70, 4);
+                c = (float)(1200.0 * std::log2(fm / f0));
+            }
+            row.push_back(c);
+        }
+        for (int k = 0; k < 7; ++k) if (!std::isnan(row[(size_t)k])) { last = row[(size_t)k]; break; }
+        for (int k = 0; k < 7; ++k) { if (std::isnan(row[(size_t)k])) row[(size_t)k] = last; else last = row[(size_t)k]; }
+        for (int k = 0; k < 7; ++k) std::printf("%s%.1f", k ? ", " : "", row[(size_t)k]);
+        std::printf("},  // %s %s\n", modelSpec(m).name, on);
+    };
+    std::printf("  kOrganCal (cents):\n");
+    const float oct[6] = {-12, 0, 0, 0, 12, 24};
+    for (int r = 0; r < 6; ++r) pitchRow(kOrgan, rankIds[r], oct[r], true);
+    std::printf("  kFreeCal (cents):\n");
+    pitchRow(kHarmonium, "r8", 0, false);
+    pitchRow(kAccordion, "r8", 0, false);
+}
+
+// ===========================================================================
 // probe: one note (MODEL, NOTE, VEL, DUR env), its envelope, harmonics, saved to build/winds_wav/probe.wav
 void testProbe() {
     const int m = getenv("MODEL") ? std::atoi(getenv("MODEL")) : 0;
     const float note = getenv("NOTE") ? (float)std::atof(getenv("NOTE")) : 60.f;
     const float vel = getenv("VEL") ? (float)std::atof(getenv("VEL")) : 0.8f;
     const double dur = getenv("DUR") ? std::atof(getenv("DUR")) : 1.6;
+    Winds::measureNoEar = getenv("NOEAR") != nullptr;
     Rig r(1, 48000.0, kSeed);
     plain(r, m);
     if (getenv("SET")) {  // SET="id=value,id=value"
@@ -208,6 +270,7 @@ int main(int argc, char** argv) {
     }
     if (std::system(("mkdir -p " + kWav + " " + kDoc).c_str()) != 0) std::printf("cannot create the output folders\n");
     if (gOnly.count("probe")) testProbe();
+    if (gOnly.count("calibrate")) testCalibrate();
     if (want("survey")) testSurvey();
     std::printf("%s (%d failure%s)\n", gFail ? "FAILED" : "OK", gFail, gFail == 1 ? "" : "s");
     return gFail ? 1 : 0;

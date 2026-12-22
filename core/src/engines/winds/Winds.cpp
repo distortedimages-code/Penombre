@@ -41,6 +41,48 @@ const ReedRank kAccordionRanks[kRanks] = {
     {-12.f, 0.f, 0.05f, 0.85f}, {0.f, 0.f, 0.f, 1.f}, {0.f, -1.f, 0.f, 0.95f},
     {0.f, 1.f, 0.f, 0.95f}, {12.f, 0.f, 0.05f, 0.75f}, {24.f, 0.f, 0.05f, 0.6f}};
 
+// ---- calibration (tests/engines/winds/test_winds.cpp "calibrate"): output level of each model across its range
+// (dB at 7 points from lo to hi, velocity 0.8 -> about -15 dBFS peak), residual pitch of the organ pipes and of the
+// free reeds (cents at pipe / reed pitches 24, 38, 52, 66, 80, 94, 108), removed when the pipe / reed is voiced.
+const float kCalDb[kNumModels][7] = {
+    {35.8, 35.4, 33.3, 25.1, 22.4, 19.9, 15.4},
+    {34.1, 34.1, 33.8, 27.1, 24.5, 21.8, 17.8},
+    {30.2, 33.1, 32.7, 29.6, 26.6, 24.6, 21.4},
+    {33.1, 32.2, 32, 34, 32.6, 32.2, 31.8},
+    {36.5, 35.6, 35.4, 37.4, 37, 36.3, 37.5},
+    {29.8, 29.2, 29, 29, 31.5, 29.5, 29.7},
+    {31.2, 30.8, 30.7, 30.6, 33.7, 31.6, 31.4},
+    {34.2, 34.2, 34.5, 34.6, 35.9, 34.6, 33.7},
+    {36.5, 35.6, 33.2, 25.4, 23.3, 20.1, 17.9},
+    {30.4, 29.3, 28.6, 25.3, 22.9, 20, 16.5},
+    {30.1, 30.2, 30.4, 25.5, 23.7, 20.3, 19.1},
+    {32.1, 32.9, 32.8, 26.7, 24.8, 23.4, 19.3},
+    {19.8, 17.4, 14.8, 11.7, 9, 5.9, 3.4},
+    {-4.7, -4.1, -3.3, -2.2, -1.7, -2.1, -1.6},
+    {-3.3, -2.8, -2.2, -1.5, -1.3, -1.3, -0.6},
+    {34.6, 38.4, 44.4, 39, 34.5, 28, 28.8},
+};
+const float kOrganCal[kRanks][7] = {
+    {1, 0.5, 1.1, 2.4, 5.7, 5.7, 5.7},
+    {3.1, 1.2, 1.8, 2.8, 4.9, 4.9, 4.9},
+    {0.7, 1.2, 2, 2.9, 5.3, 5.3, 5.3},
+    {3.2, 3.5, 4.2, 4.9, 5.9, 5.9, 5.9},
+    {1.8, 1.8, 2.5, 3.3, 4.8, 4.8, 4.8},
+    {1.6, 1.6, 1.6, 3.3, 5, 5, 5},
+};
+const float kFreeCal[2][7] = {
+    {-2.4, -3.6, -3.4, -3.1, -2.8, -2, -1.2},
+    {-3.6, -3.6, -3.4, -3.1, -2.8, -2, -1.2},
+};
+
+float interp7(const float* t, float x) {  // x in 0..6
+    x = clampf(x, 0.f, 6.f);
+    const int i = std::min(5, (int)x);
+    const float f = x - (float)i;
+    return t[i] + (t[i + 1] - t[i]) * f;
+}
+float pitchCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / 14.f); }
+
 double wrapPi(double e) {
     while (e > kPiD) e -= 2.0 * kPiD;
     while (e < -kPiD) e += 2.0 * kPiD;
@@ -48,6 +90,11 @@ double wrapPi(double e) {
 }
 
 }  // namespace
+
+float Winds::levelCal(int model, float pitch) {
+    const ModelSpec& s = modelSpec(model);
+    return s.levelDb + interp7(kCalDb[model], (pitch - s.lo) / std::max(1.f, s.hi - s.lo) * 6.f);
+}
 
 bool Winds::measureNoEar = false;
 bool Winds::bypassLimiter = false;
@@ -435,9 +482,10 @@ void Winds::setupJet(Voice& v, Pipe& p, float f, float xi, float y0, float gainT
     const float g = (float)std::abs(p.bore.loopResponse(w0, p.bore.D));
     const float lp = 1.f / (1.f + 1.f / (jlpm * jlpm));
     p.Ag = gainT * std::max(0.002f, 1.f - g) / (2.f * p.K * lp);
+    p.cv = std::max(0.002f, 1.f - g);  // vortex losses scaled like the column's own losses
     p.tau0 = xi / f * fs_;
     p.tau = p.tau0;
-    p.s1 = p.v1 = p.lp1 = p.lp2 = p.out1 = 0.f;
+    p.s1 = p.v1 = p.lp1 = p.lp2 = p.out1 = p.u1 = 0.f;
     p.nz1 = p.nz2 = 0.f;
     p.jet.clear();
 }
@@ -480,7 +528,7 @@ void Winds::setupVessel(Voice& v) {
     p.Ag = s.loopGain / (p.K * lp * v.vesselG);
     p.tau0 = s.xi / v.f0 * fs_;
     p.tau = p.tau0;
-    p.s1 = p.v1 = p.lp1 = p.lp2 = p.out1 = 0.f;
+    p.s1 = p.v1 = p.lp1 = p.lp2 = p.out1 = p.u1 = 0.f;
     p.jet.clear();
     v.vessel.bandpass(v.f0, s.vesselQ, fs_);
     v.vessel.reset();
@@ -498,15 +546,16 @@ void Winds::setupRanks(Voice& v) {
             if (lv <= 0.001f) continue;
             const RankSpec& rs = kOrganRanks[r];
             float pitch = v.pitch + rs.octave;
-            while (pitch > 108.f) pitch -= 12.f;
+            while (pitch > 92.f) pitch -= 12.f;  // repetition: the smallest pipes break back an octave
             const float cents = (r == 3 ? p_[kDetune] : 0.f) + organic_.keyCents(pitch + 0.37f * (float)r) * 0.6f +
                                 1.2f * organic_.wear() * organic_.keyGauss(v.pitch, 40u + (uint32_t)r);
-            const float f = midiToHz(pitch + cents * 0.01f);
+            const float f = midiToHz(pitch + (cents - pitchCal(kOrganCal[r], pitch)) * 0.01f);
             // Toepfer scaling: the diameter halves every ~16.5 semitones
             const float radius = rs.radiusC2 * std::pow(2.f, -(pitch - 36.f) / 16.5f);
             setupColumn(v, p, m, f, 1, 0, false, rs.stopped != 0, radius * 0.25f + 0.004f, radius, 0.f, false);
             const float y0 = rs.y0 + 0.25f * (p_[kEdge] - 50.f) * 0.01f + 0.08f * organic_.keyBrightness(pitch);
-            setupJet(v, p, f, 0.55f, y0, 3.0f);
+            static const float kOxi = getenv("OXI") ? (float)std::atof(getenv("OXI")) : 0.6f;
+            setupJet(v, p, f, kOxi, y0, 7.0f);
             p.on = true;
             p.rank = r;
             p.level = lv * rs.level;
@@ -533,7 +582,7 @@ void Winds::setupRanks(Voice& v) {
         f.cents = rr[r].detSign * p_[kDetune] + organic_.keyCents(pitch + 0.29f * (float)r) * 0.7f +
                   0.4f * organic_.keyGauss(v.pitch, 60u + (uint32_t)r) * organic_.wear() +
                   (m == kAccordion && wind_.dir < 0.f ? 1.5f * organic_.keyGauss(v.pitch, 80u + (uint32_t)r) : 0.f);
-        const float fr = midiToHz(pitch + f.cents * 0.01f);
+        const float fr = midiToHz(pitch + (f.cents - pitchCal(kFreeCal[m == kAccordion ? 1 : 0], pitch)) * 0.01f);
         f.w = kTwoPi * fr;
         const float dt = 1.f / fs_;
         const float ws = (2.f / dt) * std::sin(std::min(1.4f, f.w * dt * 0.5f));
@@ -640,7 +689,8 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
         if (reed) setupReed(v);
         else {
             const float y0 = s.y0 * (1.f + 0.8f * (p_[kEdge] - 50.f) * 0.01f) + 0.6f * v.var.position * 10.f * 0.1f;
-            setupJet(v, p, fStart, s.xi, y0, s.loopGain);
+            static const float kGF = getenv("GF") ? (float)std::atof(getenv("GF")) : 1.f;
+            setupJet(v, p, fStart, s.xi, y0, s.loopGain * kGF);
         }
         v.nPipes = 1;
     } else if (v.family == kVessel) {
@@ -654,6 +704,7 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
     v.D = v.Dprev = v.pipe[0].D0;
     v.tauNow = v.tauPrev = v.pipe[0].tau0;
     v.gam = v.gamPrev = 0.f;
+    v.aperture = 0.3f + 1.3f * clampf(p_[kBreath] * 0.01f + p_[kDynamics] * 0.012f * (v.vel - 0.8f), 0.02f, 1.25f);
     v.nzAmt = v.nzPrev = 0.f;
     v.airAmt = v.airPrev = 0.f;
     v.active = true;
@@ -770,8 +821,9 @@ void Winds::control(Voice& v, float dt, int n) {
         v.tongue = t < 0.f ? 1.6f : std::max(0.f, 1.6f * (1.f - t / 0.002f));
     } else v.tongue = 0.f;
     // jets: the tongue holds the air; the breath reaches the edge when it is released
-    const float tongueGate = (v.family == kJet || v.family == kVessel) && v.tongueT > 0.f &&
-                                     v.time < v.var.delay + v.tongueT ? 0.f : 1.f;
+    const float tongueGate = (v.family == kJet || v.family == kVessel) && v.tongueT > 0.f
+                                 ? clampf((v.time - v.var.delay - v.tongueT) / 0.0025f, 0.f, 1.f)
+                                 : 1.f;
     // ---- dynamics
     const float dyn = p_[kDynamics] * 0.01f;
     float u = p_[kBreath] * 0.01f + dyn * 1.2f * (v.vel - 0.8f) + 0.6f * v.var.hardness;
@@ -817,12 +869,14 @@ void Winds::control(Voice& v, float dt, int n) {
         // articulation: a short pressure peak on a tongued note
         const float burst = 1.f + 0.35f * tg * std::exp(-std::max(0.f, local) / 0.03f) * (gate ? 1.f : 0.f);
         const float P = (s.pLo + (s.pHi - s.pLo) * u) * burst;
+        v.aperture += (0.3f + 1.3f * u - v.aperture) * onePole(dt, 0.03f);
         v.gam = P * v.blow;
         const float U = std::sqrt(std::max(v.gam, 1e-4f));
         // jet travel time: the player keeps the jet near its optimum (lips follow the dynamics: only 35 % of the
         // change of jet speed shows); Overblow pushes the jet past it (next register); Embouchure covers the hole
         const float tone = (p_[kTone] - 50.f) * 0.01f + (v.expr ? (v.xT - 0.5f) * 0.6f : 0.f);
-        const float xi = s.xi * (1.f - 0.12f * tone) * (1.f - 0.48f * overblow) * (1.f + 0.03f * v.var.position * 10.f);
+        static const float kXiF = getenv("XIF") ? (float)std::atof(getenv("XIF")) : 1.f;
+        const float xi = kXiF * s.xi * (1.f - 0.12f * tone) * (1.f - 0.48f * overblow) * (1.f + 0.03f * v.var.position * 10.f);
         v.tauNow = xi / v.f0 * fs_ * std::pow(std::max(U, 0.05f), -0.35f);
         v.nzAmt = (air * 1.4f + 0.1f) * s.noise * (1.f + 4.f * v.var.noise) * 0.5f + chiffEnv * 1.5f;
         v.airAmt = air * s.noise * 0.12f * (1.f + 3.f * v.var.noise) + chiffEnv * 0.15f;
@@ -937,7 +991,11 @@ void Winds::renderJet(Voice& v, Pipe& p, float* buf, int n, bool solo) {
         p.tau = t1;
     }
     const float K = p.K, Ag = p.Ag, y0 = p.y0, dGain = p.dGain, ajl = p.ajl;
-    float s1 = p.s1, v1 = p.v1, lp1 = p.lp1, lp2 = p.lp2, out1 = p.out1;
+    static const float kCv = getenv("CV") ? (float)std::atof(getenv("CV")) : 2.f;
+    const float cv = kCv * p.cv;
+    // lip aperture (jet cross-section): the flow of the jet, hence the loudness (solo jets; organ pipes: fixed)
+    const float ap = solo ? v.aperture : 1.f;
+    float s1 = p.s1, v1 = p.v1, lp1 = p.lp1, lp2 = p.lp2, out1 = p.out1, u1 = p.u1;
     float nlp = p.nz1, nhp = p.nz2;
     float ex1 = v.earX1;
     const float maxTau = (float)(p.jet.capacity() - 4);
@@ -957,11 +1015,15 @@ void Winds::renderJet(Voice& v, Pipe& p, float* buf, int n, bool solo) {
         const float eta = K * vd / std::max(U, 0.05f) + nz * 3.f * (nlp - nhp);
         lp1 += ajl * (eta - lp1);
         lp2 += ajl * (lp1 - lp2);
-        // jet-drive: dipole source ~ d/dt of the flow entering the pipe, ~ U (1 + tanh(...)) / 2
-        const float sj = U * (1.f + fastTanh(lp2 - y0));
-        const float src = -Ag * (sj - s1) * dGain;
-        s1 = sj;
-        const float pin = -r + src;
+        // jet-drive: dipole source ~ d/dt of the flow entering the pipe, U (1 + tanh(...)) / 2. The oscillating
+        // part (U dtanh) drives the column; the establishment of the mean flow (dU) gives the onset impulse, here
+        // spread over the few ms the jet takes to form (x 0.1)
+        const float th = fastTanh(lp2 - y0);
+        const float src = -Ag * ap * (U * (th - s1) + 0.1f * (1.f + th) * (U - u1)) * dGain;
+        s1 = th;
+        u1 = U;
+        // vortex shedding at the edge: a quadratic loss (Fabre, Hirschberg & Wijnands 1996)
+        const float pin = -r + src - cv * v1 * std::fabs(v1);
         const float vel = pin - r;
         p.jet.push(vel);
         b.push(pin);
@@ -987,7 +1049,7 @@ void Winds::renderJet(Voice& v, Pipe& p, float* buf, int n, bool solo) {
         if (v.earLast >= 0.f && v.earT > 1e6f) { v.earLast -= v.earT; v.earT = 0.f; }
         v.earX1 = ex1;
     }
-    p.s1 = s1; p.v1 = v1; p.lp1 = flushDenorm(lp1); p.lp2 = flushDenorm(lp2); p.out1 = out1;
+    p.s1 = s1; p.v1 = v1; p.lp1 = flushDenorm(lp1); p.lp2 = flushDenorm(lp2); p.out1 = out1; p.u1 = u1;
     p.nz1 = nlp; p.nz2 = nhp;
     if (!std::isfinite(lp2) || !std::isfinite(s1)) {
         p.s1 = p.v1 = p.lp1 = p.lp2 = 0.f;
@@ -1005,7 +1067,7 @@ void Winds::renderVessel(Voice& v, float* buf, int n) {
     const float dg = (v.gam - v.gamPrev) * inv, dn = (v.nzAmt - v.nzPrev) * inv, dtau = (v.tauNow - v.tauPrev) * inv;
     float g = v.gamPrev, nz = v.nzPrev, tau = v.tauPrev;
     const float K = p.K, Ag = p.Ag, y0 = p.y0, dGain = p.dGain, ajl = p.ajl, G = v.vesselG;
-    float s1 = p.s1, v1 = p.v1, lp1 = p.lp1, lp2 = p.lp2;
+    float s1 = p.s1, v1 = p.v1, lp1 = p.lp1, lp2 = p.lp2, u1 = p.u1;
     float nlp = p.nz1, nhp = p.nz2, ex1 = v.earX1;
     const float maxTau = (float)(p.jet.capacity() - 4);
     for (int i = 0; i < n; ++i) {
@@ -1020,10 +1082,10 @@ void Winds::renderVessel(Voice& v, float* buf, int n) {
         const float eta = K * vd / std::max(U, 0.05f) + nz * 3.f * (nlp - nhp);
         lp1 += ajl * (eta - lp1);
         lp2 += ajl * (lp1 - lp2);
-        // jet-drive: dipole source ~ d/dt of the flow entering the pipe, ~ U (1 + tanh(...)) / 2
-        const float sj = U * (1.f + fastTanh(lp2 - y0));
-        const float src = -Ag * (sj - s1) * dGain;
-        s1 = sj;
+        const float th = fastTanh(lp2 - y0);
+        const float src = -Ag * v.aperture * (U * (th - s1) + 0.1f * (1.f + th) * (U - u1)) * dGain;
+        s1 = th;
+        u1 = U;
         const float vel = G * v.vessel.tick(src);
         p.jet.push(vel);
         const float e = v.earBp.tick(vel);
@@ -1040,7 +1102,7 @@ void Winds::renderVessel(Voice& v, float* buf, int n) {
     v.earT += (float)n;
     if (v.earLast >= 0.f && v.earT > 1e6f) { v.earLast -= v.earT; v.earT = 0.f; }
     v.earX1 = ex1;
-    p.s1 = s1; p.v1 = v1; p.lp1 = flushDenorm(lp1); p.lp2 = flushDenorm(lp2);
+    p.s1 = s1; p.v1 = v1; p.lp1 = flushDenorm(lp1); p.lp2 = flushDenorm(lp2); p.u1 = u1;
     p.nz1 = nlp; p.nz2 = nhp;
     if (!std::isfinite(lp2) || !std::isfinite(v1)) {
         p.s1 = p.v1 = p.lp1 = p.lp2 = 0.f;
@@ -1185,8 +1247,7 @@ void Winds::process(float* outL, float* outR, int numSamples) {
             if (!v.active) continue;
             control(v, dt, n);
             if (!v.active) continue;
-            const ModelSpec& s = modelSpec(v.model);
-            v.gain = dbToGain(s.levelDb) * 0.25f;
+            v.gain = dbToGain(levelCal(v.model, v.pitch)) * 0.25f;
             v.aOut = 1.f - std::exp(-kTwoPi * std::min(cutoffOut, 0.45f * fs_) / fs_);
             renderVoice(v, mixL, mixR, n);
         }

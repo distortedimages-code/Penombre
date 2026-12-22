@@ -47,8 +47,8 @@ struct Pipe {
     float fNom = 440.f;      // sounding frequency the loop was solved for
     // jet
     float tau = 20.f, tau0 = 20.f;  // current jet delay (samples) and its value at the nominal pressure
-    float K = 2.f, Ag = 0.1f, y0 = 0.4f, dGain = 1.f, ajl = 0.1f;
-    float s1 = 0.f, v1 = 0.f, lp1 = 0.f, lp2 = 0.f;
+    float K = 2.f, Ag = 0.1f, y0 = 0.4f, dGain = 1.f, ajl = 0.1f, cv = 0.f;
+    float s1 = 0.f, v1 = 0.f, lp1 = 0.f, lp2 = 0.f, u1 = 0.f;
     float out1 = 0.f;
     bool mouthOut = false;   // stopped pipe: the sound comes from the mouth
     float gL = 0.7071f, gR = 0.7071f;
@@ -104,6 +104,7 @@ struct Voice {
     float tauPrev = 20.f, tauNow = 20.f;
     float gam = 0.f, gamPrev = 0.f;   // reed blowing pressure / jet pressure
     float nzAmt = 0.f, nzPrev = 0.f;
+    float aperture = 1.f;             // jets: lip aperture (flow of the jet)
     float airAmt = 0.f, airPrev = 0.f;
     // excitation states
     // reed
@@ -179,6 +180,8 @@ public:
     int poolIndexOf(float note) const;
     const winds::Wind& wind() const { return wind_; }
     float sampleRate() const { return fs_; }
+    /// Output calibration of a model at a pitch (dB).
+    static float levelCal(int model, float pitch);
     /// Test hooks: disable the ear (pitch-pulling measurements), bypass the safety limiter.
     static bool measureNoEar, bypassLimiter;
     /// Test hook: gain applied before the limiter (level calibration).
