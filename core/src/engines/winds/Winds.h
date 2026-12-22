@@ -60,7 +60,7 @@ struct FreeReedState {
     int rank = 0;
     float level = 1.f;
     float w = 1.f, ws2 = 1.f, damp = 0.f;  // rad/s, pre-warped stiffness, mechanical damping
-    float X = 0.f, V = 0.f, Pi = 0.f, q1 = 0.f;
+    float X = 0.f, V = 0.f, Pi = 0.f, q1 = 0.f, ch = 0.f;
     float X0 = -0.3f, nu = 0.06f;
     float gL = 0.7071f, gR = 0.7071f;
     float cents = 0.f;       // this reed's tuning offset (rank detune + individuality)

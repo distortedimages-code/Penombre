@@ -45,34 +45,34 @@ const ReedRank kAccordionRanks[kRanks] = {
 // (dB at 7 points from lo to hi, velocity 0.8 -> about -15 dBFS peak), residual pitch of the organ pipes and of the
 // free reeds (cents at pipe / reed pitches 24, 38, 52, 66, 80, 94, 108), removed when the pipe / reed is voiced.
 const float kCalDb[kNumModels][7] = {
-    {35.8, 35.4, 33.3, 25.1, 22.4, 19.9, 15.4},
-    {34.1, 34.1, 33.8, 27.1, 24.5, 21.8, 17.8},
-    {30.2, 33.1, 32.7, 29.6, 26.6, 24.6, 21.4},
-    {33.1, 32.2, 32, 34, 32.6, 32.2, 31.8},
-    {36.5, 35.6, 35.4, 37.4, 37, 36.3, 37.5},
-    {29.8, 29.2, 29, 29, 31.5, 29.5, 29.7},
-    {31.2, 30.8, 30.7, 30.6, 33.7, 31.6, 31.4},
-    {34.2, 34.2, 34.5, 34.6, 35.9, 34.6, 33.7},
-    {36.5, 35.6, 33.2, 25.4, 23.3, 20.1, 17.9},
-    {30.4, 29.3, 28.6, 25.3, 22.9, 20, 16.5},
-    {30.1, 30.2, 30.4, 25.5, 23.7, 20.3, 19.1},
-    {32.1, 32.9, 32.8, 26.7, 24.8, 23.4, 19.3},
-    {19.8, 17.4, 14.8, 11.7, 9, 5.9, 3.4},
-    {-4.7, -4.1, -3.3, -2.2, -1.7, -2.1, -1.6},
-    {-3.3, -2.8, -2.2, -1.5, -1.3, -1.3, -0.6},
-    {34.6, 38.4, 44.4, 39, 34.5, 28, 28.8},
+    {34.9, 37.5, 34.4, 25.2, 21.1, 14.3, 5.1},
+    {33, 35.1, 37.1, 28, 24.3, 18.9, 11},
+    {26.7, 31.3, 38.3, 32, 28.4, 24.7, 17.5},
+    {33.1, 32.2, 31.9, 34.1, 32.5, 32.2, 31.8},
+    {36.5, 35.5, 35.4, 37.5, 37, 36.3, 37.5},
+    {29.8, 29.2, 29, 29, 31.7, 29.5, 29.7},
+    {31.2, 30.8, 30.7, 30.3, 33.7, 31.6, 31.4},
+    {34.1, 33.9, 33.8, 34.9, 34.4, 36.2, 35.3},
+    {34.4, 36.7, 34.5, 25.4, 22.5, 18.4, 10.9},
+    {30.9, 33.7, 30, 26, 21.7, 16.9, 10.5},
+    {36.3, 37.4, 34.3, 26.2, 23.3, 17.5, 11.3},
+    {33, 35.2, 37.8, 28.3, 25.1, 19.9, 12.6},
+    {20.4, 17.9, 14.9, 11.7, 8.5, 5.2, 2.3},
+    {-17.7, -17.1, -16.3, -9.7, -0.3, 6, 10.2},
+    {-16.3, -15.8, -15.2, -12.8, -8, -2.8, 0.7},
+    {38.4, 42.2, 44.3, 39.1, 35.2, 27.8, 29.5},
 };
 const float kOrganCal[kRanks][7] = {
-    {1, 0.5, 1.1, 2.4, 5.7, 5.7, 5.7},
-    {3.1, 1.2, 1.8, 2.8, 4.9, 4.9, 4.9},
+    {1, 0.5, 1.1, 2.4, 5.6, 5.6, 5.6},
+    {3.6, 1.3, 1.8, 2.8, 4.9, 4.9, 4.9},
     {0.7, 1.2, 2, 2.9, 5.3, 5.3, 5.3},
     {3.2, 3.5, 4.2, 4.9, 5.9, 5.9, 5.9},
     {1.8, 1.8, 2.5, 3.3, 4.8, 4.8, 4.8},
     {1.6, 1.6, 1.6, 3.3, 5, 5, 5},
 };
 const float kFreeCal[2][7] = {
-    {-2.4, -3.6, -3.4, -3.1, -2.8, -2, -1.2},
-    {-3.6, -3.6, -3.4, -3.1, -2.8, -2, -1.2},
+    {7.4, 6.7, 6.6, 5.7, 3.8, 3.8, 5.4},
+    {6.7, 6.7, 6.6, 5.7, 3.8, 3.8, 5.4},
 };
 
 float interp7(const float* t, float x) {  // x in 0..6
@@ -590,11 +590,13 @@ void Winds::setupRanks(Voice& v) {
         f.damp = f.w / 200.f;
         f.X0 = -0.3f + rr[r].set + 0.25f * (p_[kTone] - 50.f) * 0.01f + 0.1f * organic_.keyBrightness(pitch) +
                0.05f * v.var.brightness;
-        f.nu = 0.06f;
+        static const float kNu = getenv("NU") ? (float)std::atof(getenv("NU")) : 0.1f;
+        f.nu = kNu * clampf(std::pow(440.f / fr, 0.4f), 0.7f, 2.5f);
         f.X = f.X0;
         f.V = 0.f;
         f.Pi = 0.f;
         f.q1 = 0.f;
+        f.ch = 0.f;
         f.level = lv * rr[r].level;
         f.rank = r;
         f.on = true;
@@ -878,8 +880,13 @@ void Winds::control(Voice& v, float dt, int n) {
         static const float kXiF = getenv("XIF") ? (float)std::atof(getenv("XIF")) : 1.f;
         const float xi = kXiF * s.xi * (1.f - 0.12f * tone) * (1.f - 0.48f * overblow) * (1.f + 0.03f * v.var.position * 10.f);
         v.tauNow = xi / v.f0 * fs_ * std::pow(std::max(U, 0.05f), -0.35f);
-        v.nzAmt = (air * 1.4f + 0.1f) * s.noise * (1.f + 4.f * v.var.noise) * 0.5f + chiffEnv * 1.5f;
-        v.airAmt = air * s.noise * 0.12f * (1.f + 3.f * v.var.noise) + chiffEnv * 0.15f;
+        // turbulence: the radiated tone grows with frequency, the noise band does not: even breathiness across
+        // the range needs a turbulence that follows the note
+        static const float kNzE = getenv("NZE") ? (float)std::atof(getenv("NZE")) : 2.0f;
+        static const float kNzG = getenv("NZG") ? (float)std::atof(getenv("NZG")) : 0.5f;
+        const float fk = std::pow(clampf(v.f0 / 523.f, 0.1f, 4.f), kNzE) * kNzG;
+        v.nzAmt = ((air * 1.4f + 0.1f) * s.noise * (1.f + 4.f * v.var.noise) * 0.5f + chiffEnv * 1.5f) * fk;
+        v.airAmt = (air * s.noise * 0.12f * (1.f + 3.f * v.var.noise) + chiffEnv * 0.15f) * fk;
         // shakuhachi meri: the bend is partly a shadowing of the edge (darker)
     } else if (v.family == kPipes) {
         // the pallet opens (velocity: slightly faster speech); the pipe's foot pressure follows the wind chest
@@ -1019,7 +1026,7 @@ void Winds::renderJet(Voice& v, Pipe& p, float* buf, int n, bool solo) {
         // part (U dtanh) drives the column; the establishment of the mean flow (dU) gives the onset impulse, here
         // spread over the few ms the jet takes to form (x 0.1)
         const float th = fastTanh(lp2 - y0);
-        const float src = -Ag * ap * (U * (th - s1) + 0.1f * (1.f + th) * (U - u1)) * dGain;
+        const float src = -Ag * ap * (U * (th - s1) + 0.25f * (1.f + th) * (U - u1)) * dGain;
         s1 = th;
         u1 = U;
         // vortex shedding at the edge: a quadratic loss (Fabre, Hirschberg & Wijnands 1996)
@@ -1083,7 +1090,7 @@ void Winds::renderVessel(Voice& v, float* buf, int n) {
         lp1 += ajl * (eta - lp1);
         lp2 += ajl * (lp1 - lp2);
         const float th = fastTanh(lp2 - y0);
-        const float src = -Ag * v.aperture * (U * (th - s1) + 0.1f * (1.f + th) * (U - u1)) * dGain;
+        const float src = -Ag * v.aperture * (U * (th - s1) + 0.25f * (1.f + th) * (U - u1)) * dGain;
         s1 = th;
         u1 = U;
         const float vel = G * v.vessel.tick(src);
@@ -1124,7 +1131,17 @@ void Winds::renderFree(Voice& v, float* L, float* R, int n) {
         const float ws2 = f.ws2, damp = f.damp, w = f.w, nuw = f.nu * w, X0 = f.X0;
         const float k = 1.0f * w * dt;  // reed cell: dPi/dt = w (supply - slot flow)
         const float outK = fs_ / w * f.level * v.gain;
+        const float nz = v.nzAmt * 6.f * f.w / fs_;  // the hiss of the air through the slot (~ the flow)
+        float nlp = v.nzLp, nhp = v.nzHp;
         const float gl = f.gL * outK, gr = f.gR * outK;
+        static const float kUpw = getenv("UPW") ? (float)std::atof(getenv("UPW")) : 0.1f;
+        // reed cell / reed block: its volume and openings low-pass the radiated flow
+        static const float kCh = getenv("CHAMB") ? (float)std::atof(getenv("CHAMB")) : 1.f;
+        const float fch = std::max(1.f, kCh) * (v.model == kAccordion ? 1400.f : 700.f) *
+                          std::sqrt(std::max(1.f, w / kTwoPi / 440.f));
+        const float ach = 1.f - std::exp(-kTwoPi * std::min(fch, 0.4f * fs_) / fs_);
+        const float chG = kTwoPi * fch / w;  // the level of the band below the chamber is kept
+        float ch = f.ch;
         for (int i = 0; i < n; ++i) {
             g += dg;
             fd += dfade;
@@ -1135,19 +1152,25 @@ void Winds::renderFree(Voice& v, float* L, float* R, int n) {
             V += dt * F;
             X += dt * V;
             // flow through the slot (opening on each side of the plate), reed cell fed by the wind
-            const float A = 0.03f + 0.3f * std::max(0.f, -X) + std::max(0.f, X - 1.f);
+            const float A = 0.03f + kUpw * std::max(0.f, -X) + std::max(0.f, X - 1.f);
             const float up = std::max(g - Pi, 1e-6f), dn = std::max(Pi, 1e-6f);
             const float su = std::sqrt(up), sd = std::sqrt(dn);
             const float fl = 1.5f * su - A * sd, d = -0.75f / su - 0.5f * A / sd;
             Pi += k * fl / (1.f - k * d);
             if (Pi < 0.f) Pi = 0.f;
             const float q = A * std::sqrt(Pi);
-            const float o = (q - q1) * fd;
+            const float wn = v.noise.bi();
+            nlp += 0.3f * (wn - nlp);
+            nhp += 0.04f * (nlp - nhp);
+            const float raw = ((q - q1) + nz * q * (nlp - nhp)) * fd;
             q1 = q;
+            ch += ach * (raw - ch);
+            const float o = kCh > 0.f ? ch * chG : raw;
             L[i] += o * gl;
             R[i] += o * gr;
         }
-        f.X = X; f.V = V; f.Pi = Pi; f.q1 = q1;
+        f.X = X; f.V = V; f.Pi = Pi; f.q1 = q1; f.ch = flushDenorm(ch);
+        v.nzLp = nlp; v.nzHp = nhp;
         if (!std::isfinite(X) || !std::isfinite(V) || std::fabs(X) > 1e3f) { f.X = f.X0; f.V = 0.f; f.Pi = 0.f; }
     }
 }

@@ -162,6 +162,64 @@ void testSurvey() {
 }
 
 // ===========================================================================
+// spectra: each model at a low and a middle note, p and f, default breath noise: harmonics, centroid, noise ratio
+double noiseRatioDb(const std::vector<float>& x, size_t a, double f0) {
+    const int n = 32768;
+    const auto m = spectrum(x, a, n);
+    double h = 0, z = 0;
+    for (size_t i = 1; i < m.size(); ++i) {
+        const double f = (double)i * 48000.0 / n;
+        if (f < 60.0 || f > 12000.0) continue;
+        const double k = f / f0, d = std::fabs(k - std::round(k)) * f0;
+        if (d < std::max(12.0, 0.04 * f0)) h += m[i] * m[i];
+        else z += m[i] * m[i];
+    }
+    return 10.0 * std::log10(z / std::max(h, 1e-30));
+}
+
+void testSpectra() {
+    std::printf("[spectra] harmonics (dB re h1), centroid, noise / harmonics ratio (NHR), attack (Life 0, defaults)\n");
+    FILE* f = csv("spectra.csv", "model,note,velocity,h1,h2,h3,h4,h5,h6,h7,h8,centroid_hz,nhr_db,attack_ms");
+    for (int m = 0; m < kNumModels; ++m) {
+        const ModelSpec& s = modelSpec(m);
+        if (getenv("MODEL") && std::atoi(getenv("MODEL")) != m) continue;
+        for (float note : {std::round(s.lo + 2.f), std::round(0.5f * (s.lo + s.hi))}) {
+            for (float vel : {0.4f, 0.9f}) {
+                Rig r(1, 48000.0, kSeed);
+                r.set("model", (float)m);
+                r.set("life", 0);
+                r.set("vibrato", 0);
+                if (getenv("AIR")) r.set("air", (float)std::atof(getenv("AIR")));
+                if (getenv("CHIFF")) r.set("chiff", (float)std::atof(getenv("CHIFF")));
+                r.note(0.05, 1.6, note, vel);
+                std::vector<float> L, R;
+                r.render(1.8, L, R);
+                const auto mo = mono(L, R);
+                const size_t a = (size_t)(0.9 * 48000);
+                const double f0 = midiToHz(folded(m, note));
+                const double fm = pitchOf(mo, a, 16384, f0, 48000, 60, 4);
+                const double h1 = dftMag(mo, a, 16384, fm, 48000);
+                std::printf("  %-13s %3.0f v%.1f:", s.name, note, vel);
+                if (f) std::fprintf(f, "%s,%.0f,%.1f", s.name, note, vel);
+                for (int k = 1; k <= 8; ++k) {
+                    const double hk = db(dftMag(mo, a, 16384, k * fm, 48000) / h1);
+                    std::printf(" %5.1f", hk);
+                    if (f) std::fprintf(f, ",%.1f", hk);
+                }
+                const double ce = centroid(mo, a, 16384, 48000), nhr = noiseRatioDb(mo, a, fm);
+                const double rm = rms(mo, a, a + 16384);
+                double att = -1;
+                for (size_t i = (size_t)(0.05 * 48000); i + 240 < mo.size(); i += 48)
+                    if (rms(mo, i, i + 240) >= 0.9 * rm) { att = 1000.0 * ((double)i / 48000.0 - 0.05); break; }
+                std::printf("  c %5.0f Hz  NHR %5.1f dB  att %4.0f ms\n", ce, nhr, att);
+                if (f) std::fprintf(f, ",%.0f,%.1f,%.0f\n", ce, nhr, att);
+            }
+        }
+    }
+    if (f) std::fclose(f);
+}
+
+// ===========================================================================
 // calibrate: output level per model (velocity 0.8 -> -15 dBFS peak) and the pitch residue of organ pipes and free
 // reeds -> tables kCalDb, kOrganCal, kFreeCal of Winds.cpp (printed: add them to the current ones)
 void testCalibrate() {
@@ -272,6 +330,7 @@ int main(int argc, char** argv) {
     if (gOnly.count("probe")) testProbe();
     if (gOnly.count("calibrate")) testCalibrate();
     if (want("survey")) testSurvey();
+    if (want("spectra")) testSpectra();
     std::printf("%s (%d failure%s)\n", gFail ? "FAILED" : "OK", gFail, gFail == 1 ? "" : "s");
     return gFail ? 1 : 0;
 }
