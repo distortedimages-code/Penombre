@@ -250,9 +250,12 @@ bool ResonatorVoice::finite() const {
     return std::isfinite(level_);
 }
 
+/// The scheme's own (discrete) energy of a mode: kinetic (p / k)^2 and the potential w~^2 q^n q^{n-1}, with
+/// w~ = 2 sin(w k / 2) / k: exactly conserved by the lossless recursion.
 float ResonatorVoice::modeEnergy(int i) const {
     const float v = p_[i] * fs_;
-    return 0.5f * mass_[i] * (v * v + w_[i] * w_[i] * q_[i] * q_[i]);
+    const float sn = 2.f * std::sin(0.5f * w_[i] * k_) * fs_;
+    return 0.5f * mass_[i] * (v * v + sn * sn * q_[i] * (q_[i] - p_[i]));
 }
 float ResonatorVoice::totalEnergy() const {
     float e = 0.f;

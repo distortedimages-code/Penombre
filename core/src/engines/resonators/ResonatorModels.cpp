@@ -33,9 +33,9 @@ const ModelSpec kSpec[kNumModels] = {
     {"Handbell",       523.f, 0.10f, 2.2f, 0.025f, 2.2f, 0.35e-3f, 0.5f, 1.5f, 0.10f, 0.f,  2.5f, 0.8f, kExStrike, 24, 0.25f, 0.f},
     {"Singing Bowl",   250.f, 0.20f, 2.5f, 0.06f, 0.f,  1.4e-3f,  0.f,  2.2f, 0.35f, 0.08f, 2.0f, 0.f,  kExStrike, 20, 0.15f, 0.f},
     {"Glass Harmonica", 800.f, 0.03f, 2.5f, 0.012f, 0.f, 0.7e-3f,  0.f,  2.0f, 0.40f, 0.03f, 1.5f, 0.f,  kExRub,    14, 0.10f, 0.f},
-    {"Tam-tam",         50.f, 2.5f,  1.f,  0.45f, 0.f,  6.0e-3f,  0.f,  2.6f, 0.35f, 0.15f, 3.0f, 0.f,  kExStrike, 64, 1.00f, 40.f},
-    {"Opera Gong",     350.f, 0.25f, 1.5f, 0.05f, 0.f,  0.45e-3f, 0.f,  1.7f, 0.15f, 0.03f, 2.5f, 0.f,  kExStrike, 40, 0.50f, 10.f},
-    {"Bell Plate",     200.f, 1.0f,  1.f,  0.12f, 0.f,  1.0e-3f,  0.f,  2.0f, 0.30f, 0.05f, 2.5f, 0.f,  kExStrike, 48, 0.70f, 25.f},
+    {"Tam-tam",         50.f, 2.5f,  1.f,  0.45f, 0.f,  6.0e-3f,  0.f,  2.6f, 0.35f, 0.15f, 3.0f, 0.f,  kExStrike, 64, 1.00f, 400.f},
+    {"Opera Gong",     350.f, 0.25f, 1.5f, 0.05f, 0.f,  0.45e-3f, 0.f,  1.7f, 0.15f, 0.03f, 2.5f, 0.f,  kExStrike, 40, 0.50f, 100.f},
+    {"Bell Plate",     200.f, 1.0f,  1.f,  0.12f, 0.f,  1.0e-3f,  0.f,  2.0f, 0.30f, 0.05f, 2.5f, 0.f,  kExStrike, 48, 0.70f, 250.f},
     {"Frame Drum",     120.f, 0.046f, 2.f, 0.03f, 0.f,  3.5e-3f,  0.f,  2.0f, 0.60f, 0.45f, 3.0f, 0.5f, kExStrike, 40, 1.20f, 0.f},
     {"Timpani",        130.f, 0.089f, 2.f, 0.05f, 0.f,  2.4e-3f,  0.f,  2.6f, 0.30f, 0.10f, 3.5f, 0.45f, kExStrike, 36, 0.60f, 0.f},
     {"Slit Drum",      200.f, 0.15f, 1.5f, 0.07f, 0.f, 1.1e-3f,  0.f,  2.0f, 0.35f, 0.05f, 2.5f, 0.2f, kExStrike, 14, 0.60f, 0.f},
@@ -365,9 +365,11 @@ void addNonlinear(Ctx& c, float thick, float strength) {
         const float nrm = ss > 0.f ? std::sqrt((float)S.n / ss) : 0.f;
         for (int i = 0; i < S.n; ++i) S.u[s][i] *= nrm;
     }
-    // psi = C (u.q / h)^2: the stretching energy equals `strength` x the bending energy when the modes swing by h
+    // psi = C (u.q / h)^2, C = sqrt(strength M1) w1 h: `strength` sets how early (in amplitude / thickness) the
+    // stretching takes over; calibrated by measurement (tests: bloom): at Bloom 50 % a pianissimo tam-tam stroke stays
+    // linear (0.3 % of its energy in the stretching), a fortissimo one reaches 2 % and blooms
     const float w1 = kTwoPi * c.f0;
-    S.nlC = strength > 0.f ? std::sqrt(strength * c.mass) * w1 * thick / (float)S.n : 0.f;
+    S.nlC = strength > 0.f ? std::sqrt(strength * c.mass) * w1 * thick : 0.f;
     if (strength <= 0.f) S.nStress = 0;
 }
 
@@ -593,8 +595,8 @@ int modeBudget(int model, int quality) {
 }
 float rubSpeedOf(float x) { return 0.06f * std::pow(20.f, clampf(x, 0.f, 1.f)); }
 float rubGrowth(float pressure) { return 0.4f * std::pow(30.f, clampf(pressure, 0.f, 1.f)); }
-float rubForceFor(const NoteDesign& d, float speed, float growth) {
-    const float u = std::max(speed, 0.f);
+float rubForceFor(const NoteDesign& d, float growth) {
+    const float u = std::max(d.uRef, 0.f);
     const float slope = (d.muS - d.muD) * d.v0 / ((d.v0 + u) * (d.v0 + u));
     return clampf(d.rubMass * (d.rubSigma + growth) / std::max(slope, 1e-4f), 0.f, 5000.f);
 }
@@ -697,14 +699,14 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
             const float T0 = clampf(45.f * std::pow(f0 / 50.f, -0.5f), 10.f, 90.f);
             const float rs = clampf(natural(P.position, 0.05f, 0.35f, 0.9f) + 1.f * v.position, 0.f, 0.97f);
             designFreePlate(c, 0, rs, 0.004f, 0.006f, T0, 0.7f, false);
-            addNonlinear(c, 1.5e-3f, 0.02f + 4.f * P.bloom * P.bloom);
+            addNonlinear(c, 1.5e-3f, 60.f * (0.005f + 4.f * P.bloom * P.bloom));
             addBands(c, 6, 1.5f, T0, 0.7f, M.bandKappa);
         } break;
         case kOperaGong: {
             const float T0 = clampf(5.f * std::pow(f0 / 350.f, -0.4f), 2.f, 12.f);
             const float rs = clampf(natural(P.position, 0.f, 0.12f, 0.8f) + 2.f * v.position, 0.f, 0.97f);
             designFreePlate(c, 1, rs, 0.002f, 0.f, T0, 0.8f, true);
-            addNonlinear(c, 1.2e-3f, 0.5f * P.bloom * P.bloom);
+            addNonlinear(c, 1.2e-3f, 15.f * P.bloom * P.bloom);
             addBands(c, 3, 1.5f, T0, 0.8f, M.bandKappa);
             // amplitude-dependent pitch (Fletcher 1985): + glide = flat when loud, rising back as it decays
             const float J = c.hMass * M.vmax * 1.6f;
@@ -716,7 +718,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
         } break;
         case kBellPlate:
             designRectPlate(c);
-            addNonlinear(c, 3e-3f, 1.5f * P.bloom * P.bloom);
+            addNonlinear(c, 3e-3f, 40.f * P.bloom * P.bloom);
             break;
         case kFrameDrum: {
             const float air = P.air <= 0.5f ? 2.f * P.air : 1.f + 1.2f * (P.air - 0.5f);
@@ -753,6 +755,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     // the force a player gives this object: the easiest mode grows at the rate Pressure asks (the stick-slip limit
     // cycle then sets the level); rings rubbed around the rim drive their doublets tangentially (1/m)
     out.muS = S.muS; out.muD = S.muD; out.v0 = S.v0;
+    out.uRef = rubSpeedOf(0.45f) * R->speedMul;
     {
         const bool rot = R->kind == kRubRim || R->kind == kRubSpin;
         const float g = rubGrowth(P.pressure) * R->growthMul;
@@ -772,7 +775,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
         }
         if (best >= 1e29f) { out.rubMass = 0.f; out.rubSigma = 0.f; }
     }
-    out.rubForce = rubForceFor(out, out.rubSpeed, rubGrowth(P.pressure) * R->growthMul) * (0.45f + 0.75f * velocity) * v.velocity;
+    out.rubForce = rubForceFor(out, rubGrowth(P.pressure) * R->growthMul) * (0.45f + 0.75f * velocity) * v.velocity;
     // the glass turns under the finger; a free vibration pattern precesses backwards by Bryan's factor (about 0.4 for
     // the (2,0) mode of a ring), so it turns at about 0.6 of the glass's rate past the listener
     S.spin = R->kind == kRubSpin ? 0.6f * out.rubSpeed / S.radius : 0.f;

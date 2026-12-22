@@ -285,7 +285,7 @@ void Resonators::applyRub(int i) {
     const float life = organic_.life();
     const float dv = 1.f + 0.07f * life * handV_.value(), df = 1.f + 0.12f * life * handF_.value();
     if (gest_.active) {
-        const float f = gForce_ > 0.f ? rubForceFor(st.nd, gSpeed_, gForce_ * st.nd.growthMul) : 0.f;
+        const float f = gForce_ > 0.f ? rubForceFor(st.nd, gForce_ * st.nd.growthMul) : 0.f;
         rv.setRub(gSpeed_ > 0.f && f > 0.f, gSpeed_ * dv, f * df);
         return;
     }

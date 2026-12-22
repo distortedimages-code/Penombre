@@ -40,15 +40,16 @@ struct NoteDesign {
     bool strike = true, rub = false;
     float rubSpeed = 0.f, rubForce = 0.f;   // targets (m/s, N)
     float pitchHz = 440.f;                  // the pitch it was designed for (before bend)
-    // rubbing force law of this object: F = rubMass (rubSigma + growth) / slope(speed), where slope is the friction
-    // curve's (negative) slope at the sliding speed: the force that makes the easiest mode grow at `growth` (1/s)
-    float rubMass = 0.f, rubSigma = 0.f, muS = 0.5f, muD = 0.3f, v0 = 0.1f, growthMul = 1.f;
+    // rubbing force law of this object: F = rubMass (rubSigma + growth) / slope(uRef), where slope is the friction
+    // curve's (negative) slope at the usual rubbing speed uRef: the force with which a player makes the easiest mode
+    // grow at `growth` (1/s) when rubbing at the usual speed. Faster or slower rubbing keeps that force (physics).
+    float rubMass = 0.f, rubSigma = 0.f, muS = 0.5f, muD = 0.3f, v0 = 0.1f, growthMul = 1.f, uRef = 0.2f;
 };
 
 /// Linear growth rate (1/s) the Pressure setting asks of the easiest mode.
 float rubGrowth(float pressure);
-/// Normal force (N) that gives that growth at sliding speed u (m/s).
-float rubForceFor(const NoteDesign& d, float speed, float growth);
+/// Normal force (N) a player gives this object for a growth rate (1/s).
+float rubForceFor(const NoteDesign& d, float growth);
 
 const char* modelName(int model);
 /// Strike or Rub: how the instrument is played when Excite is Auto.
