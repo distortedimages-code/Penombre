@@ -112,6 +112,7 @@ struct CardTol {
 /// State of one voice card.
 struct Card {
     int index = 0;
+    int model = 0;         // the model (instrument) the card is playing for
     CardTol tol;
     // ---- note
     bool active = false;   // rendering (sounding, releasing, fading or waiting to start)

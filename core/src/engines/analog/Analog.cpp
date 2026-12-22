@@ -382,6 +382,7 @@ void Analog::schedule(Card& c, float note, float vel, const NoteVariation& v, bo
     c.held = true;
     c.dying = false;
     c.note = note;
+    c.model = model_;
     c.order = ++counter_;
 }
 
@@ -411,7 +412,7 @@ void Analog::beginNote(Card& c) {
     c.bendT = c.bend = 0.f;
     c.pressT = c.press = 0.f;
     c.timbreT = c.timbre = 0.5f;
-    if (model_ != kMono) c.accent = 0.f;
+    if (c.model != kMono) c.accent = 0.f;
     c.cvTarget = c.pNote;
     if (!c.wantGlide) c.cv = c.pNote;
     else if (fresh) c.cv = c.lastPitch;
@@ -452,7 +453,7 @@ void Analog::setCardEnvelopes(Card& c) {
     const float ka = std::exp(sg * c.tol.envA) * c.atkMul;
     const float kd = std::exp(sg * c.tol.envD) * c.decMul;
     const float kr = std::exp(sg * c.tol.envR) * c.decMul;
-    const float acc = model_ == kMono ? c.accent : 0.f;
+    const float acc = c.model == kMono ? c.accent : 0.f;
     c.fenv.set(p_[kFAttack] * ka, p_[kFDecay] * kd * (1.f - 0.45f * acc), p_[kFSustain] * 0.01f, p_[kFRelease] * kr);
     c.aenv.set(p_[kAttack] * ka, p_[kDecay] * kd, p_[kSustain] * 0.01f, p_[kRelease] * kr);
 }
@@ -550,6 +551,7 @@ void Analog::monoNoteOn(float note, float vel, const NoteVariation& v) {
     c.held = true;
     c.dying = false;
     c.note = note;
+    c.model = model_;
     c.order = ++counter_;
 }
 
@@ -686,7 +688,7 @@ float Analog::cardCut(const Card& c) const {
     o += (0.02f + 0.12f * wear) * c.tol.cut + c.noteCut;
     o += life * (0.01f + 0.04f * wear) * c.drift1v;  // the OTAs' temperature
     o += 1.5f * c.press + 3.f * (c.timbre - 0.5f);    // MPE
-    if (model_ == kMono) o += 1.1f * accCap_;          // the accent capacitor
+    if (c.model == kMono) o += 1.4f * accCap_;          // the accent capacitor
     return o;
 }
 
@@ -751,7 +753,7 @@ bool Analog::prepCard(Card& c, const Blk& b) {
     if (!c.cutValid) { c.cutOct = cutE; c.cutValid = true; }
     const float dCutC = (cutE - c.cutOct) * invN;
     // a change of filter type: the new core fades in over 12 ms while the old one fades out
-    if (b.filter != c.ftype) {
+    if (b.filter != c.ftype && !c.dying) {  // (a card fading out with its model keeps its own filter)
         c.fprev = c.ftype;
         c.ftype = b.filter;
         c.fx = 0.f;
@@ -767,16 +769,16 @@ bool Analog::prepCard(Card& c, const Blk& b) {
         c.vcaWear = wear;
         c.vcaTol = dbToGain((0.15f + 0.9f * wear) * c.tol.vca);
     }
-    const float vcaTol = c.vcaTol * kModelTrim[model_];
+    const float vcaTol = c.vcaTol * kModelTrim[c.model];
     // VCA bleed (the control-voltage offset never quite closes the OTA); it fades with the card's tail
     const float bleed = b.bleed * (1.f + 0.3f * c.tol.bleed) * (c.aenv.active() ? 1.f : std::max(0.f, c.tail * 4.f));
-    const float acc = model_ == kMono ? c.accent : 0.f;
-    const float envOct = b.envOct * (1.f + 1.3f * acc) + (b.envOct >= 0.f ? 1.f : -1.f) * 1.2f * acc;
+    const float acc = c.model == kMono ? c.accent : 0.f;
+    const float envOct = b.envOct * (1.f + 0.5f * acc) + (b.envOct >= 0.f ? 1.f : -1.f) * 0.6f * acc;
     const float vg = c.velGain * vcaTol * (1.f + 0.6f * acc) * (1.f + 0.5f * c.press);
     const float noiseG = c.noiseMul;
     // card position
     const int N = std::clamp((int)p_[kVoices], 1, kCards);
-    const float pos = (model_ == kMono || N == 1) ? 0.f : kCardPan[c.index] * p_[kSpread] * 0.01f;
+    const float pos = (c.model == kMono || N == 1) ? 0.f : kCardPan[c.index] * p_[kSpread] * 0.01f;
     float pl, pr;
     panGains(clampf(pos + c.pan, -1.f, 1.f), pl, pr);
     pl *= 1.41421f;

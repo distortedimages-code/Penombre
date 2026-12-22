@@ -215,9 +215,11 @@ inline double centroid(const std::vector<float>& x, size_t a, size_t n, double s
     return sw > 0.0 ? sf / sw : 0.0;
 }
 
-/// Click detector (as the other engines' tests): the largest burst of energy above 8 kHz (1 ms frames) in the 2 ms
-/// before .. 15 ms after each event, in dB above the steady level before (20-60 ms before) or after (30-80 ms
-/// after). High-frequency content more than 70 dB below the sound's own level around the event is masked.
+/// Click detector: the largest 1 ms frame of energy above 8 kHz in the 2 ms before .. 15 ms after each event, in dB
+/// above the largest frame of the steady sound before (20-60 ms before) or after (30-80 ms after) the event. Maxima,
+/// not means: a low sawtooth puts most of its high frequencies in the frames that hold its reset, so a periodic
+/// waveform compares with itself (0 dB) and only a burst of its own stands out. High-frequency content more than
+/// 70 dB below the sound's own level around the event is masked.
 inline double clickAt(const std::vector<float>& x, const std::vector<double>& at, double sr = 48000.0) {
     Biquad h1, h2;
     h1.set(Biquad::HighPass, 8000.f, 0.5412f, 0.f, (float)sr);
@@ -235,14 +237,14 @@ inline double clickAt(const std::vector<float>& x, const std::vector<double>& at
     for (double t : at) {
         const long c = (long)std::lround(t * 1000.0);
         double ref = 0.0, ref2 = 0.0, lev = 0.0;
-        int nr = 0, nr2 = 0, nl = 0;
+        int nl = 0;
         for (long k = c - 60; k < c + 80; ++k) {
             if (k < 0 || k >= (long)e.size()) continue;
-            if (k < c - 20) { ref += e[(size_t)k]; ++nr; }
-            if (k >= c + 30) { ref2 += e[(size_t)k]; ++nr2; }
+            if (k < c - 20) ref = std::max(ref, e[(size_t)k]);
+            if (k >= c + 30) ref2 = std::max(ref2, e[(size_t)k]);
             if (k < c + 20) { lev += ea[(size_t)k]; ++nl; }
         }
-        ref = std::max(nr ? ref / nr : 0.0, nr2 ? ref2 / nr2 : 0.0);
+        ref = std::max(ref, ref2);
         lev = nl ? lev / nl : 0.0;
         const double floor = lev * 1e-7 + 1e-14;
         double mx = 0.0;

@@ -490,6 +490,11 @@ void testMono() {
         r.set("model", AN::kMono);
         r.set("accent", 100.f);
         r.set("life", 0.f);
+        r.set("cutoff", 250.f);
+        r.set("envamt", 40.f);
+        r.set("fdecay", 0.35f);
+        r.set("fsustain", 0.f);
+        r.set("res", 55.f);
         const float vels[6] = {0.5f, 1.f, 1.f, 1.f, 1.f, 0.5f};
         for (int i = 0; i < 6; ++i) r.note(0.1 + 0.25 * i, 0.12, 36.f, vels[i]);
         std::vector<float> L, R;
@@ -504,6 +509,9 @@ void testMono() {
             if (f) std::fprintf(f, "accent_note%d_centroid,%.1f\naccent_note%d_peak,%.2f\n", i, c, i, p);
         }
         std::printf("\n");
+        std::vector<double> cs;
+        for (int i = 1; i <= 4; ++i) cs.push_back(centroid(x, (size_t)((0.1 + 0.25 * i) * 48000), 4096, 48000.0));
+        CHECK(cs[3] > cs[0] * 1.03, "successive accents do not climb (%.0f -> %.0f Hz)", cs[0], cs[3]);
     }
     if (f) std::fclose(f);
 }
@@ -589,7 +597,10 @@ void testClicks() {
         Rig r;
         r.set("model", AN::kMono);
         std::vector<double> at;
-        for (int i = 0; i < 6; ++i) { r.note(0.2 + 0.3 * i, 0.35, 36.f + 3.f * (float)(i % 3), 0.8f); at.push_back(0.2 + 0.3 * i); }
+        for (int i = 0; i < 6; ++i) {
+            r.note(0.2 + 0.3 * i, 0.35, 36.f + 3.f * (float)(i % 3), 0.8f);
+            if (i > 0) at.push_back(0.2 + 0.3 * i);  // (the first note is an attack, not a change)
+        }
         std::vector<float> L, R;
         r.render(2.5, L, R);
         report("mono: legato pitch changes", clickAt(mono(L, R), at), 6.0);
