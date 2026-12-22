@@ -182,6 +182,23 @@ std::vector<Scene> makeScenes() {
                  {{0, "resonators", "Bowl Garden"}, {1, "resonators", "Armonica"}, {2, "resonators", "River Stones"},
                   {3, "voices", "Humming Basses"}, {4, "resonators", "Drowned Bells"}, {5, "resonators", "Night Tam-tam"}}});
 
+    s.push_back({"Low Clouds", "Wind instruments only: a far cor anglais, a murmuring bass flute, a chapel organ that breathes.",
+                 {{"g.tempo", 58.f}, {"g.tonic", 7.f}, {"g.scale", 5.f}, {"g.style", 1.f}, {"g.changes", 4.f},
+                  {"g.bars", 3.f}, {"g.mutation", 0.2f},
+                  {"t1.algo", 0.f}, {"t1.div", 2.f}, {"t1.steps", 12.f}, {"t1.pulses", 5.f}, {"t1.oct", 4.f},
+                  {"t1.phrase", 5.f}, {"t1.melody", 0.55f}, {"t1.gate", 1.1f}, {"t1.mix.level", -5.f}, {"t1.mix.pan", 0.15f},
+                  {"t2.div", 0.f}, {"t2.steps", 4.f}, {"t2.pulses", 2.f}, {"t2.oct", 3.f}, {"t2.phrase", 3.f},
+                  {"t2.gate", 1.6f}, {"t2.mix.level", -7.f}, {"t2.mix.pan", -0.3f},
+                  {"t3.algo", 0.f}, {"t3.div", 3.f}, {"t3.steps", 16.f}, {"t3.pulses", 3.f}, {"t3.oct", 5.f},
+                  {"t3.phrase", 6.f}, {"t3.melody", 0.4f}, {"t3.gate", 1.4f}, {"t3.mix.level", -3.f}, {"t3.mix.pan", 0.4f},
+                  {"t4.bstyle", 4.f}, {"t4.brhy", 0.f}, {"t4.oct", 2.f}, {"t4.mix.level", -11.f},
+                  {"t5.div", 0.f}, {"t5.voicing", 2.f}, {"t5.oct", 4.f}, {"t5.mix.level", -13.f},
+                  {"t6.mute", 0.f}, {"t6.div", 1.f}, {"t6.steps", 12.f}, {"t6.pulses", 2.f}, {"t6.oct", 5.f},
+                  {"t6.phrase", 2.f}, {"t6.mix.level", -5.f}, {"fx.space.ir", 7.f}},
+                 {},
+                 {{0, "winds", "Cor Anglais Distance"}, {1, "winds", "Bass Flute Murmur"}, {2, "winds", "Pan Pipes in Fog"},
+                  {3, "winds", "Bass Clarinet Shadow"}, {4, "winds", "Chapel Organ"}, {5, "winds", "Ocarina Clay"}}});
+
     s.push_back({"Steppe", "A throat singer finds a melody in the harmonics; a gut-strung viol answers, a bowl sings.",
                  {{"g.tempo", 60.f}, {"g.tonic", 2.f}, {"g.scale", 2.f}, {"g.style", 4.f}, {"g.changes", 2.f},
                   {"g.bars", 3.f},
