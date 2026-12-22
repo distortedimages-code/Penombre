@@ -48,6 +48,17 @@ inline float tanhDivX(float x) {
     return (135135.f + x2 * (17325.f + x2 * (378.f + x2))) / (135135.f + x2 * (62370.f + x2 * (3150.f + x2 * 28.f)));
 }
 
+/// tanh(x) / x from the Pade 3/2 approximant x (27 + x^2) / (27 + 9 x^2), which reaches 1 with zero slope at
+/// |x| = 3 (then 1/|x|): a smooth odd saturation within 2 % of tanh. Branch-free (vectorises over voice cards).
+inline float satT(float x) {
+    const float x2 = x * x;
+    const float c2 = 0.5f * (x2 + 9.f - std::fabs(x2 - 9.f));      // min(x^2, 9), written without a branch
+    const float ax = std::fabs(x);
+    const float m3 = 0.5f * (ax + 3.f + std::fabs(ax - 3.f));      // max(|x|, 3)
+    return (27.f + c2) / (27.f + 9.f * c2) * (3.f / m3);
+}
+inline float softSat(float x) { return x * satT(x); }
+
 inline uint32_t hash32(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352du;
     x ^= x >> 15; x *= 0x846ca68bu;
@@ -128,6 +139,42 @@ struct RcEnvelope {
     void gateOff() { if (stage != Idle) stage = Release; }
     void kill() { stage = Idle; level = 0.f; }
     bool active() const { return stage != Idle; }
+    /// n samples at once (each stage in its own loop).
+    inline void render(float* out, int n) {
+        int i = 0;
+        while (i < n) {
+            switch (stage) {
+                case Attack:
+                    for (; i < n && stage == Attack; ++i) {
+                        level += (kTarget - level) * aC;
+                        if (level >= 1.f) { level = 1.f; stage = Decay; }
+                        out[i] = level;
+                    }
+                    break;
+                case Decay:
+                    for (; i < n && stage == Decay; ++i) {
+                        level = sus + (level - sus) * dC;
+                        if (std::fabs(level - sus) < 2e-5f) stage = Sustain;
+                        out[i] = level;
+                    }
+                    break;
+                case Sustain:
+                    for (; i < n; ++i) { level += (sus - level) * susC; out[i] = level; }
+                    break;
+                case Release:
+                    for (; i < n && stage == Release; ++i) {
+                        level *= rC;
+                        if (level < 1e-5f) { level = 0.f; stage = Idle; }
+                        out[i] = level;
+                    }
+                    break;
+                case Idle: default:
+                    level = 0.f;
+                    for (; i < n; ++i) out[i] = 0.f;
+                    break;
+            }
+        }
+    }
     inline float tick() {
         switch (stage) {
             case Attack:
@@ -150,7 +197,8 @@ struct RcEnvelope {
 };
 
 // ---------------------------------------------------------------------------------------------------------------
-// Filter cores. Signals are in units of the stages' saturation knee (2 V_T for a transistor pair, the linear range
+// Filter cores (no denormal guard: their input always carries the cards' noise floor, about -96 dBFS, and the
+// native build flushes denormals to zero). Signals are in units of the stages' saturation knee (2 V_T for a transistor pair, the linear range
 // of an OTA). g = tan(pi fc / fs) (bilinear pre-warp: the linearised filters are exact at fc).
 
 /// OTA cascade (4-pole, poly-synth type: four OTA integrators y' = wc tanh(in - y) with buffered outputs, a
@@ -175,15 +223,15 @@ struct OtaCascade {
         const float y1 = a1 * y0 + b1;
         const float y2 = a2 * y1 + b2;
         const float y3 = a3 * y2 + b3;
-        s[0] = flushDenorm(2.f * y0 - s[0]);
-        s[1] = flushDenorm(2.f * y1 - s[1]);
-        s[2] = flushDenorm(2.f * y2 - s[2]);
-        s[3] = flushDenorm(2.f * y3 - s[3]);
-        T[0] = tanhDivX(u - y0);
-        T[1] = tanhDivX(y0 - y1);
-        T[2] = tanhDivX(y1 - y2);
-        T[3] = tanhDivX(y2 - y3);
-        Tf = tanhDivX(y3 * (1.f / kFbLim));
+        s[0] = 2.f * y0 - s[0];
+        s[1] = 2.f * y1 - s[1];
+        s[2] = 2.f * y2 - s[2];
+        s[3] = 2.f * y3 - s[3];
+        T[0] = satT(u - y0);
+        T[1] = satT(y0 - y1);
+        T[2] = satT(y1 - y2);
+        T[3] = satT(y2 - y3);
+        Tf = satT(y3 * (1.f / kFbLim));
         return y3;
     }
 };
@@ -211,16 +259,16 @@ struct Ladder {
         const float y2 = a2 * y1 + b2;
         const float y3 = a3 * y2 + b3;
         const float y4 = a4 * y3 + b4;
-        s[0] = flushDenorm(2.f * y1 - s[0]);
-        s[1] = flushDenorm(2.f * y2 - s[1]);
-        s[2] = flushDenorm(2.f * y3 - s[2]);
-        s[3] = flushDenorm(2.f * y4 - s[3]);
-        T[0] = tanhDivX(u);
-        T[1] = tanhDivX(y1);
-        T[2] = tanhDivX(y2);
-        T[3] = tanhDivX(y3);
-        T[4] = tanhDivX(y4);
-        Tf = tanhDivX(y4 * (1.f / kFbLim));
+        s[0] = 2.f * y1 - s[0];
+        s[1] = 2.f * y2 - s[1];
+        s[2] = 2.f * y3 - s[2];
+        s[3] = 2.f * y4 - s[3];
+        T[0] = satT(u);
+        T[1] = satT(y1);
+        T[2] = satT(y2);
+        T[3] = satT(y3);
+        T[4] = satT(y4);
+        Tf = satT(y4 * (1.f / kFbLim));
         return y4;
     }
 };
@@ -235,16 +283,122 @@ struct TwoPole {
     /// R: damping (1/(2Q)), may be slightly negative at full resonance
     inline float tick(float x, float g, float R, float mode, float comp) {
         const float Re = R + kKappa * bpPrev * bpPrev;
-        const float in = x * tanhDivX(x * 0.5f) * (1.f + comp * (1.f - std::min(R, 1.f)));
+        (void)comp;
+        const float in = x * satT(x * 0.5f);
         const float hp = (in - (2.f * Re + g) * s1 - s2) / (1.f + 2.f * Re * g + g * g);
         const float v1 = g * hp;
         const float bp = v1 + s1;
-        s1 = flushDenorm(bp + v1);
+        s1 = bp + v1;
         const float v2 = g * bp;
         const float lp = v2 + s2;
-        s2 = flushDenorm(lp + v2);
+        s2 = lp + v2;
         bpPrev = clampf(bp, -8.f, 8.f);
         return lp + mode * (hp - lp);
+    }
+};
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Four cards' cores computed together (structure of arrays: the loops over the lanes vectorise, SSE / NEON /
+// wasm-simd128). Exactly the arithmetic of the scalar cores above, so a card can move between the two.
+
+struct CascadeLanes {
+    float s0[4], s1[4], s2[4], s3[4], T0[4], T1[4], T2[4], T3[4], Tf[4];
+    void load(int l, const OtaCascade& f) {
+        s0[l] = f.s[0]; s1[l] = f.s[1]; s2[l] = f.s[2]; s3[l] = f.s[3];
+        T0[l] = f.T[0]; T1[l] = f.T[1]; T2[l] = f.T[2]; T3[l] = f.T[3]; Tf[l] = f.Tf;
+    }
+    void store(int l, OtaCascade& f) const {
+        f.s[0] = s0[l]; f.s[1] = s1[l]; f.s[2] = s2[l]; f.s[3] = s3[l];
+        f.T[0] = T0[l]; f.T[1] = T1[l]; f.T[2] = T2[l]; f.T[3] = T3[l]; f.Tf = Tf[l];
+    }
+    inline void tick(const float (&x)[4], const float (&g)[4], const float (&k)[4], float comp, float (&y)[4]) {
+        for (int l = 0; l < 4; ++l) {
+            const float G0 = g[l] * T0[l], G1 = g[l] * T1[l], G2 = g[l] * T2[l], G3 = g[l] * T3[l];
+            const float d0 = 1.f / (1.f + G0), d1 = 1.f / (1.f + G1), d2 = 1.f / (1.f + G2), d3 = 1.f / (1.f + G3);
+            const float a0 = G0 * d0, a1 = G1 * d1, a2 = G2 * d2, a3 = G3 * d3;
+            const float b0 = s0[l] * d0, b1 = s1[l] * d1, b2 = s2[l] * d2, b3 = s3[l] * d3;
+            const float A = a0 * a1 * a2 * a3;
+            const float B = ((b0 * a1 + b1) * a2 + b2) * a3 + b3;
+            const float kf = k[l] * Tf[l];
+            const float u = (x[l] * (1.f + comp * k[l]) - kf * B) / (1.f + kf * A);
+            const float y0 = a0 * u + b0;
+            const float y1 = a1 * y0 + b1;
+            const float y2 = a2 * y1 + b2;
+            const float y3 = a3 * y2 + b3;
+            s0[l] = 2.f * y0 - s0[l];
+            s1[l] = 2.f * y1 - s1[l];
+            s2[l] = 2.f * y2 - s2[l];
+            s3[l] = 2.f * y3 - s3[l];
+            T0[l] = satT(u - y0);
+            T1[l] = satT(y0 - y1);
+            T2[l] = satT(y1 - y2);
+            T3[l] = satT(y2 - y3);
+            Tf[l] = satT(y3 * (1.f / OtaCascade::kFbLim));
+            y[l] = y3;
+        }
+    }
+};
+
+struct LadderLanes {
+    float s0[4], s1[4], s2[4], s3[4], T0[4], T1[4], T2[4], T3[4], T4[4], Tf[4];
+    void load(int l, const Ladder& f) {
+        s0[l] = f.s[0]; s1[l] = f.s[1]; s2[l] = f.s[2]; s3[l] = f.s[3];
+        T0[l] = f.T[0]; T1[l] = f.T[1]; T2[l] = f.T[2]; T3[l] = f.T[3]; T4[l] = f.T[4]; Tf[l] = f.Tf;
+    }
+    void store(int l, Ladder& f) const {
+        f.s[0] = s0[l]; f.s[1] = s1[l]; f.s[2] = s2[l]; f.s[3] = s3[l];
+        f.T[0] = T0[l]; f.T[1] = T1[l]; f.T[2] = T2[l]; f.T[3] = T3[l]; f.T[4] = T4[l]; f.Tf = Tf[l];
+    }
+    inline void tick(const float (&x)[4], const float (&g)[4], const float (&k)[4], float comp, float (&y)[4]) {
+        for (int l = 0; l < 4; ++l) {
+            const float gl = g[l];
+            const float e1 = 1.f / (1.f + gl * T1[l]), e2 = 1.f / (1.f + gl * T2[l]), e3 = 1.f / (1.f + gl * T3[l]),
+                        e4 = 1.f / (1.f + gl * T4[l]);
+            const float a1 = gl * T0[l] * e1, a2 = gl * T1[l] * e2, a3 = gl * T2[l] * e3, a4 = gl * T3[l] * e4;
+            const float b1 = s0[l] * e1, b2 = s1[l] * e2, b3 = s2[l] * e3, b4 = s3[l] * e4;
+            const float A = a1 * a2 * a3 * a4;
+            const float B = ((b1 * a2 + b2) * a3 + b3) * a4 + b4;
+            const float kf = k[l] * Tf[l];
+            const float u = (x[l] * (1.f + comp * k[l]) - kf * B) / (1.f + kf * A);
+            const float y1 = a1 * u + b1;
+            const float y2 = a2 * y1 + b2;
+            const float y3 = a3 * y2 + b3;
+            const float y4 = a4 * y3 + b4;
+            s0[l] = 2.f * y1 - s0[l];
+            s1[l] = 2.f * y2 - s1[l];
+            s2[l] = 2.f * y3 - s2[l];
+            s3[l] = 2.f * y4 - s3[l];
+            T0[l] = satT(u);
+            T1[l] = satT(y1);
+            T2[l] = satT(y2);
+            T3[l] = satT(y3);
+            T4[l] = satT(y4);
+            Tf[l] = satT(y4 * (1.f / Ladder::kFbLim));
+            y[l] = y4;
+        }
+    }
+};
+
+struct TwoPoleLanes {
+    float s1[4], s2[4], bp[4];
+    void load(int l, const TwoPole& f) { s1[l] = f.s1; s2[l] = f.s2; bp[l] = f.bpPrev; }
+    void store(int l, TwoPole& f) const { f.s1 = s1[l]; f.s2 = s2[l]; f.bpPrev = bp[l]; }
+    inline void tick(const float (&x)[4], const float (&g)[4], const float (&R)[4], const float (&mode)[4], float (&y)[4]) {
+        for (int l = 0; l < 4; ++l) {
+            const float gl = g[l];
+            const float Re = R[l] + TwoPole::kKappa * bp[l] * bp[l];
+            const float in = x[l] * satT(x[l] * 0.5f);
+            const float hp = (in - (2.f * Re + gl) * s1[l] - s2[l]) / (1.f + 2.f * Re * gl + gl * gl);
+            const float v1 = gl * hp;
+            const float b = v1 + s1[l];
+            s1[l] = b + v1;
+            const float v2 = gl * b;
+            const float lp = v2 + s2[l];
+            s2[l] = lp + v2;
+            bp[l] = 0.5f * (std::fabs(b + 8.f) - std::fabs(b - 8.f));  // clamp to +-8 without a branch
+            y[l] = lp + mode[l] * (hp - lp);
+        }
     }
 };
 

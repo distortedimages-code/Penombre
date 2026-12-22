@@ -14,7 +14,7 @@ using namespace analog;
 float Analog::measureTrim = 1.f;
 
 namespace {
-constexpr int kCtl = 16;  // internal samples per control step (6 kHz control rate at 96 kHz)
+constexpr int kCtl = Analog::kStep;
 // output calibration of the models (velocity 0.8, defaults: about -15 dBFS peak), measured by the tests
 const float kModelTrim[Analog::kNumModels] = {0.19f, 0.17f, 0.19f, 1.f};
 // card positions in the stereo image (Card spread 100 %)
@@ -26,8 +26,36 @@ inline float softLimit(float x) {
     const float y = 0.8f + 0.2f * fastTanh((a - 0.8f) * 5.f);
     return x < 0.f ? -y : y;
 }
+/// 2-pole damping R = 1/(2Q) for a resonance 0..1 (slightly negative at the top: soft self-oscillation).
+inline float svfDamping(float res) {
+    const float r = clampf(res, 0.f, 1.f);
+    return std::pow(1.f - r, 1.3f) - 0.015f * r * r * r * r;
+}
+/// One filter core over a control step: x already scaled by Drive, g per sample, k (or R) and mode ramped.
+/// The core is copied to locals so that its state stays in registers.
+template <int F>
+inline void filterRun(Card& c, const float* x, float* y, int n, const float* g, float k, float dk, float mode, float dmode) {
+    if (F == kCascade) {
+        OtaCascade f = c.cas;
+        for (int i = 0; i < n; ++i) { k += dk; y[i] = f.tick(x[i], g[i], k, 0.3f); }
+        c.cas = f;
+    } else if (F == kLadder) {
+        Ladder f = c.lad;
+        for (int i = 0; i < n; ++i) { k += dk; y[i] = f.tick(x[i], g[i], k, 0.45f); }
+        c.lad = f;
+    } else {
+        TwoPole f = c.svf;
+        for (int i = 0; i < n; ++i) { k += dk; mode += dmode; y[i] = f.tick(x[i], g[i], k, mode, 0.f); }
+        c.svf = f;
+    }
+}
+
 /// The OTA VCA's input pair: transparent at normal levels, rounds the peaks of a hot filter.
-inline float vcaSat(float x) { return 1.6f * fastTanh(x * 0.625f); }
+inline float vcaSat(float x) {
+    const float xc = 0.5f * (std::fabs(x * 0.625f + 3.f) - std::fabs(x * 0.625f - 3.f));  // clamp to +-3
+    const float x2 = xc * xc;
+    return 1.6f * xc * (27.f + x2) / (27.f + 9.f * x2);
+}
 }  // namespace
 
 /// Shared settings of one control step (values at the first sample and increments per sample).
@@ -37,6 +65,7 @@ struct Analog::Blk {
     float v2 = 0.f, dV2 = 0.f, noise = 0.f, dNoise = 0.f, th = 0.5f, dTh = 0.f;
     float cut = 10.f, dCut = 0.f, res = 0.f, dRes = 0.f, drive = 0.3f, dDrive = 0.f, mode = 0.f, dMode = 0.f;
     float envOct = 0.f, vib = 0.f, bleed = 0.f, makeup = 1.f, noiseFloor = 1e-5f;
+    bool moving = true;  // some oscillator / mixer setting is still gliding
     int wave2 = 0, filter = kCascade;
     bool sync = false;
     float glideA = 1.f;
@@ -123,6 +152,10 @@ Analog::Analog() {
     for (int i = 0; i < kNumParams; ++i) p_[i] = l.def(i).def;
     for (int i = 0; i < kCards; ++i) cards_[i].index = i;
     for (int& c : lastCardOf_) c = -1;
+    for (int i = 0; i < kStep; ++i) {
+        idleRun_.x[i] = idleRun_.y[i] = idleRun_.a[i] = scratchY_[i] = 0.f;
+        idleRun_.g[i] = 0.1f;
+    }
 }
 
 void Analog::setInstanceSeed(uint32_t seed) {
@@ -175,6 +208,10 @@ void Analog::prepare(double sampleRate, int maxBlock) {
     strings_.prepare(fs_, &blep_);
     dcL_.prepare(fs_, 5.f);
     dcR_.prepare(fs_, 5.f);
+    humC_ = std::cos(kTwoPi * 50.f * invFs_);
+    humS_ = std::sin(kTwoPi * 50.f * invFs_);
+    humSin_ = 0.f;
+    humCos_ = 1.f;
     sLowCut_ = clampf(p_[kLowCut], 5.f, 2000.f);
     for (auto& lp : lowCut_) { lp[0].setCutoff(sLowCut_, fs_); lp[1].setCutoff(sLowCut_, fs_); }
     prepared_ = true;
@@ -382,6 +419,7 @@ void Analog::beginNote(Card& c) {
     if (fresh) {
         c.dtValid = false;
         c.cutValid = false;
+        c.gPrev = 0.f;
         // free-running cores: wherever they are when the key goes down (Life 0: a fixed start)
         if (life > 0.f) {
             Rng r(v.seed * 0x2C1B3C6Du + 0x51u);
@@ -681,12 +719,14 @@ float Analog::lfoTick(int n) {
 }
 
 // -----------------------------------------------------------------------------------------------------------------
-void Analog::renderCard(Card& c, const Blk& b, float* L, float* R) {
+bool Analog::prepCard(Card& c, const Blk& b) {
     const int n = b.n;
+    Run& run = run_[c.index];
+    run.live = false;
     if (c.pending && c.countdown <= 0) beginNote(c);
     if (c.pending && !c.stolen && !c.aenv.active()) {  // waiting for its micro-delay, silent
         c.countdown -= n;
-        return;
+        return false;
     }
     if (c.envDirty) {
         setCardEnvelopes(c);
@@ -723,7 +763,11 @@ void Analog::renderCard(Card& c, const Blk& b, float* L, float* R) {
     const float wear = organic_.wear();
     const float resTol = 1.f + (0.02f + 0.1f * wear) * c.tol.res;
     const float pwTol = (0.004f + 0.03f * wear) * c.tol.pw;
-    const float vcaTol = dbToGain((0.15f + 0.9f * wear) * c.tol.vca) * kModelTrim[model_];
+    if (c.vcaWear != wear) {
+        c.vcaWear = wear;
+        c.vcaTol = dbToGain((0.15f + 0.9f * wear) * c.tol.vca);
+    }
+    const float vcaTol = c.vcaTol * kModelTrim[model_];
     // VCA bleed (the control-voltage offset never quite closes the OTA); it fades with the card's tail
     const float bleed = b.bleed * (1.f + 0.3f * c.tol.bleed) * (c.aenv.active() ? 1.f : std::max(0.f, c.tail * 4.f));
     const float acc = model_ == kMono ? c.accent : 0.f;
@@ -743,19 +787,24 @@ void Analog::renderCard(Card& c, const Blk& b, float* L, float* R) {
     // resonance trims of the current core: tracking (octaves at full resonance) and output gain
     const float trackTrim = c.ftype == kCascade ? 4.5f / 1200.f : (c.ftype == kLadder ? 6.f / 1200.f : 0.f);
     const float resGain = c.ftype == kTwoPole ? 0.f : 0.8f;
-    float dt1 = c.dt1, dt2 = c.dt2, cc = c.cutOct;
-    float gs = b.saw, gp = b.pulse, gt = b.tri, gsub = b.sub, g2 = b.v2, gn = b.noise, th = b.th;
-    float cg = b.cut, rr = b.res, dr = b.drive, md = b.mode;
+    float dt1 = c.dt1, dt2 = c.dt2;
+    float gs = b.saw, gp = b.pulse, gt = b.tri, gsub = b.sub, g2 = b.v2, gn = b.noise, th = b.th, dr = b.drive;
     const int w2 = b.wave2;
     const bool sync = b.sync;
+    // ---- pass 1: the two cores, the noise, the contours (the filter input already scaled by Drive)
+    float* xb = run.x;
+    float* aeb = run.a;
+    float feb[kCtl];
     for (int i = 0; i < n; ++i) {
-        dt1 += ddt1; dt2 += ddt2; cc += dCutC;
-        gs += b.dSaw; gp += b.dPulse; gt += b.dTri; gsub += b.dSub; g2 += b.dV2; gn += b.dNoise; th += b.dTh;
-        cg += b.dCut; rr += b.dRes; dr += b.dDrive; md += b.dMode;
+        dt1 += ddt1; dt2 += ddt2;
+        if (b.moving) {
+            gs += b.dSaw; gp += b.dPulse; gt += b.dTri; gsub += b.dSub; g2 += b.dV2; gn += b.dNoise; th += b.dTh;
+            dr += b.dDrive;
+        }
         const float thc = clampf(th + pwTol, 0.03f, 0.97f);
         const VcoGains g1{gs, gp, gt};
-        const VcoGains gv2{w2 == 0 ? g2 : 0.f, w2 == 1 ? g2 : 0.f, w2 == 2 ? g2 : 0.f};
-        // ---- the two cores
+        VcoGains gv2;
+        if (w2 == 0) gv2.saw = g2; else if (w2 == 1) gv2.pulse = g2; else gv2.tri = g2;
         const float w = advanceVco(c.o1, dt1, 1.f, 0.f, thc, g1, &c.sub, gsub, c.ring, blep_);
         if (sync && w >= 0.f) {
             advanceVco(c.o2, dt2, 1.f - w, w, thc, gv2, nullptr, 0.f, c.ring, blep_);
@@ -765,50 +814,84 @@ void Analog::renderCard(Card& c, const Blk& b, float* L, float* R) {
             advanceVco(c.o2, dt2, 1.f, 0.f, thc, gv2, nullptr, 0.f, c.ring, blep_);
         }
         const float naive = vcoNaive(c.o1, thc, g1) + gsub * c.sub + vcoNaive(c.o2, thc, gv2);
-        float x = c.ring.tick(naive, D);
-        x += (gn * noiseG + b.noiseFloor) * c.rng.bi();
-        // ---- contours
-        const float fe = c.fenv.tick();
-        const float ae = c.aenv.tick();
-        // ---- filter
-        // (near full resonance the saturated stages pull the self-oscillation a few cents flat: the tracking trim
-        // raises the cutoff by that amount, measured, so that the filter played as an oscillator is in tune)
-        const float r4 = rr * rr * rr * rr;
-        const float oct = clampf(cg + cc + envOct * fe + trackTrim * r4 * r4, octMin, octMax);
-        const float g = tanPade(exp2Fast(oct) * piFs);
-        const float xin = x * dr;
-        float y;
-        auto run = [&](int type) -> float {
-            switch (type) {
-                case kCascade: return c.cas.tick(xin, g, 4.12f * rr * resTol, 0.3f);
-                case kLadder: return c.lad.tick(xin, g, 4.12f * rr * resTol, 0.45f);
-                default: {
-                    const float r = clampf(rr * resTol, 0.f, 1.f);
-                    const float Rd = std::pow(1.f - r, 1.3f) - 0.015f * r * r * r * r;
-                    return c.svf.tick(xin, g, Rd, md, 0.f);
-                }
+        xb[i] = (c.ring.tick(naive, D) + (gn * noiseG + b.noiseFloor) * c.rng.bi()) * dr;
+    }
+    c.fenv.render(feb, n);
+    c.aenv.render(aeb, n);
+    // ---- pass 2: the filter coefficient every 4 samples, linearly interpolated (near full resonance the saturated
+    // stages pull the self-oscillation a few cents flat: the tracking trim raises the cutoff by that measured amount)
+    float* gb = run.g;
+    {
+        float g = c.gPrev;
+        for (int i0 = 0; i0 < n; i0 += 4) {
+            const int m = std::min(4, n - i0);
+            const float fi = (float)(i0 + m);
+            const float rEnd = b.res + b.dRes * fi;
+            const float r4 = rEnd * rEnd * rEnd * rEnd;
+            const float oct = clampf(b.cut + b.dCut * fi + c.cutOct + dCutC * fi + envOct * feb[i0 + m - 1] + trackTrim * r4 * r4,
+                                     octMin, octMax);
+            const float gEnd = tanPade(exp2Fast(oct) * piFs);
+            const float dg = (gEnd - g) / (float)m;
+            for (int k = 0; k < m; ++k) { g += dg; gb[i0 + k] = g; }
+            g = gEnd;
+        }
+        c.gPrev = g;
+    }
+    // ---- pass 3 (filter cores) runs for all cards together (filterStage); a card crossfading between two
+    // types runs both of its cores here
+    const float r0 = b.res, r1 = b.res + b.dRes * (float)n;
+    run.k0 = c.ftype == kTwoPole ? svfDamping(r0 * resTol) : 4.12f * r0 * resTol;
+    run.dk = ((c.ftype == kTwoPole ? svfDamping(r1 * resTol) : 4.12f * r1 * resTol) - run.k0) / (float)n;
+    run.m0 = b.mode;
+    run.dm = b.dMode;
+    run.done = false;
+    if (c.fx < 1.f) {
+        auto runCore = [&](int type, float* out) {
+            if (type == kCascade) filterRun<kCascade>(c, xb, out, n, gb, 4.12f * r0 * resTol, 4.12f * (r1 - r0) * resTol / (float)n, 0.f, 0.f);
+            else if (type == kLadder) filterRun<kLadder>(c, xb, out, n, gb, 4.12f * r0 * resTol, 4.12f * (r1 - r0) * resTol / (float)n, 0.f, 0.f);
+            else {
+                const float R0 = svfDamping(r0 * resTol), R1 = svfDamping(r1 * resTol);
+                filterRun<kTwoPole>(c, xb, out, n, gb, R0, (R1 - R0) / (float)n, b.mode, b.dMode);
             }
         };
-        if (c.fx >= 1.f) {
-            y = run(c.ftype);
-        } else {
+        float yo[kCtl];
+        runCore(c.ftype, run.y);
+        runCore(c.fprev, yo);
+        for (int i = 0; i < n; ++i) {
             c.fx = std::min(1.f, c.fx + fxStep);
-            y = c.fx * run(c.ftype) + (1.f - c.fx) * run(c.fprev);
+            run.y[i] = c.fx * run.y[i] + (1.f - c.fx) * yo[i];
         }
-        y *= b.makeup * (1.f + resGain * rr * rr * rr);
-        // ---- VCA
-        float gain = ae * vg + bleed;
-        if (c.duckStep > 0.f) {
-            c.duck = std::max(0.f, c.duck - c.duckStep);
-            gain *= c.duck;
-        }
-        const float o = vcaSat(y) * gain;
-        L[i] += o * pl;
-        R[i] += o * pr;
+        run.done = true;
     }
+    run.outG = b.makeup * (1.f + resGain * r1 * r1 * r1);
+    run.vg = vg;
+    run.bleed = bleed;
+    run.pl = pl;
+    run.pr = pr;
+    run.live = true;
     c.dt1 = dt1e;
     c.dt2 = dt2e;
     c.cutOct = cutE;
+    return true;
+}
+
+void Analog::finishCard(Card& c, int n, float* L, float* R) {
+    const Run& run = run_[c.index];
+    if (run.live) {
+        // ---- pass 4: the VCA and the card's place in the image
+        for (int i = 0; i < n; ++i) {
+            float gain = run.a[i] * run.vg + run.bleed;
+            if (c.duckStep > 0.f) {
+                c.duck = std::max(0.f, c.duck - c.duckStep);
+                gain *= c.duck;
+            }
+            const float o = vcaSat(run.y[i] * run.outG) * gain;
+            L[i] += o * run.pl;
+            R[i] += o * run.pr;
+        }
+    } else {
+        return;
+    }
     c.level = c.aenv.level;
     if (c.pending) c.countdown -= n;
     // end of life: faded out for good, or the contour finished and the bleed tail is over
@@ -822,9 +905,69 @@ void Analog::renderCard(Card& c, const Blk& b, float* L, float* R) {
     }
     if (!c.pending && !c.aenv.active()) {
         c.tail -= (float)n * invFs_;
-        if (c.tail <= 0.f || bleed <= 0.f) {
+        if (c.tail <= 0.f || run.bleed <= 0.f) {
             c.active = false;
             c.held = false;
+        }
+    }
+}
+
+void Analog::filterStage(int n) {
+    // the cards that use each core type (a crossfading card has already run its cores)
+    int list[kNumFilters][kCards];
+    int cnt[kNumFilters] = {0, 0, 0};
+    for (const Card& c : cards_) {
+        const Run& r = run_[c.index];
+        if (c.active && r.live && !r.done) list[c.ftype][cnt[c.ftype]++] = c.index;
+    }
+    static const OtaCascade kIdleCas{};
+    static const Ladder kIdleLad{};
+    static const TwoPole kIdleSvf{};
+    for (int type = 0; type < kNumFilters; ++type) {
+        for (int g0 = 0; g0 < cnt[type]; g0 += 4) {
+            int id[4];
+            for (int l = 0; l < 4; ++l) id[l] = g0 + l < cnt[type] ? list[type][g0 + l] : -1;
+            float x[4], g[4], k[4], m[4], y[4], dk[4], dm[4];
+            const float* xp[4];
+            const float* gp[4];
+            float* yp[4];
+            for (int l = 0; l < 4; ++l) {
+                const Run& r = id[l] >= 0 ? run_[id[l]] : idleRun_;
+                xp[l] = r.x;
+                gp[l] = r.g;
+                yp[l] = id[l] >= 0 ? run_[id[l]].y : scratchY_;
+                k[l] = id[l] >= 0 ? r.k0 : (type == kTwoPole ? 1.f : 0.f);
+                dk[l] = r.dk;
+                m[l] = r.m0;
+                dm[l] = r.dm;
+            }
+            auto gather = [&](int i) {
+                for (int l = 0; l < 4; ++l) {
+                    x[l] = xp[l][i];
+                    g[l] = gp[l][i];
+                    k[l] += dk[l];
+                    m[l] += dm[l];
+                }
+            };
+            auto scatter = [&](int i) {
+                for (int l = 0; l < 4; ++l) yp[l][i] = y[l];
+            };
+            if (type == kCascade) {
+                CascadeLanes f;
+                for (int l = 0; l < 4; ++l) f.load(l, id[l] >= 0 ? cards_[id[l]].cas : kIdleCas);
+                for (int i = 0; i < n; ++i) { gather(i); f.tick(x, g, k, 0.3f, y); scatter(i); }
+                for (int l = 0; l < 4; ++l) if (id[l] >= 0) f.store(l, cards_[id[l]].cas);
+            } else if (type == kLadder) {
+                LadderLanes f;
+                for (int l = 0; l < 4; ++l) f.load(l, id[l] >= 0 ? cards_[id[l]].lad : kIdleLad);
+                for (int i = 0; i < n; ++i) { gather(i); f.tick(x, g, k, 0.45f, y); scatter(i); }
+                for (int l = 0; l < 4; ++l) if (id[l] >= 0) f.store(l, cards_[id[l]].lad);
+            } else {
+                TwoPoleLanes f;
+                for (int l = 0; l < 4; ++l) f.load(l, id[l] >= 0 ? cards_[id[l]].svf : kIdleSvf);
+                for (int i = 0; i < n; ++i) { gather(i); f.tick(x, g, k, m, y); scatter(i); }
+                for (int l = 0; l < 4; ++l) if (id[l] >= 0) f.store(l, cards_[id[l]].svf);
+            }
         }
     }
 }
@@ -840,6 +983,7 @@ void Analog::process(float* outL, float* outR, int numSamples) {
         c.drift2v = c.drift2.tick(numSamples);
     }
     const float togDrift = tog_.tick(numSamples);
+    organic_.advance(numSamples, fs_);
     if (envDirty_) {
         for (Card& c : cards_)
             if (c.active) c.envDirty = true;
@@ -849,7 +993,6 @@ void Analog::process(float* outL, float* outR, int numSamples) {
     while (pos < numSamples) {
         const int n = std::min(kCtl, numSamples - pos);
         const float fn = (float)n;
-        organic_.advance(n, fs_);
         const float lfo = lfoTick(n);
         // ---- smoothed globals
         Blk b;
@@ -876,15 +1019,28 @@ void Analog::process(float* outL, float* outR, int numSamples) {
         ramp(sRes_, clampf(p_[kRes] * 0.01f, 0.f, 1.f), b.res, b.dRes);
         ramp(sDrive_, 0.22f * std::exp2(3.5f * clampf(p_[kDrive] * 0.01f, 0.f, 1.f)), b.drive, b.dDrive);
         ramp(sMode_, clampf(p_[kMode2p] * 0.01f, 0.f, 1.f), b.mode, b.dMode);
-        b.makeup = std::pow(std::max(sDrive_, 0.05f), -0.8f);
+        if (sDrive_ != makeupFor_) {
+            makeupFor_ = sDrive_;
+            makeup_ = std::pow(std::max(sDrive_, 0.05f), -0.8f);
+        }
+        b.makeup = makeup_;
+        b.moving = b.dSaw != 0.f || b.dPulse != 0.f || b.dTri != 0.f || b.dSub != 0.f || b.dV2 != 0.f || b.dNoise != 0.f ||
+                   b.dTh != 0.f || b.dDrive != 0.f;
         b.envOct = p_[kEnvAmt] * 0.01f * 6.f;
         const float vd = p_[kVibrato] * 0.01f;
         b.vib = vd * vd * lfo;
         b.wave2 = std::clamp((int)p_[kWave2], 0, 2);
         b.sync = p_[kSync] >= 0.5f;
         b.filter = filterOf(model_);
-        b.bleed = dbToGain(-86.f + 26.f * wear);
-        b.noiseFloor = dbToGain(-96.f + 8.f * wear);
+        if (wear != floorsFor_) {
+            floorsFor_ = wear;
+            bleed_ = dbToGain(-86.f + 26.f * wear);
+            noiseFloor_ = dbToGain(-96.f + 8.f * wear);
+            hum_ = dbToGain(-108.f + 18.f * wear);
+            outFloor_ = dbToGain(-104.f + 8.f * wear);
+        }
+        b.bleed = bleed_;
+        b.noiseFloor = noiseFloor_;
         const float gt = p_[kGlide];
         b.glideA = gt <= 0.0005f ? 1.f : 1.f - std::exp(-fn * 2.3f / (gt * fs_));
         // the accent capacitor discharges (0.35 s)
@@ -892,9 +1048,17 @@ void Analog::process(float* outL, float* outR, int numSamples) {
         std::fill(mixL_, mixL_ + n, 0.f);
         std::fill(mixR_, mixR_ + n, 0.f);
         bool any = false;
+        bool anyCard = false;
         for (Card& c : cards_) {
+            run_[c.index].live = false;
             if (!c.active) continue;
-            renderCard(c, b, mixL_, mixR_);
+            prepCard(c, b);
+            anyCard = true;
+        }
+        if (anyCard) {
+            filterStage(n);
+            for (Card& c : cards_)
+                if (c.active) finishCard(c, n, mixL_, mixR_);
             any = true;
         }
         if (!strings_.silent()) {
@@ -923,12 +1087,15 @@ void Analog::process(float* outL, float* outR, int numSamples) {
             for (auto& lp : lowCut_) { lp[0].setCutoff(sLowCut_, fs_); lp[1].setCutoff(sLowCut_, fs_); }
         }
         const float l0 = level_;
-        level_ += a * (dbToGain(p_[kLevel]) - level_);
+        if (p_[kLevel] != levelFor_) {
+            levelFor_ = p_[kLevel];
+            levelGain_ = dbToGain(p_[kLevel]);
+        }
+        level_ += a * (levelGain_ - level_);
         const float dl = (level_ - l0) / fn;
         float lv = l0;
-        const float hum = any ? dbToGain(-108.f + 18.f * wear) : 0.f;
-        const float floorN = any ? dbToGain(-104.f + 8.f * wear) : 0.f;
-        const float humInc = 50.f * invFs_;
+        const float hum = any ? hum_ : 0.f;
+        const float floorN = any ? outFloor_ : 0.f;
         float peak = 0.f;
         const float trim = measureTrim;
         for (int i = 0; i < n; ++i) {
@@ -937,9 +1104,11 @@ void Analog::process(float* outL, float* outR, int numSamples) {
             l = lowCut_[0][1].hp(lowCut_[0][0].hp(l));
             r = lowCut_[1][1].hp(lowCut_[1][0].hp(r));
             if (any) {
-                humPh_ += humInc;
-                if (humPh_ >= 1.f) humPh_ -= 1.f;
-                const float s = std::sin(kTwoPi * humPh_);
+                // mains hum (a 50 Hz phasor turned each sample) and its full-wave-rectified ripple
+                const float hc = humC_ * humCos_ - humS_ * humSin_;
+                humSin_ = humS_ * humCos_ + humC_ * humSin_;
+                humCos_ = hc;
+                const float s = humSin_;
                 const float h = hum * (0.35f * s + (std::fabs(s) - 0.6366f));
                 l += h + floorN * noiseRng_.bi();
                 r += h + floorN * noiseRng_.bi();
@@ -951,6 +1120,11 @@ void Analog::process(float* outL, float* outR, int numSamples) {
             outR[pos + i] += softLimit(r);
         }
         tail_ = any ? 1.f : peak;
+        {  // keep the hum phasor on the unit circle
+            const float r = 1.f / std::sqrt(humSin_ * humSin_ + humCos_ * humCos_);
+            humSin_ *= r;
+            humCos_ *= r;
+        }
         pos += n;
     }
     if (tail_ < 1e-6f) {

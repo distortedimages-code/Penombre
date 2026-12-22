@@ -4,6 +4,7 @@
 // the measurement tables docs/analog/*.csv.
 #include <atomic>
 #include <cctype>
+#include <ctime>
 #include <cstdlib>
 #include <new>
 
@@ -385,6 +386,359 @@ void testOrganic() {
     if (f) std::fclose(f);
 }
 
+
+// ---------------------------------------------------------------------------
+/// Voice cards: rotation on a chord and on a repeated note; the spread of the cards' components with Wear.
+void testCards() {
+    std::printf("\n== Voice cards: rotation, and the components of each card (Wear 0 / 30 / 100)\n");
+    FILE* f = csv("cards.csv", "wear,card,vco1_offset_c4_cents,vco1_c7_cents,cutoff_offset_pct");
+    {
+        Rig r;
+        r.set("model", AN::kPoly4);
+        const float chord[4] = {48.f, 55.f, 60.f, 64.f};
+        for (float n : chord) r.note(0.1, 1.0, n, 0.7f);
+        for (int i = 0; i < 6; ++i) r.note(1.6 + 0.4 * i, 0.3, 67.f, 0.7f);
+        std::vector<int> chordCards, repCards;
+        r.hook = [&](double t, AN& e) {
+            if (t > 0.12 && chordCards.empty())
+                for (float n : chord) chordCards.push_back(e.cardOf(n));
+            for (int i = 0; i < 6; ++i)
+                if (std::fabs(t - (1.62 + 0.4 * i)) < 0.0004) repCards.push_back(e.cardOf(67.f));
+        };
+        std::vector<float> L, R;
+        r.render(4.5, L, R);
+        std::printf("  chord C3 G3 C4 E4 on cards:");
+        for (int c : chordCards) std::printf(" %d", c);
+        std::printf("; G4 repeated six times on cards:");
+        for (int c : repCards) std::printf(" %d", c);
+        std::printf("\n");
+        bool distinct = true;
+        for (size_t i = 0; i < chordCards.size(); ++i)
+            for (size_t j = 0; j < i; ++j) distinct = distinct && chordCards[i] != chordCards[j] && chordCards[i] >= 0;
+        CHECK(distinct && chordCards.size() == 4, "chord not on four different cards");
+        bool rotate = repCards.size() == 6;
+        for (size_t i = 1; i < repCards.size(); ++i) rotate = rotate && repCards[i] != repCards[i - 1];
+        CHECK(rotate, "repeated note does not rotate through the cards");
+    }
+    for (float wear : {0.f, 30.f, 100.f}) {
+        Rig r;
+        r.set("wear", wear);
+        std::vector<double> off, top, cut;
+        for (int c = 0; c < 8; ++c) {
+            off.push_back(r.eng->cardCents(c, 60.f));
+            top.push_back(r.eng->cardCents(c, 96.f));
+            cut.push_back(100.0 * (std::exp2(r.eng->cardCutOffset(c)) - 1.0));
+            if (f) std::fprintf(f, "%.0f,%d,%.3f,%.3f,%.3f\n", wear, c, off.back(), top.back(), cut.back());
+        }
+        const auto a = meanStd(off), b = meanStd(top), c = meanStd(cut);
+        std::printf("  Wear %3.0f %%: VCO 1 at C4 sigma %.2f ct, at C7 sigma %.2f ct, cutoff sigma %.1f %% (8 cards)\n", wear,
+                    a.second, b.second, c.second);
+    }
+    if (f) std::fclose(f);
+}
+
+// ---------------------------------------------------------------------------
+/// Instantaneous pitch (cents re ref) from zero crossings of a low-passed copy, in windows of `win` seconds.
+std::vector<double> pitchTrack(const std::vector<float>& x, double ref, double t0, double t1, double win) {
+    std::vector<double> out;
+    Biquad lp;
+    lp.set(Biquad::LowPass, (float)std::min(ref * 3.0, 2000.0), 0.7f, 0.f, 48000.f);
+    std::vector<float> y(x.size());
+    for (size_t i = 0; i < x.size(); ++i) y[i] = lp.tick(x[i]);
+    for (double t = t0; t + win <= t1; t += win) {
+        const size_t a = (size_t)(t * 48000), b = (size_t)((t + win) * 48000);
+        double first = -1, last = -1;
+        int n = 0;
+        for (size_t i = a + 1; i < b; ++i)
+            if (y[i - 1] < 0.f && y[i] >= 0.f) {
+                const double fr = (double)(i - 1) + (double)(-y[i - 1] / (y[i] - y[i - 1]));
+                if (first < 0) first = fr; else ++n;
+                last = fr;
+            }
+        out.push_back(n > 0 ? cents(48000.0 * n / (last - first), ref) : 0.0);
+    }
+    return out;
+}
+
+void testMono() {
+    std::printf("\n== Mono: legato glide (RC), accent and its capacitor, retrigger\n");
+    FILE* f = csv("mono.csv", "case,value");
+    // glide: C2 -> C3 legato, glide 0.2 s: time to 90 % of the interval
+    for (float g : {0.08f, 0.2f, 0.5f}) {
+        Rig r;
+        r.set("model", AN::kMono);
+        r.set("vco2", 0.f);
+        r.set("glide", g);
+        r.set("life", 0.f);
+        r.note(0.1, 1.0, 36.f, 0.7f);
+        r.note(0.9, 1.0, 48.f, 0.7f);  // overlaps: legato
+        std::vector<float> L, R;
+        r.render(2.2, L, R);
+        const auto x = mono(L, R);
+        const double ref = 65.406;
+        const auto tr = pitchTrack(x, ref, 0.9, 1.9, 0.02);
+        double t90 = -1;
+        for (size_t i = 0; i < tr.size(); ++i)
+            if (tr[i] > 1080.0) { t90 = 0.02 * (double)i + 0.01; break; }
+        std::printf("  glide %.2f s: 90 %% of the octave after %.3f s (%s)\n", g, t90, std::fabs(t90 - g) < 0.06 + 0.15 * g ? "ok" : "off");
+        if (f) std::fprintf(f, "glide_%.2f_t90,%.4f\n", g, t90);
+        CHECK(std::fabs(t90 - g) < 0.06 + 0.15 * g, "glide %.2f s: 90 %% after %.3f s", g, t90);
+    }
+    // accent: a soft note against a loud accented one, then four accents in a row (the capacitor charges)
+    {
+        Rig r;
+        r.set("model", AN::kMono);
+        r.set("accent", 100.f);
+        r.set("life", 0.f);
+        const float vels[6] = {0.5f, 1.f, 1.f, 1.f, 1.f, 0.5f};
+        for (int i = 0; i < 6; ++i) r.note(0.1 + 0.25 * i, 0.12, 36.f, vels[i]);
+        std::vector<float> L, R;
+        r.render(1.8, L, R);
+        const auto x = mono(L, R);
+        std::printf("  accent 100 %%, notes v0.5, then four accents, then v0.5:\n   ");
+        for (int i = 0; i < 6; ++i) {
+            const size_t a = (size_t)((0.1 + 0.25 * i) * 48000);
+            const double c = centroid(x, a, 4096, 48000.0);
+            const double p = db(peakOf(L, R, a, a + 4800));
+            std::printf("  [v%.1f centroid %5.0f Hz, peak %5.1f dB]", vels[i], c, p);
+            if (f) std::fprintf(f, "accent_note%d_centroid,%.1f\naccent_note%d_peak,%.2f\n", i, c, i, p);
+        }
+        std::printf("\n");
+    }
+    if (f) std::fclose(f);
+}
+
+// ---------------------------------------------------------------------------
+void testExpression() {
+    std::printf("\n== MPE: bend -> pitch, pressure -> cutoff and VCA, timbre -> cutoff\n");
+    for (int m : {AN::kPoly4, AN::kMono, AN::kStrings}) {
+        Rig r;
+        r.set("model", (float)m);
+        r.set("vco2", 0.f);
+        r.set("life", 0.f);
+        r.on(0.05, 57.f, 0.7f);
+        r.expr(1.0, 57.f, 0.f, 0.5f, 2.f);
+        r.expr(2.0, 57.f, 0.8f, 0.5f, 2.f);
+        r.expr(3.0, 57.f, 0.8f, 0.9f, 2.f);
+        std::vector<float> L, R;
+        r.render(4.0, L, R);
+        const auto x = mono(L, R);
+        const double f0 = 220.0;
+        const double p0 = cents(peakFreq(x, (size_t)(0.4 * 48000), 24000, f0, 48000.0, 60.0), f0);
+        const double p1 = cents(peakFreq(x, (size_t)(1.3 * 48000), 24000, f0 * std::pow(2.0, 2.0 / 12.0), 48000.0, 60.0), f0);
+        const double c1 = centroid(x, (size_t)(1.4 * 48000), 16384, 48000.0), c2 = centroid(x, (size_t)(2.4 * 48000), 16384, 48000.0),
+                     c3 = centroid(x, (size_t)(3.4 * 48000), 16384, 48000.0);
+        const double l1 = rmsOf(x, (size_t)(1.4 * 48000), 16384), l2 = rmsOf(x, (size_t)(2.4 * 48000), 16384);
+        std::printf("  %-8s pitch %+6.1f ct -> bend +2 st %+7.1f ct; pressure 0.8: centroid %5.0f -> %5.0f Hz, level %+4.1f dB; "
+                    "timbre 0.9: centroid %5.0f Hz\n", kModelName[m], p0, p1, c1, c2, db(l2 / l1), c3);
+        CHECK(std::fabs(p1 - 200.0) < 3.0, "%s bend: %.1f cents", kModelName[m], p1);
+        CHECK(c2 > c1 * 1.02 || l2 > l1 * 1.05, "%s: pressure does nothing", kModelName[m]);
+    }
+}
+
+// ---------------------------------------------------------------------------
+void testClicks() {
+    std::printf("\n== Clicks: burst above 8 kHz at events, dB above the steady level before / after (masked below -70 dB)\n");
+    FILE* f = csv("clicks.csv", "case,db");
+    auto report = [&](const std::string& name, double d, double limit) {
+        std::printf("  %-48s %6.1f dB %s\n", name.c_str(), d, d < limit ? "" : "  <-- click");
+        if (f) std::fprintf(f, "%s,%.2f\n", name.c_str(), d);
+        CHECK(d < limit, "%s: %.1f dB", name.c_str(), d);
+    };
+    for (int m = 0; m < AN::kNumModels; ++m) {
+        const std::string mn = kModelName[m];
+        {  // release
+            Rig r;
+            r.set("model", (float)m);
+            std::vector<double> at;
+            for (int i = 0; i < 4; ++i) { r.note(0.1 + 1.2 * i, 0.8, 50.f + 5.f * i, 0.9f); at.push_back(0.9 + 1.2 * i); }
+            std::vector<float> L, R;
+            r.render(5.2, L, R);
+            report(mn + ": release", clickAt(mono(L, R), at), 6.0);
+        }
+        if (m == AN::kPoly4 || m == AN::kPoly2) {  // stealing: polyphony 2, a third note; compared with no stealing
+            double d[2];
+            for (int k = 0; k < 2; ++k) {
+                Rig r;
+                r.set("model", (float)m);
+                r.set("voices", k ? 2.f : 8.f);
+                r.note(0.1, 3.0, 48.f, 0.9f);
+                r.note(0.1, 3.0, 55.f, 0.9f);
+                r.note(1.5, 1.5, 64.f, 0.3f);
+                std::vector<float> L, R;
+                r.render(3.5, L, R);
+                d[k] = clickAt(mono(L, R), {1.5});
+            }
+            report(mn + ": voice stealing (excess)", d[1] - d[0], 3.0);
+        }
+        {  // parameter jumps under a chord
+            Rig r;
+            r.set("model", (float)m);
+            for (float n : {48.f, 55.f, 60.f, 64.f}) r.note(0.1, 7.0, n, 0.9f);
+            const char* ids[10] = {"cutoff", "res", "saw", "pulse", "vco2", "drive", "sub", "level", "violin", "filter"};
+            const float hi[10] = {9000, 90, 0, 100, 100, 90, 100, 6, 0, 3};
+            std::vector<double> at;
+            for (int i = 0; i < 10; ++i) { r.param(0.6 + 0.6 * i, ids[i], hi[i]); at.push_back(0.6 + 0.6 * i); }
+            std::vector<float> L, R;
+            r.render(7.0, L, R);
+            if (gVerbose) pnbtest::writeWav(kOut + "click_params_" + mn + ".wav", L, R, 48000);
+            report(mn + ": parameter jumps", clickAt(mono(L, R), at), 6.0);
+        }
+    }
+    {  // mono: legato notes without glide, retrigger, repeated notes
+        Rig r;
+        r.set("model", AN::kMono);
+        std::vector<double> at;
+        for (int i = 0; i < 6; ++i) { r.note(0.2 + 0.3 * i, 0.35, 36.f + 3.f * (float)(i % 3), 0.8f); at.push_back(0.2 + 0.3 * i); }
+        std::vector<float> L, R;
+        r.render(2.5, L, R);
+        report("mono: legato pitch changes", clickAt(mono(L, R), at), 6.0);
+    }
+    {  // model change while sounding
+        Rig r;
+        for (float n : {48.f, 60.f, 64.f}) r.note(0.1, 4.0, n, 0.9f);
+        r.param(1.0, "model", AN::kPoly2);
+        r.note(1.05, 3.0, 67.f, 0.8f);
+        r.param(2.0, "model", AN::kStrings);
+        r.note(2.05, 2.0, 60.f, 0.8f);
+        r.param(3.0, "model", AN::kMono);
+        std::vector<float> L, R;
+        r.render(4.0, L, R);
+        report("model change while sounding", clickAt(mono(L, R), {1.0, 2.0, 3.0}), 8.0);
+    }
+    if (f) std::fclose(f);
+}
+
+// ---------------------------------------------------------------------------
+void testFuzz() {
+    std::printf("\n== Fuzz: random parameters, notes, expression, models (44.1 .. 192 kHz, Eco / High), extreme resonance\n");
+    const double rates[4] = {44100.0, 48000.0, 96000.0, 192000.0};
+    Rng rng(0xF022u);
+    int runs = 0;
+    for (double sr : rates) {
+        for (int q = 0; q < 2; ++q) {
+            Rig r(q, sr);
+            const int np = (int)r.P.size();
+            const double secs = gQuick ? 2.0 : 6.0;
+            bool finite = true;
+            float peak = 0.f;
+            const int nBlk = gQuick ? 12 : 40;
+            for (int blk = 0; blk < nBlk; ++blk) {
+                for (int i = 0; i < np; ++i) {
+                    if (rng.uni() < 0.35f) {
+                        const auto& d = r.layout.def(i);
+                        float v = d.min + (d.max - d.min) * rng.uni();
+                        if (d.type != ParamType::Float) v = std::round(v);
+                        r.P[(size_t)i] = v;
+                    }
+                }
+                if (rng.uni() < 0.3f) r.P[(size_t)r.idx("res")] = 100.f;
+                if (rng.uni() < 0.2f) r.P[(size_t)r.idx("drive")] = 100.f;
+                r.eng->setParams(r.P.data());
+                for (int k = 0; k < 10; ++k) {
+                    const double t = rng.uni() * secs / nBlk;
+                    const float n = rng.uni() * 127.f;
+                    r.note(t, rng.uni() * 0.5, n, rng.uni() * 1.1f);
+                    if (rng.uni() < 0.4f) r.expr(t + 0.05, n, rng.uni(), rng.uni(), (rng.uni() - 0.5f) * 96.f);
+                }
+                std::vector<float> L, R;
+                r.render(secs / nBlk, L, R);
+                const auto a = pnbtest::stats(L), b = pnbtest::stats(R);
+                finite = finite && a.finite && b.finite;
+                peak = std::max(peak, r.rawPeak);
+                ++runs;
+            }
+            std::printf("  %6.0f Hz %s: %s, engine output peak %.3f\n", sr, q ? "High" : "Eco ", finite ? "finite" : "NAN/INF", peak);
+            CHECK(finite, "fuzz not finite at %.0f Hz", sr);
+            CHECK(peak <= 1.0f, "fuzz: engine output peak %.3f", peak);
+        }
+    }
+    std::printf("  %d random segments\n", runs);
+}
+
+// ---------------------------------------------------------------------------
+void testAllocations() {
+    std::printf("\n== Real time: no allocation in setParams / noteOn / noteOff / noteExpression / process\n");
+    long total = 0;
+    for (int m = 0; m < AN::kNumModels; ++m) {
+        Rig r;
+        r.set("model", (float)m);
+        std::vector<float> L(64), R(64);
+        const int iCut = r.idx("cutoff"), iAtk = r.idx("attack");
+        gAllocs = 0;
+        gCountAllocs = true;
+        for (int b = 0; b < 3000; ++b) {
+            if (b % 37 == 0) r.eng->noteOn(36.f + (float)(b % 41), 0.8f);
+            if (b % 37 == 20) r.eng->noteOff(36.f + (float)((b - 20) % 41));
+            if (b % 31 == 0) r.eng->noteExpression(36.f, 0.5f, 0.7f, 0.3f);
+            if (b % 500 == 0) { r.P[(size_t)iCut] = 200.f + (float)(b % 5000); r.P[(size_t)iAtk] = 0.01f * (float)(b % 7); r.eng->setParams(r.P.data()); }
+            std::fill(L.begin(), L.end(), 0.f);
+            std::fill(R.begin(), R.end(), 0.f);
+            r.eng->process(L.data(), R.data(), 64);
+        }
+        r.eng->allNotesOff(true);
+        r.eng->process(L.data(), R.data(), 64);
+        gCountAllocs = false;
+        std::printf("  %-8s %ld allocations\n", kModelName[m], gAllocs.load());
+        total += gAllocs.load();
+    }
+    CHECK(total == 0, "%ld allocations on the audio thread", total);
+}
+
+// ---------------------------------------------------------------------------
+double cpuPercent(int model, int quality, std::function<void(Rig&)> setup, const std::vector<float>& notes, double secs = 6.0) {
+    Rig r(quality);
+    r.set("model", (float)model);
+    if (setup) setup(r);
+    for (float n : notes) r.eng->noteOn(n, 0.8f);
+    const int bs = 32 * r.os;
+    std::vector<float> L((size_t)bs), R((size_t)bs);
+    const int nb = (int)(secs * 48000.0 / 32.0);
+    // thread CPU time (the machine is shared: wall-clock time would count the other processes)
+    auto now = [] {
+        timespec ts;
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+        return (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec;
+    };
+    double best = 1e9;
+    for (int rep = 0; rep < 3; ++rep) {
+        const double t0 = now();
+        for (int b = 0; b < nb; ++b) {
+            r.eng->setParams(r.P.data());
+            std::fill(L.begin(), L.end(), 0.f);
+            std::fill(R.begin(), R.end(), 0.f);
+            r.eng->process(L.data(), R.data(), bs);
+        }
+        best = std::min(best, 100.0 * (now() - t0) / secs);
+    }
+    return best;
+}
+
+void testCpu() {
+    std::printf("\n== CPU (one core, 48 kHz host, thread CPU time, best of 3): %% of real time\n");
+    FILE* f = csv("cpu.csv", "case,quality,percent");
+    const std::vector<float> eight = {48, 52, 55, 59, 62, 64, 67, 71};
+    struct Case { const char* name; int model; std::function<void(Rig&)> setup; std::vector<float> notes; bool check; };
+    const Case cases[] = {
+        {"poly 4-pole, 8 held notes (2 VCOs)", AN::kPoly4, nullptr, eight, true},
+        {"poly 4-pole, 8 notes, sync + pulse + sub + noise", AN::kPoly4,
+         [](Rig& r) { r.set("sync", 1.f); r.set("pulse", 80.f); r.set("sub", 50.f); r.set("noise", 20.f); r.set("interval", 7.f); }, eight, true},
+        {"poly 2-pole, 8 held notes", AN::kPoly2, nullptr, eight, true},
+        {"mono, one note", AN::kMono, nullptr, {36}, true},
+        {"string machine, 8 held notes, 4 registers", AN::kStrings,
+         [](Rig& r) { r.set("viola", 80.f); r.set("cello", 80.f); r.set("horn", 50.f); }, eight, true},
+    };
+    for (const auto& c : cases) {
+        for (int q = 1; q >= 0; --q) {
+            const double p = cpuPercent(c.model, q, c.setup, c.notes);
+            std::printf("  %-50s %-4s %5.2f %%\n", c.name, q ? "High" : "Eco", p);
+            if (f) std::fprintf(f, "%s,%s,%.3f\n", c.name, q ? "High" : "Eco", p);
+            if (q == 1 && c.check) CHECK(p <= 5.0, "%s: %.2f %% of a core", c.name, p);
+        }
+    }
+    if (f) std::fclose(f);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -404,6 +758,13 @@ int main(int argc, char** argv) {
     if (want("selfosc")) testSelfOsc();
     if (want("alias")) testAlias();
     if (want("organic")) testOrganic();
+    if (want("cards")) testCards();
+    if (want("mono")) testMono();
+    if (want("mpe")) testExpression();
+    if (want("clicks")) testClicks();
+    if (want("fuzz")) testFuzz();
+    if (want("alloc")) testAllocations();
+    if (want("cpu")) testCpu();
     std::printf("\n%s (%d)\n", gFail ? "FAILED" : "ALL PASSED", gFail);
     return gFail ? 1 : 0;
 }

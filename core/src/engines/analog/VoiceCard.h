@@ -40,25 +40,24 @@ inline float advanceVco(Vco& o, float dt, float f, float tail, float th, const V
                         BlepRing& r, const BlepTable& T) {
     const float ph0 = o.ph;
     float ph1 = ph0 + dt * f;
-    const float inv = 1.f / dt;
     float wrapD = -1.f;
     const float tri8 = 8.f * dt * g.tri;
     if (ph1 < 1.f) {
-        if (g.tri != 0.f && ph0 < 0.5f && ph1 >= 0.5f) r.add(T, T.ramp(), tri8, tail + (ph1 - 0.5f) * inv);
+        if (g.tri != 0.f && ph0 < 0.5f && ph1 >= 0.5f) r.add(T, T.ramp(), tri8, tail + (ph1 - 0.5f) / dt);
         const bool want = ph1 >= th;
         if (want != o.hi) {
             // the ramp crossed the threshold, or the threshold (PWM) swept past the ramp
-            const float d = (want && ph0 < th) ? (ph1 - th) * inv : 0.5f * f;
+            const float d = (want && ph0 < th) ? (ph1 - th) / dt : 0.5f * f;
             if (g.pulse != 0.f) r.add(T, T.step(), (want ? 2.f : -2.f) * g.pulse, tail + d);
             o.hi = want;
         }
     } else {
         ph1 -= 1.f;
         if (ph1 >= 1.f) ph1 = 0.f;  // (dt is limited below 0.5: never happens)
-        wrapD = tail + ph1 * inv;
-        if (g.tri != 0.f && ph0 < 0.5f) r.add(T, T.ramp(), tri8, tail + (ph1 + 0.5f) * inv);
+        wrapD = tail + ph1 / dt;
+        if (g.tri != 0.f && ph0 < 0.5f) r.add(T, T.ramp(), tri8, tail + (ph1 + 0.5f) / dt);
         if (!o.hi && g.pulse != 0.f) {
-            const float d = tail + (ph1 + 1.f - (th > ph0 ? th : ph0)) * inv;
+            const float d = tail + (ph1 + 1.f - (th > ph0 ? th : ph0)) / dt;
             r.add(T, T.step(), 2.f * g.pulse, d);
         }
         // the reset: ramp falls, comparator drops, the triangle turns, the sub flip-flop toggles
@@ -71,10 +70,10 @@ inline float advanceVco(Vco& o, float dt, float f, float tail, float th, const V
         r.add(T, T.step(), amp, wrapD);
         if (g.tri != 0.f) r.add(T, T.ramp(), -tri8, wrapD);
         if (ph1 >= th) {
-            if (g.pulse != 0.f) r.add(T, T.step(), 2.f * g.pulse, tail + (ph1 - th) * inv);
+            if (g.pulse != 0.f) r.add(T, T.step(), 2.f * g.pulse, tail + (ph1 - th) / dt);
             o.hi = true;
         }
-        if (g.tri != 0.f && ph1 >= 0.5f) r.add(T, T.ramp(), tri8, tail + (ph1 - 0.5f) * inv);
+        if (g.tri != 0.f && ph1 >= 0.5f) r.add(T, T.ramp(), tri8, tail + (ph1 - 0.5f) / dt);
     }
     o.ph = ph1;
     return wrapD;
@@ -144,6 +143,7 @@ struct Card {
     int ftype = kCascade, fprev = kCascade;
     float fx = 1.f;          // weight of the current core (crossfade 0 -> 1)
     float cutOct = 10.f;     // card cutoff offset at the end of the previous block (octaves, for ramps)
+    float gPrev = 0.f;       // filter coefficient at the previous control point (interpolated in between)
     bool cutValid = false;
     // ---- contours, VCA
     RcEnvelope fenv, aenv;
@@ -159,6 +159,7 @@ struct Card {
     float bleedLevel = 0.f;  // VCA bleed (fraction of full gain), fades with the voice
     float tail = 0.f;        // bleed tail after the envelope ends (seconds left)
     float level = 0.f;       // envelope level seen by the allocator
+    float vcaTol = 1.f, vcaWear = -1.f;  // VCA gain tolerance (cached for the current Wear)
     // ---- organic
     Drift drift1, drift2;    // temperature of the two VCO cores
     float drift1v = 0.f, drift2v = 0.f;

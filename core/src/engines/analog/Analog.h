@@ -47,6 +47,7 @@ public:
         kNumParams
     };
     static constexpr int kCards = 12;
+    static constexpr int kStep = 16;  // internal samples per control step
 
     static void addParams(ParamBuilder& b);
     static const std::vector<Preset>& presets();
@@ -94,7 +95,9 @@ private:
     void primeCard(analog::Card& c);
     void cardPitch(const analog::Card& c, float vib, float& dt1, float& dt2) const;
     float cardCut(const analog::Card& c) const;
-    void renderCard(analog::Card& c, const Blk& b, float* L, float* R);
+    bool prepCard(analog::Card& c, const Blk& b);
+    void filterStage(int n);
+    void finishCard(analog::Card& c, int n, float* L, float* R);
     float lfoTick(int n);
 
     float fs_ = 96000.f, invFs_ = 1.f / 96000.f;
@@ -105,6 +108,15 @@ private:
     Organic organic_;
     analog::BlepTable blep_;
     analog::Card cards_[kCards];
+    /// One control step of a card: the filter input, coefficient and output, the contour, the VCA settings.
+    struct Run {
+        float x[kStep], g[kStep], y[kStep], a[kStep];
+        float k0 = 0.f, dk = 0.f, m0 = 0.f, dm = 0.f, outG = 1.f, vg = 0.f, bleed = 0.f, pl = 1.f, pr = 1.f;
+        bool live = false, done = false;
+    };
+    Run run_[kCards];
+    Run idleRun_;              // an unused lane of the 4-card filter groups (silence, a quiet coefficient)
+    float scratchY_[kStep];
     NoteVariation pendVar_[kCards];
     analog::StringMachine strings_;
     unsigned counter_ = 0;
@@ -127,7 +139,9 @@ private:
     OnePole lowCut_[2][2];
     DcBlocker dcL_, dcR_;
     float level_ = 1.f;
-    float humPh_ = 0.f;
+    float humSin_ = 0.f, humCos_ = 1.f, humS_ = 0.f, humC_ = 1.f;  // 50 Hz phasor and its per-sample rotation
+    float makeup_ = 1.f, makeupFor_ = -1.f, levelGain_ = 1.f, levelFor_ = -1e9f;
+    float bleed_ = 0.f, noiseFloor_ = 0.f, hum_ = 0.f, outFloor_ = 0.f, floorsFor_ = -1.f;
     Rng noiseRng_{0xA11A1061u};
     Drift tog_;                 // the string machine's clock
     float tail_ = 0.f;
