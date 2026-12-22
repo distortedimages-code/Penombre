@@ -1,10 +1,10 @@
 situation,score
 voice stealing Flute,29.48
 releases / repeats Flute,33.76
-voice stealing Clarinet,31.35
-releases / repeats Clarinet,27.57
-voice stealing Oboe,2.79
-releases / repeats Oboe,3.28
+voice stealing Clarinet,28.61
+releases / repeats Clarinet,26.58
+voice stealing Oboe,2.84
+releases / repeats Oboe,3.36
 voice stealing Pan Flute,16.46
 releases / repeats Pan Flute,14.99
 voice stealing Shakuhachi,16.99
@@ -16,7 +16,7 @@ releases / repeats Accordion,9.46
 voice stealing Pipe Organ,5.96
 releases / repeats Pipe Organ,3.33
 parameter jumps Flute,21.25
-parameter jumps Oboe,3.37
+parameter jumps Oboe,3.39
 parameter jumps Harmonium,2.89
 parameter jumps Pipe Organ,2.47
 model changes,29.48

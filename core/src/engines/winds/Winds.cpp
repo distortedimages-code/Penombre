@@ -86,6 +86,15 @@ float interp7(const float* t, float x) {  // x in 0..6
 float pitchCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / 14.f); }
 float organCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / 11.f); }  // pipes 24..90
 
+/// The reed opening the player uses for a dynamic u (0 pp .. ~1 ff): a little more closed for soft notes (within the
+/// oscillation threshold), more open for loud ones.
+float reedDyn(float u, bool cone) {
+    static const float kLo = getenv("ZLO") ? (float)std::atof(getenv("ZLO")) : 0.3f;
+    static const float kHi = getenv("ZHI") ? (float)std::atof(getenv("ZHI")) : 1.2f;
+    const float d = u - 0.55f;
+    return std::exp2((d < 0.f ? kLo : kHi) * d * (cone ? 1.3f : 1.f));
+}
+
 double wrapPi(double e) {
     while (e > kPiD) e -= 2.0 * kPiD;
     while (e < -kPiD) e += 2.0 * kPiD;
@@ -524,6 +533,11 @@ void Winds::setupReed(Voice& v) {
     v.rc2 = (float)(A - B);
     v.zeta = v.zetaT = s.zeta * std::pow(2.f, 0.6f * lips + 3.5f * v.var.brightness + organic_.keyBrightness(v.pitch));
     v.psi = s.psi;
+    {
+        const float u0 = clampf(p_[kBreath] * 0.01f + p_[kDynamics] * 0.012f * (v.vel - 0.8f) + 0.6f * v.var.hardness, 0.02f, 1.25f);
+        v.zeta = v.zetaT * reedDyn(u0, s.cone != 0);
+        v.absGain = std::pow((0.35f + u0) / 0.9f, 1.6f);
+    }
     v.ry1 = v.ry2 = v.rF1 = v.rhC = v.rhM = 0.f;
     if (v.tongueT > 0.f) v.ry1 = v.ry2 = v.rF1 = -1.6f;  // the tongue is on the reed before the breath comes
 }
@@ -733,6 +747,7 @@ void Winds::startNote(int ph, float note, float vel, bool fresh) {
     v.D = v.Dprev = v.pipe[0].D0;
     v.tauNow = v.tauPrev = v.pipe[0].tau0;
     v.gam = v.gamPrev = 0.f;
+    if (v.family != kReed) v.absGain = 1.f;
     v.aperture = 0.3f + 1.3f * clampf(p_[kBreath] * 0.01f + p_[kDynamics] * 0.012f * (v.vel - 0.8f), 0.02f, 1.25f);
     v.nzAmt = v.nzPrev = 0.f;
     v.airAmt = v.airPrev = 0.f;
@@ -902,7 +917,12 @@ void Winds::control(Voice& v, float dt, int n) {
         const float gHi = s.gHi - (s.cone ? 0.04f * clampf(1.f - pos / 0.12f, 0.f, 1.f) : 0.f);
         float g = gLo + (gHi - gLo) * u + 0.25f * overblow;
         v.gam = g * v.blow;
-        v.zeta += (v.zetaT * (v.expr ? std::pow(2.f, (v.xT - 0.5f) * 0.8f) : 1.f) - v.zeta) * onePole(dt, 0.02f);
+        // the embouchure follows the dynamic: a more closed reed for pp, more open for ff (the reed's flow)
+        const float zDyn = reedDyn(u, s.cone != 0);
+        // absolute scale: the mouth pressure and the reed's closing pressure (lips) follow the dynamic together,
+        // gamma = p_mouth / p_closing stays in its narrow playable band (1 at the calibration dynamic u = 0.55)
+        v.absGain += (std::pow((0.35f + u) / 0.9f, 1.6f) - v.absGain) * onePole(dt, 0.02f);
+        v.zeta += (v.zetaT * zDyn * (v.expr ? std::pow(2.f, (v.xT - 0.5f) * 0.8f) : 1.f) - v.zeta) * onePole(dt, 0.02f);
         v.nzAmt = (0.25f * air + 0.05f) * s.noise * 4.f * (1.f + v.var.noise * 4.f) + chiffEnv;
         v.airAmt = 0.f;
     } else if (v.family == kJet || v.family == kVessel) {
@@ -1412,7 +1432,7 @@ void Winds::renderVoice(Voice& v, float* L, float* R, int n) {
             o += air * (nlp - nhp) * std::sqrt(std::max(v.gam, 0.f));
         }
         v.lpOut += aOut * (o - v.lpOut);
-        const float y = v.lpOut * fd * v.gain;
+        const float y = v.lpOut * fd * v.gain * v.absGain;
         L[i] += y * v.gL;
         R[i] += y * v.gR;
         lv = std::max(lv, std::fabs(y));

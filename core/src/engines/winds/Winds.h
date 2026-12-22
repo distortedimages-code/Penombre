@@ -115,6 +115,7 @@ struct Voice {
     float ry1 = 0.f, ry2 = 0.f, rF1 = 0.f, rhC = 0.f, rhM = 0.f;
     float rkC = 0.f, rkM = 0.f, rInv1k = 1.f, rc0 = 0.f, rc1 = 0.f, rc2 = 0.f;
     float zeta = 0.3f, zetaT = 0.3f, psi = 0.f;
+    float absGain = 1.f;              // reeds: absolute pressure scale of the dynamic
     // vessel
     Bq vessel;
     float vesselG = 1.f;
