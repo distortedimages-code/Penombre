@@ -173,7 +173,6 @@ private:
     int uiFrameInterval_ = 800, uiFrameCountdown_ = 0;
 
     juce::AudioBuffer<float> scratch_;
-    juce::AudioBuffer<float> sideIn_;  // mono mix of the audio input (side-chain)
 
     // ---- tuning: imported Scala scale (message thread copy, persisted) and its hand-over to the audio thread
     pnb::Tuning imported_;

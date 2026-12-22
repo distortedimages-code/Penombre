@@ -9,11 +9,6 @@
 
 namespace pnb {
 
-/// Registers the first layer of engine `engineId` (macros appended after its parameters, primary slots marked).
-/// Called right after the engine's own addParams() with the same builder. Engines that declare their own layer
-/// with addLayer() (the new generation, docs/MOTEURS_V2.md) have no entry in this table: nothing happens.
-void addEngineLayer(ParamBuilder& b, const char* engineId);
-
 /// A macro target: a detail parameter id (local to the engine) and the normalised offset at +100 %.
 struct MacroTarget { const char* id; float depth; };
 /// One of the 8 slots of the first layer: either a detail parameter shown as is (targets[0].id == nullptr)

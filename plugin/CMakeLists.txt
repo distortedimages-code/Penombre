@@ -27,8 +27,6 @@ juce_add_plugin(Penombre
     LV2URI "https://penombre.local/plugins/penombre"
     VST3_CATEGORIES Instrument Synth Generator
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    MICROPHONE_PERMISSION_ENABLED TRUE      # the standalone app may open an audio input (Friction, side-chain)
-    MICROPHONE_PERMISSION_TEXT "Pénombre can use an audio input to excite its strings (Friction engine)."
     NEEDS_WEB_BROWSER ${PENOMBRE_WEB_UI}   # Linux: WebKitGTK (loaded at run time) + helper subprocess for plugins
     NEEDS_WEBVIEW2 ${PENOMBRE_WEB_UI})     # Windows: WebView2 loader linked statically (NuGet package)
 

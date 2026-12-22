@@ -179,7 +179,6 @@ void Engine::buildLayout() {
             ParamBuilder b(layout_, pre + d.id + ".", page, d.name);
             tr.engFirst[e] = b.first();
             d.addParams(b);
-            addEngineLayer(b, d.id);  // first layer: primary controls and macros, appended after the engine's own
         }
         {
             ParamBuilder b(layout_, pre + "vfx.", page, "Voice FX");  // docs/MOTEURS_V2.md, docs/VOICE_FX.md
@@ -705,9 +704,6 @@ void Engine::renderTrack(Track& tr, int t, int start, int len) {
         in->setLiveGesture(tr.gesture);
         tr.gestureDirty = false;
     }
-    // audio input for this control block (host rate); silence when there is none
-    if (extIn_ && start < extN_) in->setExternalInput(extIn_ + start, std::min(len, extN_ - start));
-    else in->setExternalInput(nullptr, 0);
     const int f = tr.os[type];
     in->setParams(&plain_[(size_t)tr.engFirst[type]]);
     int pos = start;
@@ -738,19 +734,14 @@ void Engine::process(float* outL, float* outR, int n) {
     ScopedNoDenormals noDenormals;
     if (!prepared_ || n <= 0) {
         if (n > 0) { std::memset(outL, 0, sizeof(float) * (size_t)n); std::memset(outR, 0, sizeof(float) * (size_t)n); }
-        extIn_ = nullptr; extN_ = 0;
         return;
     }
     if (n > maxBlock_) {  // split oversized blocks
-        const float* ext = extIn_;
-        const int extN = extN_;
         int done = 0;
         midiGen_.beginBlock();
         midiSplit_ = true;
         while (done < n) {
             const int k = std::min(maxBlock_, n - done);
-            extIn_ = ext && done < extN ? ext + done : nullptr;
-            extN_ = extIn_ ? std::min(k, extN - done) : 0;
             midiGen_.setOffsetBase(done);
             process(outL + done, outR + done, k);
             done += k;
@@ -758,7 +749,6 @@ void Engine::process(float* outL, float* outR, int n) {
         midiGen_.setOffsetBase(0);
         midiSplit_ = false;
         midiGen_.finish();
-        extIn_ = nullptr; extN_ = 0;
         return;
     }
 
@@ -848,8 +838,6 @@ void Engine::process(float* outL, float* outR, int n) {
     }
     lastBlockEndBeat_ = b1;
     if (play) beat_ = b1;
-    extIn_ = nullptr;  // the input is only valid for this call
-    extN_ = 0;
 
     // ---- decimate & mix
     std::memset(mixL_.data(), 0, sizeof(float) * (size_t)n);
