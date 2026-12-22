@@ -33,6 +33,11 @@ void LamesVoice::reset() {
     damp_ = dampTarget_ = 0.f;
     dampApplied_ = -1.f;
     for (int i = 0; i < kMaxTubes; ++i) tq_[i] = tp_[i] = 0.f;
+    waitN_ = 0;
+    waitKind_ = 0;
+    disc0_ = disc1_ = discApplied_ = 1.f;
+    discDetune_ = 0.f;
+    panOff_ = 0.f;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -46,7 +51,7 @@ void LamesVoice::beginDesign() {
 }
 
 void LamesVoice::addLayer(const ModalSet& s, float weight, float gain, float drive, float beatHz, float damperR, int tube,
-                          float tubeQ, float tubeGain) {
+                          float tubeQ, float tubeGain, float tubeLoad, float tubeRatio) {
     if (layers_ >= 2 || s.n <= 0) return;
     int start = (n_ + kLanes - 1) & ~(kLanes - 1);
     for (int j = n_; j < start && j < kMaxVoiceModes; ++j) {
@@ -100,14 +105,22 @@ void LamesVoice::addLayer(const ModalSet& s, float weight, float gain, float dri
     if (tube > 0 && nTube_ + 2 <= kMaxTubes) {
         const int nt = tube == 1 ? 2 : 1;
         for (int t = 0; t < nt; ++t) {
-            tubeF0_[nTube_] = f1 * (t == 0 ? 1.f : 2.98f);
+            // closed tube: odd resonances, the second a little under 3 f (the end correction grows with frequency)
+            tubeF0_[nTube_] = f1 * tubeRatio * (t == 0 ? 1.f : 2.98f);
             tubeQ_[nTube_] = tubeQ * (t == 0 ? 1.f : 1.6f);
             tubeG_[nTube_] = kTubeOut * tubeGain * g * sw * (t == 0 ? 1.f : 0.35f);
             tq_[nTube_] = tp_[nTube_] = 0.f;
             ++nTube_;
         }
-        for (int j = layerStart_[L]; j < layerEnd_[L]; ++j)
-            if (std::fabs(w0_[j] / (kTwoPi * f1) - 1.f) < 0.03f) sExtra_[j] = 0.4f;
+        // the load falls off as the tube is detuned from the mode (a resonance of quality tubeQ)
+        for (int j = layerStart_[L]; j < layerEnd_[L]; ++j) {
+            const float rel = w0_[j] / (kTwoPi * f1);
+            if (std::fabs(rel - 1.f) < 0.03f) {
+                const float x = 2.f * tubeQ * (rel / tubeRatio - 1.f);
+                const float nominal = sigmaOf(sSup_[j], sEta_[j], sHf_[j], 0.5f, 0.5f);
+                sExtra_[j] = (tubeLoad > 0.f ? tubeLoad * nominal : 0.4f) / (1.f + x * x);
+            }
+        }
         tubeAppliedTune_ = -99.f;
     }
 }
@@ -154,7 +167,7 @@ void LamesVoice::computeCoefs(int from, int to) {
             sig_[j] = 0.f;
             continue;
         }
-        float sg = sigmaOf(sSup_[j], sEta_[j], sHf_[j], decay_, hfDamp_) + sExtra_[j] * tubeLevel_ + damp_ * sD_[j];
+        float sg = sigmaOf(sSup_[j], sEta_[j], sHf_[j], decay_, hfDamp_) + sExtra_[j] * tubeLevel_ * discApplied_ + damp_ * sD_[j];
         sg = std::min(sg, 0.45f * w);
         sig_[j] = sg;
         const float r = std::exp(-sg * k_);
@@ -180,6 +193,41 @@ void LamesVoice::computeCoefs(int from, int to) {
     dampApplied_ = damp_;
 }
 
+void LamesVoice::refreshTubeLoad() {
+    // only the modes the tubes load move: their coefficients, then the contact admittance
+    for (int j = 0; j < np_; ++j) {
+        if (sExtra_[j] <= 0.f || w_[j] <= 0.f) continue;
+        const float w = w_[j];
+        float sg = sigmaOf(sSup_[j], sEta_[j], sHf_[j], decay_, hfDamp_) + sExtra_[j] * tubeLevel_ * discApplied_ + damp_ * sD_[j];
+        sg = std::min(sg, 0.45f * w);
+        sig_[j] = sg;
+        const float r = std::exp(-sg * k_);
+        const float sn = std::sin(0.5f * w * k_);
+        a2_[j] = r * r;
+        A_[j] = -(1.f - r) * (1.f - r) - 4.f * r * sn * sn;
+        b_[j] = k_ * k_ * (1.f + r * r) / (2.f * mass_[j]) * phi_[j];
+    }
+    float Y = 0.f;
+    for (int j = 0; j < np_; ++j) Y += b_[j] * obs_[j];
+    Y_ = Y;
+}
+
+void LamesVoice::setDisc(float open0, float open1, float detuneSemis) {
+    disc0_ = clampf(open0, 0.f, 1.f);
+    disc1_ = clampf(open1, 0.f, 1.f);
+    if (nTube_ <= 0) return;
+    const float mid = 0.5f * (disc0_ + disc1_);
+    if (std::fabs(mid - discApplied_) > 2e-3f) {
+        discApplied_ = mid;
+        if (active_) refreshTubeLoad();
+    }
+    if (std::fabs(detuneSemis - discDetune_) > 1e-3f) {
+        discDetune_ = detuneSemis;
+        tubeAppliedTune_ = -99.f;
+        setTubeLevel(tubeLevel_, tubeTune_);
+    }
+}
+
 void LamesVoice::setLosses(float decay, float hfDamp) {
     if (std::fabs(decay - decay_) < 1e-4f && std::fabs(hfDamp - hfDamp_) < 1e-4f) return;
     decay_ = decay;
@@ -194,7 +242,7 @@ void LamesVoice::setStereo(float width) {
     for (int L = 0; L < std::max(layers_, 1); ++L) {
         // the keys spread across the instrument with the width; the modes' own radiation adds the rest
         float gl, gr;
-        panGains(layerPan_[L] * (0.3f + 0.7f * width), gl, gr);
+        panGains(clampf(layerPan_[L] * (0.3f + 0.7f * width) + panOff_, -1.f, 1.f), gl, gr);
         gl *= 1.41421356f;
         gr *= 1.41421356f;
         const int from = L == 0 ? 0 : layerStart_[L];
@@ -217,7 +265,7 @@ void LamesVoice::setTubeLevel(float level, float tune) {
     if (std::fabs(tune - tubeAppliedTune_) < 1e-4f && nTube_ > 0) return;
     tubeTune_ = tune;
     tubeAppliedTune_ = tune;
-    const float ratio = std::exp2(tune / 12.f) * bend_;
+    const float ratio = std::exp2((tune + discDetune_) / 12.f) * bend_;
     for (int t = 0; t < nTube_; ++t) {
         const float w = std::min(kTwoPi * tubeF0_[t] * ratio, 0.9f * kPi * fs_);
         const float sg = w / (2.f * tubeQ_[t]);
@@ -250,9 +298,21 @@ void LamesVoice::setBend(float semitones) {
 float LamesVoice::modeDecay(int i) const { return sig_[i]; }
 
 // ---------------------------------------------------------------------------------------------------------------
-void LamesVoice::strike(const ContactDesign& c, float velocity) {
+void LamesVoice::strike(const ContactDesign& c, float velocity, int delay) {
     if (!active_) return;
+    if (delay > 0) {
+        waitN_ = delay;
+        waitKind_ = 1;
+        waitC_ = c;
+        waitVel_ = velocity;
+        return;
+    }
+    startStrike(c, velocity);
+}
+
+void LamesVoice::startStrike(const ContactDesign& c, float velocity) {
     pendingPluck_ = false;
+    waitN_ = 0;
     float un = 0.f, uPrev = 0.f;
     for (int j = 0; j < np_; ++j) {
         un += obs_[j] * q_[j];
@@ -314,8 +374,18 @@ void LamesVoice::strike(const ContactDesign& c, float velocity) {
     }
 }
 
-void LamesVoice::damperThenPluck(const ContactDesign& stop, const ContactDesign& next, float velocity, float seconds) {
-    strike(stop, 1.f);
+void LamesVoice::damperThenPluck(const ContactDesign& stop, const ContactDesign& next, float velocity, float seconds, int delay) {
+    if (!active_) return;
+    if (delay > 0) {
+        waitN_ = delay;
+        waitKind_ = 2;
+        waitC_ = stop;
+        waitNext_ = next;
+        waitVel_ = velocity;
+        waitSecs_ = seconds;
+        return;
+    }
+    startStrike(stop, 1.f);
     c_.maxCount = std::max(1, (int)(seconds * fs_));
     pend_ = next;
     pendVel_ = velocity;
@@ -389,17 +459,17 @@ void LamesVoice::contactStep(float un, float uf, float& F) {
     if (C.count > C.maxCount) C.active = false;
 }
 
-void LamesVoice::renderContact(int n, float* lanes, Rng& rng, int& done) {
+void LamesVoice::renderContact(int from, int n, float* lanes, Rng& rng, int& done) {
     float* aL = lanes;
     float* aR = lanes + kMaxBlock * kLanes;
     float* aB = lanes + 2 * kMaxBlock * kLanes;
     float* aV = lanes + 3 * kMaxBlock * kLanes;
-    int t = 0;
+    int t = from;
     for (; t < n; ++t) {
         if (!c_.active) {
             if (pendingPluck_) {
                 pendingPluck_ = false;
-                strike(pend_, pendVel_);
+                startStrike(pend_, pendVel_);
             } else {
                 break;
             }
@@ -510,7 +580,34 @@ void LamesVoice::render(int n, const VoiceBus& bus, Rng& rng) {
     float* lanes = lanes_;
     std::memset(lanes, 0, sizeof(float) * 4 * kMaxBlock * kLanes);
     int done = 0;
-    if (c_.active || pendingPluck_) renderContact(n, lanes, rng, done);
+    if (waitN_ > 0) {
+        // the strike is due later (micro-delay): the object rings on until then (a previous contact may still act)
+        const int d = std::min(waitN_, n);
+        int dd = 0;
+        if (c_.active || pendingPluck_) renderContact(0, d, lanes, rng, dd);
+        if (useB_) {
+            if (useV_) renderFree<true, true>(dd, d, lanes);
+            else renderFree<true, false>(dd, d, lanes);
+        } else {
+            if (useV_) renderFree<false, true>(dd, d, lanes);
+            else renderFree<false, false>(dd, d, lanes);
+        }
+        waitN_ -= d;
+        done = d;
+        if (waitN_ == 0) {
+            if (waitKind_ == 2) {
+                startStrike(waitC_, 1.f);
+                c_.maxCount = std::max(1, (int)(waitSecs_ * fs_));
+                pend_ = waitNext_;
+                pendVel_ = waitVel_;
+                pendingPluck_ = true;
+            } else {
+                startStrike(waitC_, waitVel_);
+            }
+            waitKind_ = 0;
+        }
+    }
+    if (waitN_ == 0 && (c_.active || pendingPluck_)) renderContact(done, n, lanes, rng, done);
     if (useB_) {
         if (useV_) renderFree<true, true>(done, n, lanes);
         else renderFree<true, false>(done, n, lanes);
@@ -525,23 +622,27 @@ void LamesVoice::render(int n, const VoiceBus& bus, Rng& rng) {
     const float* aV = lanes + 3 * kMaxBlock * kLanes;
     float gl = 1.f, gr = 1.f;
     if (nTube_ > 0) {
-        panGains(layerPan_[0] * (0.3f + 0.7f * width_), gl, gr);
+        panGains(clampf(layerPan_[0] * (0.3f + 0.7f * width_) + panOff_, -1.f, 1.f), gl, gr);
         gl *= 1.41421356f * fs_;
         gr *= 1.41421356f * fs_;
     }
     float peak = 0.f;
+    const float dDisc = (disc1_ - disc0_) / (float)n;
     for (int t = 0; t < n; ++t) {
         float l = lane(aL + t * kLanes), r = lane(aR + t * kLanes);
         const float vol = useV_ ? lane(aV + t * kLanes) : 0.f;
         if (nTube_ > 0) {
+            // the discs narrow the mouth: drive and radiation pass through the same opening
+            const float open = disc0_ + dDisc * (float)t;
+            const float vin = vol * open;
             float tub = 0.f;
             for (int k = 0; k < nTube_; ++k) {
-                const float pn = ta2_[k] * tp_[k] + tA_[k] * tq_[k] + tb_[k] * vol;
+                const float pn = ta2_[k] * tp_[k] + tA_[k] * tq_[k] + tb_[k] * vin;
                 tp_[k] = pn;
                 tq_[k] += pn;
                 tub += tubeG_[k] * pn;
             }
-            tub *= tubeLevel_;
+            tub *= tubeLevel_ * open;
             l += tub * gl;
             r += tub * gr;
         }
@@ -579,7 +680,7 @@ void LamesVoice::render(int n, const VoiceBus& bus, Rng& rng) {
     }
     // silent: 80 dB under the note's own peak, or under -114 dBFS
     peakLevel_ = std::max(peakLevel_, level_);
-    if (!c_.active && !pendingPluck_ && level_ < std::max(2e-6f, 1e-4f * peakLevel_)) active_ = false;
+    if (!c_.active && !pendingPluck_ && waitN_ == 0 && level_ < std::max(2e-6f, 1e-4f * peakLevel_)) active_ = false;
 }
 
 double LamesVoice::energy() const {

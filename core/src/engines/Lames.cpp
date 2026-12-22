@@ -1,9 +1,11 @@
-// Penombre — "Lames" engine (Instrument wrapper). See Lames.h and lames/*.h.
+// Penombre — "Lames" (Mallets) engine (Instrument wrapper). See Lames.h, lames/*.h and docs/lames/README.md.
 #include "Lames.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+
+#include "Macros.h"
 
 namespace pnb {
 
@@ -14,59 +16,99 @@ constexpr float kLimit = 0.8f;        // safety limiter ceiling (-1.9 dBFS)
 constexpr float kOutCal = 1.0f;       // global output calibration
 constexpr float kNoiseCal = 0.01f;    // contact noise level relative to the note
 constexpr float kFade = 0.008f;       // fade of a stolen voice (s)
+// vibraphone discs: a closed disc leaves this much of the coupling (the disc is a little smaller than the tube), and
+// lowers the tube by this much (the narrowed mouth adds to the end correction: an estimate)
+constexpr float kDiscMin = 0.15f;
+constexpr float kDiscDetune = -0.35f;  // semitones
 
 inline uint32_t noteSeed(float note) { return (uint32_t)(std::lround(note * 16.f) + 4096) * 2654435761u; }
+inline bool accidental(float key) {
+    const int pc = (((int)std::lround(key)) % 12 + 12) % 12;
+    return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
+}
 }  // namespace
 
 float Lames::measureTrim = 1.f;
 
 void Lames::addParams(ParamBuilder& b) {
-    // Indices are checked against the Param enum (tests/engines/test_lames.cpp).
+    // Indices are checked against the Param enum (tests/engines/lames/test_lames.cpp).
     std::vector<std::string> models;
     for (int m = 0; m < kNumModels; ++m) models.push_back(modelSpec(m).name);
     std::vector<std::string> modelsB = {"Auto"};
     for (int m = 0; m < kNumModels; ++m) modelsB.push_back(modelSpec(m).name);
-    b.setSection("Modèle");
-    b.choice("model", "Modèle", models, kGlock);
-    b.choice("modelb", "Modèle B", modelsB, 0);
-    b.f("blend", "Mélange", 0.f, 1.f, 0.f);
-    b.choice("blendmode", "Type mélange", {"Parallèle", "Morphose"}, 0);
-    b.setSection("Excitation");
-    b.choice("exciter", "Excitateur",
-             {"Auto", "Laiton", "Plastique", "Caoutchouc", "Laine", "Feutre", "Bois", "Doigt", "Pouce", "Ergot"}, 0);
-    b.f("hardness", "Dureté", 0.f, 1.f, 0.5f);
-    b.f("position", "Position", 0.f, 1.f, 0.3f);
-    b.f("dynamics", "Dynamique", 0.f, 1.f, 0.5f);
-    b.f("variation", "Variation", 0.f, 1.f, 0.25f);
-    b.f("damper", "Étouffoir", 0.f, 1.f, 0.3f);
-    b.setSection("Objet");
-    b.f("shape", "Forme", -1.f, 1.f, 0.f);
-    b.f("decay", "Résonance", 0.f, 1.f, 0.5f);
-    b.f("hfdamp", "Amorti aigu", 0.f, 1.f, 0.5f);
-    b.f("detune", "Désaccord", 0.f, 1.f, 0.f);
-    b.f("beat", "Battement", 0.f, 1.f, 0.5f);
-    b.f("nonlin", "Couplage", 0.f, 1.f, 0.5f);
+    b.setSection("Model");
+    b.choice("model", "Model", models, kMarimba);
+    b.choice("modelb", "Model B", modelsB, 0);
+    b.f("blend", "Blend", 0.f, 1.f, 0.f);
+    b.choice("blendmode", "Blend type", {"Parallel", "Morph"}, 0);
+    b.i("octave", "Octave", -2, 3, 0);
+    b.setSection("Mallet");
+    b.choice("exciter", "Mallet", {"Auto", "Brass", "Plastic", "Rubber", "Yarn", "Felt", "Wood", "Finger", "Thumb", "Pin"}, 0);
+    b.f("hardness", "Hardness", 0.f, 1.f, 0.5f);
+    b.f("position", "Strike point", 0.f, 1.f, 0.3f);
+    b.f("dynamics", "Dynamics", 0.f, 1.f, 0.5f);
+    b.f("roll", "Roll", 0.f, 1.f, 0.f);
+    b.setSection("Bar");
+    b.f("shape", "Shape", -1.f, 1.f, 0.f);
+    b.f("decay", "Sustain", 0.f, 1.f, 0.5f);
+    b.f("hfdamp", "HF damping", 0.f, 1.f, 0.5f);
+    b.f("detune", "Detune", 0.f, 1.f, 0.f);
+    b.f("beat", "Beat", 0.f, 1.f, 0.5f);
+    b.f("nonlin", "Coupling", 0.f, 1.f, 0.5f);
     b.i("modes", "Modes", 8, kMaxSet, 28);
-    b.setSection("Corps");
-    b.f("body", "Corps", 0.f, 1.f, 0.5f);
-    b.f("resonator", "Résonateur", 0.f, 1.f, 0.5f);
-    b.f("resotune", "Accord réso", -12.f, 12.f, 0.f, 1.f, "st");
-    b.f("buzz", "Grésillement", 0.f, 1.f, 0.3f);
-    b.f("mech", "Mécanique", 0.f, 1.f, 0.3f);
-    b.f("sympathy", "Sympathie", 0.f, 1.f, 0.3f);
-    b.setSection("Espace");
-    b.f("width", "Largeur", 0.f, 1.f, 0.6f);
-    b.f("proximity", "Proximité", 0.f, 1.f, 0.5f);
-    b.setSection("Jeu");
-    b.i("voices", "Voix", 1, kMaxVoices, kMaxVoices);
+    b.setSection("Damper");
+    b.f("damper", "Damper", 0.f, 1.f, 0.3f);
+    b.f("pedal", "Pedal", 0.f, 1.f, 0.f);
+    b.setSection("Body");
+    b.f("body", "Body", 0.f, 1.f, 0.5f);
+    b.f("resonator", "Resonator", 0.f, 1.f, 0.5f);
+    b.f("resotune", "Reso tuning", -12.f, 12.f, 0.f, 1.f, "st");
+    b.f("buzz", "Buzz", 0.f, 1.f, 0.3f);
+    b.f("mech", "Mechanics", 0.f, 1.f, 0.3f);
+    b.f("sympathy", "Sympathy", 0.f, 1.f, 0.3f);
+    b.setSection("Motor");
+    b.choice("motor", "Motor", {"Off", "On"}, 0);
+    b.f("motorspeed", "Motor speed", 0.5f, 12.f, 4.5f, 0.6f, "Hz");
+    b.setSection("Space");
+    b.f("width", "Width", 0.f, 1.f, 0.6f);
+    b.f("proximity", "Proximity", 0.f, 1.f, 0.5f);
+    b.setSection("Play");
+    b.i("voices", "Polyphony", 1, kMaxVoices, 10);
+    Organic::addParams(b, 50.f, 30.f);
+    // First layer (docs/MOTEURS_V2.md). "m_strike" keeps its id and depths (scenes and tests use it).
+    static const LayerItem kLayer[8] = {
+        {"model", nullptr, {}},
+        {"m_strike", "Mallet", {{"hardness", 0.4f}, {"dynamics", 0.1f}, {"proximity", 0.15f}}},
+        {"position", nullptr, {}},
+        {"m_ring", "Sustain", {{"decay", 0.4f}, {"hfdamp", -0.3f}, {"damper", -0.35f}, {"pedal", 0.5f}, {"sympathy", 0.2f}}},
+        {"m_body", "Resonators", {{"resonator", 0.45f}, {"body", 0.4f}, {"mech", 0.25f}}},
+        {"m_motion", "Motion", {{"motorspeed", 0.45f}, {"beat", 0.3f}, {"life", 0.3f}}},
+        {"m_char", "Character", {{"wear", 0.4f}, {"buzz", 0.45f}, {"detune", 0.2f}, {"nonlin", 0.3f}, {"shape", 0.15f}}},
+        {"m_space", "Space", {{"width", 0.4f}, {"proximity", -0.35f}}},
+    };
+    addLayer(b, kLayer);
 }
 
 Lames::Lames() {
-    p_[kModel] = (float)kGlock; p_[kModelB] = 0.f; p_[kBlend] = 0.f; p_[kBlendMode] = 0.f;
-    p_[kExciter] = 0.f; p_[kHardness] = 0.5f; p_[kPosition] = 0.3f; p_[kDynamics] = 0.5f; p_[kVariation] = 0.25f;
-    p_[kDamper] = 0.3f; p_[kShape] = 0.f; p_[kDecay] = 0.5f; p_[kHfDamp] = 0.5f; p_[kDetune] = 0.f; p_[kBeat] = 0.5f;
-    p_[kNonlin] = 0.5f; p_[kModes] = 28.f; p_[kBody] = 0.5f; p_[kResonator] = 0.5f; p_[kResoTune] = 0.f; p_[kBuzz] = 0.3f;
-    p_[kMech] = 0.3f; p_[kSympathy] = 0.3f; p_[kWidth] = 0.6f; p_[kProximity] = 0.5f; p_[kVoices] = (float)kMaxVoices;
+    p_[kModel] = (float)kMarimba; p_[kModelB] = 0.f; p_[kBlend] = 0.f; p_[kBlendMode] = 0.f; p_[kOctave] = 0.f;
+    p_[kExciter] = 0.f; p_[kHardness] = 0.5f; p_[kPosition] = 0.3f; p_[kDynamics] = 0.5f; p_[kRoll] = 0.f;
+    p_[kShape] = 0.f; p_[kDecay] = 0.5f; p_[kHfDamp] = 0.5f; p_[kDetune] = 0.f; p_[kBeat] = 0.5f; p_[kNonlin] = 0.5f;
+    p_[kModes] = 28.f; p_[kDamper] = 0.3f; p_[kPedal] = 0.f;
+    p_[kBody] = 0.5f; p_[kResonator] = 0.5f; p_[kResoTune] = 0.f; p_[kBuzz] = 0.3f; p_[kMech] = 0.3f; p_[kSympathy] = 0.3f;
+    p_[kMotor] = 0.f; p_[kMotorSpeed] = 4.5f; p_[kWidth] = 0.6f; p_[kProximity] = 0.5f; p_[kVoices] = 10.f;
+    p_[kLife] = 50.f; p_[kWear] = 30.f;
+    organic_.setInstrument(seed_);
+    organic_.setParams(p_[kLife], p_[kWear]);
+}
+
+void Lames::setInstanceSeed(uint32_t seed) {
+    seed_ = seed;
+    organic_.setInstrument(seed);
+    rowPhase_ = 0.4f + 0.8f * (float)((seed * 2654435761u) >> 8) * (1.f / 16777216.f);
+    if (prepared_) {
+        motorDrift_.prepare(fs_, 0.08f, seed ^ 0x307Bu);
+        tempDrift_.prepare(fs_, 0.01f, seed ^ 0x7E3Bu);
+    }
 }
 
 void Lames::prepare(double sampleRate, int maxBlock) {
@@ -84,13 +126,18 @@ void Lames::prepare(double sampleRate, int maxBlock) {
     dcL_.prepare(fs_, 6.f);
     dcR_.prepare(fs_, 6.f);
     limRel_ = std::exp(-1.f / (0.15f * fs_));
+    motorDrift_.prepare(fs_, 0.08f, seed_ ^ 0x307Bu);
+    tempDrift_.prepare(fs_, 0.01f, seed_ ^ 0x7E3Bu);
     prepared_ = true;
     reset();
 }
 
 void Lames::reset() {
     for (auto& v : pool_) v.reset();
-    for (int i = 0; i < kMaxVoices; ++i) slot_[i] = Slot{i, 60.f, 0.8f, false, false, 0.f, 0.5f, 0.f, 0.f};
+    for (int i = 0; i < kMaxVoices; ++i) {
+        slot_[i] = Slot{};
+        slot_[i].phys = i;
+    }
     alloc_ = VoiceAllocator<kMaxVoices>();
     shared_[0].reset();
     shared_[1].reset();
@@ -99,6 +146,9 @@ void Lames::reset() {
     limEnv_ = 0.f;
     cover_ = 0.f;
     sDecay_ = p_[kDecay]; sHf_ = p_[kHfDamp]; sWidth_ = p_[kWidth]; sReso_ = p_[kResonator]; sTune_ = p_[kResoTune];
+    pedalApplied_ = damperApplied_ = -1.f;
+    motorHz_ = p_[kMotor] >= 0.5f ? p_[kMotorSpeed] : 0.f;
+    shaft_ = 1.5707963f;  // discs open
 }
 
 int Lames::resolvedModelB() const {
@@ -111,6 +161,7 @@ void Lames::setParams(const float* p) {
     model_ = std::max(0, std::min((int)(p_[kModel] + 0.5f), kNumModels - 1));
     modes_ = std::max(8, std::min((int)(p_[kModes] + 0.5f), kMaxSet));
     maxVoices_ = std::max(1, std::min((int)(p_[kVoices] + 0.5f), kMaxVoices));
+    organic_.setParams(p_[kLife], p_[kWear]);
     if (prepared_) {
         if (shared_[0].model() != model_) shared_[0].setModel(model_);
         const int mb = resolvedModelB();
@@ -123,20 +174,30 @@ float Lames::modelGain(int m, float f1) {
 }
 
 float Lames::beatFor(int m) const {
-    // Battement 0.5 = the model's own pairing (gender ombak, double comb teeth); 0 = single objects; 1 = 8 Hz
+    // Beat 0.5 = the model's own pairing (gender ombak, double comb teeth); 0 = single objects; 1 = 8 Hz
     const float nom = modelSpec(m).beatHz;
     const float b = clampf(p_[kBeat], 0.f, 1.f);
     return b <= 0.5f ? nom * 2.f * b : nom + (b - 0.5f) * 2.f * (8.f - nom);
 }
 
-ContactDesign Lames::contactFor(int m, float f1, float velocity, float& scale) const {
+float Lames::releaseDamping() const {
+    // the damper acts on released keys; the pedal lifts it (a vibraphone's damper bar, a celesta's dampers)
+    return clampf(p_[kDamper], 0.f, 1.f) * (1.f - clampf(p_[kPedal], 0.f, 1.f));
+}
+
+float Lames::discOpening(float phaseOffset) const {
+    const float s = std::sin(shaft_ + phaseOffset);
+    return kDiscMin + (1.f - kDiscMin) * s * s;
+}
+
+ContactDesign Lames::contactFor(int m, float f1, float velocity, float& scale, float hardOffset) const {
     const int ex = (int)(p_[kExciter] + 0.5f);
     const ExciterSpec& e = ex <= 0 ? autoExciterOf(m) : exciterSpec(ex);
     ContactDesign c;
     c.kind = e.kind;
-    const float h = clampf(p_[kHardness], 0.f, 1.f) - 0.5f;
+    const float h = clampf(p_[kHardness] + hardOffset, -0.2f, 1.2f) - 0.5f;
     c.mass = e.mass;
-    c.K = e.K * std::pow(10.f, 2.f * h);            // Dureté: +-1 decade of contact stiffness
+    c.K = e.K * std::pow(10.f, 2.f * h);            // Hardness: +-1 decade of contact stiffness
     if (ex <= 0 && (m == kToyPiano || m == kCelesta)) {
         // keyboard actions: the hammers are graded, lighter and harder towards the treble (as in a piano)
         const float r = std::max(f1, 20.f) / 523.25f;
@@ -150,7 +211,7 @@ ContactDesign Lames::contactFor(int m, float f1, float velocity, float& scale) c
     c.slip = e.slip * std::pow(4.f, -2.f * h);       // a hard plucker snaps off faster
     c.noise = e.noise;
     c.noiseHz = e.noiseHz * std::pow(2.f, 2.f * h);
-    // velocity -> striking speed / pluck depth: exponent 0.6 .. 2 (Dynamique)
+    // velocity -> striking speed / pluck depth: exponent 0.6 .. 2 (Dynamics)
     const float dyn = 0.6f + 1.4f * clampf(p_[kDynamics], 0.f, 1.f);
     scale = std::pow(std::max(velocity, 0.01f) / 0.8f, dyn);
     return c;
@@ -173,18 +234,37 @@ SharedSettings Lames::sharedSettings(float weight) const {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-void Lames::design(LamesVoice& v, float note, bool keep, float posOffset, Rng& r) {
-    const float f1 = midiToHz(note);
+Lames::NoteDesign Lames::noteDesign(float key, float pitch, const NoteVariation& nv) const {
+    NoteDesign nd;
+    const float wear = organic_.wear(), life = organic_.life();
+    nd.pitch = pitch;
+    // the player: where the mallet lands along the bar (model coordinate), and across it (torsion)
+    nd.posJitter = 1.4f * nv.position;
+    const float g = (float)((nv.seed >> 8) & 0xFFFF) * (1.f / 65535.f) * 2.f - 1.f;
+    nd.lateral = life * 0.6f * g;
+    // the maker: overtones tuned within a few cents on a new instrument, more on an old one; the tube under the bar
+    nd.partialCents[0] = (2.f + 12.f * wear) * organic_.keyGauss(key, 41u);
+    nd.partialCents[1] = (3.f + 18.f * wear) * organic_.keyGauss(key, 42u);
+    nd.tubeRatio = 1.f + (0.002f + 0.008f * wear) * organic_.keyGauss(key, 43u);
+    // paired keys / twin teeth: each pair beats at its own rate
+    nd.beatMul = std::max(0.3f, organic_.keySpread(key) * nv.spread);
+    return nd;
+}
+
+void Lames::design(LamesVoice& v, const NoteDesign& nd, bool keep, float posOffset) {
+    const float f1 = midiToHz(nd.pitch);
     DesignParams dp;
-    const float var = clampf(p_[kVariation], 0.f, 1.f);
     dp.shape = p_[kShape];
-    dp.position = clampf(p_[kPosition] + posOffset + 0.08f * var * r.bi(), 0.f, 1.f);
-    dp.lateral = var * r.bi();
+    dp.position = clampf(p_[kPosition] + posOffset, 0.f, 1.f);
+    dp.posJitter = nd.posJitter;
+    dp.lateral = nd.lateral;
     dp.detune = p_[kDetune];
     dp.proximity = p_[kProximity];
     dp.nonlin = p_[kNonlin];
     dp.maxModes = modes_;
-    dp.seed = noteSeed(note);
+    dp.seed = noteSeed(nd.pitch);
+    dp.partialCents[0] = nd.partialCents[0];
+    dp.partialCents[1] = nd.partialCents[1];
     const float beta = clampf(p_[kBlend], 0.f, 1.f);
     const int mA = model_, mB = resolvedModelB();
     const int mode = (int)(p_[kBlendMode] + 0.5f);
@@ -193,7 +273,8 @@ void Lames::design(LamesVoice& v, float note, bool keep, float posOffset, Rng& r
     auto addModel = [&](const ModalSet& s, int m, float w) {
         const ModelSpec& S = modelSpec(m);
         const float g = modelGain(m, f1);
-        v.addLayer(s, w, g, g / (kOutCal * S.gain), beatFor(m), s.damperR, S.tube, S.tubeQ, S.tubeGain);
+        v.addLayer(s, w, g, g / (kOutCal * S.gain), beatFor(m) * nd.beatMul, s.damperR, S.tube, S.tubeQ, S.tubeGain, S.tubeLoad,
+                   nd.tubeRatio);
     };
     if (beta < 0.005f || (mA == mB && mode == kParallel)) {
         designSet(mA, f1, dp, sa);
@@ -211,26 +292,26 @@ void Lames::design(LamesVoice& v, float note, bool keep, float posOffset, Rng& r
         const ModelSpec& A = modelSpec(mA);
         const ModelSpec& B = modelSpec(mB);
         const float gain = std::exp(lerpf(std::log(modelGain(mA, f1)), std::log(modelGain(mB, f1)), beta));
-        const float beat = lerpf(beatFor(mA), beatFor(mB), beta);
+        const float beat = lerpf(beatFor(mA), beatFor(mB), beta) * nd.beatMul;
         const ModelSpec& T = beta < 0.5f ? A : B;
         const float tubeGain = T.tubeGain * (beta < 0.5f ? 1.f - beta : beta);
         const float drive = std::exp(lerpf(std::log(modelGain(mA, f1) / (kOutCal * A.gain)),
                                            std::log(modelGain(mB, f1) / (kOutCal * B.gain)), beta));
-        v.addLayer(sm, 1.f, gain, drive, beat, sm.damperR, T.tube, T.tubeQ, tubeGain);
+        v.addLayer(sm, 1.f, gain, drive, beat, sm.damperR, T.tube, T.tubeQ, tubeGain, T.tubeLoad, nd.tubeRatio);
     }
     v.endDesign(keep);
 }
 
-void Lames::excite(LamesVoice& v, float note, float vel, bool ringing, Rng& r) {
+void Lames::excite(LamesVoice& v, float pitch, float vel, bool ringing, float hardOff, float noiseMul, int delay) {
     const float beta = clampf(p_[kBlend], 0.f, 1.f);
     const int mode = (int)(p_[kBlendMode] + 0.5f);
     float scale = 1.f;
-    const float f1 = midiToHz(note);
-    ContactDesign c = contactFor(model_, f1, vel, scale);
+    const float f1 = midiToHz(pitch);
+    ContactDesign c = contactFor(model_, f1, vel, scale, hardOff);
     if (mode == kMorph && beta > 0.005f && (int)(p_[kExciter] + 0.5f) == 0) {
         // morph: the exciter moves with the object (both models' own strikers, geometrically interpolated)
         float sb;
-        const ContactDesign cb = contactFor(resolvedModelB(), f1, vel, sb);
+        const ContactDesign cb = contactFor(resolvedModelB(), f1, vel, sb, hardOff);
         if (cb.kind == c.kind) {
             auto gi = [beta](float a, float b) { return std::exp(lerpf(std::log(std::max(a, 1e-12f)), std::log(std::max(b, 1e-12f)), beta)); };
             c.mass = gi(c.mass, cb.mass); c.K = gi(c.K, cb.K); c.p = lerpf(c.p, cb.p, beta); c.lambda = gi(c.lambda, cb.lambda);
@@ -240,8 +321,7 @@ void Lames::excite(LamesVoice& v, float note, float vel, bool ringing, Rng& r) {
             scale = sb;
         }
     }
-    const float var = clampf(p_[kVariation], 0.f, 1.f);
-    scale *= 1.f + 0.12f * var * r.bi();
+    c.noise *= std::max(0.f, noiseMul);
     v.setNoiseScale(kNoiseCal * modelGain(model_, f1) * scale);
     if (ringing && model_ == kMusicBox && c.kind == kPluck) {
         // the comb's damper touches the ringing tooth just before the pin plucks it again (the "damper buzz")
@@ -251,13 +331,13 @@ void Lames::excite(LamesVoice& v, float note, float vel, bool ringing, Rng& r) {
         stop.p = 1.5f;
         stop.lambda = 1.5f;
         stop.lift = -2e-5f;  // the damper sits 20 um under the tooth
-        v.damperThenPluck(stop, c, scale, 0.012f);
+        v.damperThenPluck(stop, c, scale, 0.012f, delay);
     } else {
-        v.strike(c, scale);
+        v.strike(c, scale, delay);
     }
     // the instrument's mechanism and shared parts hear the note
     const ModelSpec& S = modelSpec(model_);
-    if (S.body.thump > 0.f) shared_[0].thump(0.35f + 0.65f * vel, 0.006f);
+    if (S.body.thump > 0.f) shared_[0].thump(0.35f + 0.65f * vel, 0.006f + (float)delay / fs_);
     shared_[0].noteActivity();
     shared_[1].noteActivity();
 }
@@ -288,7 +368,7 @@ void Lames::noteOn(float note, float velocity) {
     bool keep = false;
     const bool wasActive = v->active() && !v->fading();
     if (wasActive && std::fabs(s.note - note) < 1e-4f) {
-        keep = true;  // the same object struck again while it rings
+        keep = true;  // the same bar struck again while it rings: it keeps its motion (the mallet meets a moving bar)
     } else if (wasActive) {
         v->startFade(kFade);  // stolen: fades out while the new note starts on another physical voice
         const int k = freePhys();
@@ -298,17 +378,56 @@ void Lames::noteOn(float note, float velocity) {
         v = &pool_[k];
     }
     const bool ringing = keep && v->level() > 1e-4f;
+    // ---- the organic layer: how this key was played lately (a hammer action not yet reset), then this note
+    const float life = organic_.life();
+    const float mem = organic_.memory(note);
+    NoteVariation nv = organic_.note(note, velocity);
+    if (life <= 0.f) nv.seed = 0x9E3779B9u * (uint32_t)(note * 64.f + 4096.f) + 1u;
+    float vel = velocity * nv.velocity;
+    if (model_ == kToyPiano || model_ == kCelesta) vel *= 1.f - 0.12f * life * clampf(mem - 0.6f, 0.f, 0.9f);
+    // pitch: the octave, the key's own tuning error (wear), a slow common drift (temperature) and a trace of the
+    // note's own (a bar has one pitch: a ringing bar struck again keeps it)
+    const float octave = std::round(clampf(p_[kOctave], -2.f, 3.f));
+    const float drift = 0.6f * life * tempDrift_.value();
+    float pitch = note + 12.f * octave + (organic_.keyCents(note) + 0.15f * nv.pitchCents + drift) * 0.01f;
+    if (keep) pitch = s.pitch;
     s.note = note;
+    s.pitch = pitch;
     s.vel = velocity;
     s.held = true;
     s.expr = false;
     s.xP = 0.f; s.xT = 0.5f; s.xB = 0.f;
     s.roll = 0.f;
-    design(*v, note, keep, 0.f, rng_);
+    s.hand = 0;
+    // losses: this note (nv.decay) and this key (keyDecay) as Sustain offsets (T60 x D <=> +log2(D) / 4), voicing as HF
+    s.decayOff = 0.25f * std::log2(std::max(0.2f, nv.decay * organic_.keyDecay(note)));
+    s.hfOff = -1.2f * (nv.brightness + organic_.keyBrightness(note));
+    // the bar's disc on the motor shaft: one shaft per row (naturals, accidentals), each disc a little off
+    s.disc = (accidental(note) ? rowPhase_ : 0.f) + 0.05f * (0.3f + organic_.wear()) * organic_.keyGauss(note, 44u);
+    const NoteDesign nd = noteDesign(note, pitch, nv);
+    design(*v, nd, keep, 0.f);
     v->setBend(0.f);
+    v->setPanOffset(nv.pan);
     applyLive(si);
     v->setDamping(0.f, 0.f);
-    excite(*v, note, velocity, ringing, rng_);
+    if (v->hasTubes()) {
+        const float o = discOpening(s.disc);
+        v->setDisc(o, o, kDiscDetune * (1.f - (o - kDiscMin) / (1.f - kDiscMin)));
+    }
+    const int delay = (int)(nv.delay * fs_);
+    excite(*v, pitch, vel, ringing, nv.hardness, 1.f + nv.noise, delay);
+}
+
+void Lames::restrike(int si, float vel, float posOffset, float hardOff, int delay) {
+    Slot& s = slot_[si];
+    LamesVoice& v = pool_[s.phys];
+    NoteVariation nv;  // (no new per-note draw: the roll's own irregularity is given by the caller)
+    nv.seed = 0x51u + (uint32_t)s.hand;
+    NoteDesign nd = noteDesign(s.note, s.pitch, nv);
+    nd.posJitter = 0.f;
+    design(v, nd, true, posOffset);
+    applyLive(si);
+    excite(v, s.pitch, vel, true, hardOff, 1.f, delay);
 }
 
 void Lames::noteOff(float note) {
@@ -339,10 +458,10 @@ void Lames::applyLive(int si) {
     Slot& s = slot_[si];
     LamesVoice& v = pool_[s.phys];
     if (!v.active()) return;
-    v.setLosses(sDecay_, sHf_);
+    v.setLosses(clampf(sDecay_ + s.decayOff, 0.f, 1.f), clampf(sHf_ + s.hfOff, 0.f, 1.f));
     v.setStereo(sWidth_);
-    // damping: released keys get the damper (Étouffoir); a held note under hand pressure gets a hand mute
-    float d = s.held ? 0.f : clampf(p_[kDamper], 0.f, 1.f);
+    // damping: released keys get the damper unless the pedal lifts it; a held note under hand pressure gets a hand mute
+    float d = s.held ? 0.f : releaseDamping();
     if (s.expr && model_ != kKalimba) d = std::max(d, 0.8f * s.xP * s.xP);
     v.setDamping(d, s.held ? 0.03f : 0.015f);
     const float tune = sTune_ + (s.expr ? (s.xT - 0.5f) * 10.f : 0.f);
@@ -369,8 +488,16 @@ bool Lames::isSilent() const {
 }
 
 void Lames::setHarmony(const int* chordPcs, int numChordPcs, const int* scalePcs, int numScalePcs) {
-    shared_[0].setHarmony(chordPcs, numChordPcs, scalePcs, numScalePcs);
-    shared_[1].setHarmony(chordPcs, numChordPcs, scalePcs, numScalePcs);
+    float c[12], s[16];
+    const int nc = std::min(numChordPcs, 12), ns = std::min(numScalePcs, 16);
+    for (int i = 0; i < nc; ++i) c[i] = (float)chordPcs[i];
+    for (int i = 0; i < ns; ++i) s[i] = (float)scalePcs[i];
+    setHarmonyPitches(c, nc, s, ns, 12.f);
+}
+
+void Lames::setHarmonyPitches(const float* chord, int numChord, const float* scale, int numScale, float period) {
+    shared_[0].setHarmonyPitches(chord, numChord, scale, numScale, period);
+    shared_[1].setHarmonyPitches(chord, numChord, scale, numScale, period);
 }
 
 void Lames::noteExpression(float note, float pressure, float timbre, float bend) {
@@ -394,14 +521,26 @@ void Lames::process(float* outL, float* outR, int numSamples) {
     const int mode = (int)(p_[kBlendMode] + 0.5f);
     const bool useB = beta > 0.005f && !(model_ == resolvedModelB() && mode == kParallel);
     const float wA = useB ? 1.f - beta : 1.f, wB = useB ? beta : 0.f;
+    const float life = organic_.life();
     // hand over the kalimba's sound hole: the strongest pressure among the held notes
     float cover = 0.f;
     if (model_ == kKalimba)
         for (int i = 0; i < kMaxVoices; ++i)
             if (slot_[i].expr && slot_[i].held) cover = std::max(cover, slot_[i].xP);
+    // the pedal / damper moved: the released keys feel it at once (each voice smooths its own damping)
+    const float rd = releaseDamping();
+    if (std::fabs(rd - damperApplied_) > 1e-3f) {
+        damperApplied_ = rd;
+        for (int i = 0; i < kMaxVoices; ++i)
+            if (!slot_[i].held) applyLive(i);
+    }
+    const float rollAmt = clampf(p_[kRoll], 0.f, 1.f);
     int pos = 0;
     while (pos < numSamples) {
         const int n = std::min(kMaxBlock, numSamples - pos);
+        const float dt = (float)n / fs_;
+        organic_.advance(n, fs_);
+        tempDrift_.tick(n);
         // smoothed live settings (time constant ~30 ms)
         const float a = 1.f - std::exp(-(float)n / (0.03f * fs_));
         sDecay_ += a * (p_[kDecay] - sDecay_);
@@ -410,31 +549,59 @@ void Lames::process(float* outL, float* outR, int numSamples) {
         sReso_ += a * (p_[kResonator] - sReso_);
         sTune_ += a * (p_[kResoTune] - sTune_);
         cover_ += a * (cover - cover_);
-        // live gesture: a roll (repeated strokes) on the held notes
-        if (gest_.active && gest_.speed > 0.05f) {
-            const float rate = 2.f + 18.f * clampf(gest_.speed, 0.f, 1.f);
+        // ---- vibraphone motor: the shaft spins up / coasts down (~0.6 s); stopped, the discs are turned open
+        const bool motorOn = p_[kMotor] >= 0.5f;
+        const float target = motorOn ? clampf(p_[kMotorSpeed], 0.1f, 20.f) : 0.f;
+        motorHz_ += (1.f - std::exp(-dt / 0.6f)) * (target - motorHz_);
+        const float speed = motorHz_ * (1.f + 0.012f * (0.3f + life) * motorDrift_.tick(n));
+        const float shaft0 = shaft_;
+        if (motorOn || motorHz_ > 0.15f) {
+            shaft_ += kPi * speed * dt;  // two openings per turn: the tremolo rate is the speed
+            if (shaft_ > 1000.f) shaft_ -= 318.f * kPi;
+        } else {
+            // the player turns the discs open (vertical): the nearest open angle, smoothly
+            const float open = std::round((shaft_ - 1.5707963f) / kPi) * kPi + 1.5707963f;
+            shaft_ += (1.f - std::exp(-dt / 0.3f)) * (open - shaft_);
+        }
+        // ---- live gesture (touch pad): a roll on the held notes; the Roll parameter: rolled sustained notes
+        const bool gesture = gest_.active && gest_.speed > 0.05f;
+        if (gesture || rollAmt > 0.001f) {
+            const float rate = gesture ? 2.f + 18.f * clampf(gest_.speed, 0.f, 1.f) : 4.f + 14.f * rollAmt;
             for (int i = 0; i < kMaxVoices; ++i) {
                 Slot& s = slot_[i];
                 if (!s.held || !pool_[s.phys].active()) continue;
-                s.roll += rate * (float)n / fs_;
-                if (s.roll >= 1.f) {
-                    s.roll -= 1.f;
-                    const float vel = 0.2f + 0.75f * clampf(gest_.pressure, 0.f, 1.f);
-                    const float off = clampf(gest_.position, 0.f, 1.f) - p_[kPosition];
-                    design(pool_[s.phys], s.note, true, off, rng_);
-                    applyLive(i);
-                    excite(pool_[s.phys], s.note, vel, true, rng_);
+                s.roll += rate * dt;
+                if (s.roll < 1.f) continue;
+                // two mallets: alternate hands, a little irregular in time, force and spot (more so with Life)
+                OrganicRng& r = organic_.rng();
+                s.roll -= 1.f + 0.25f * (0.2f + life) * 0.4f * r.gauss();
+                s.hand ^= 1;
+                float vel, off;
+                if (gesture) {
+                    vel = 0.2f + 0.75f * clampf(gest_.pressure, 0.f, 1.f);
+                    off = clampf(gest_.position, 0.f, 1.f) - p_[kPosition];
+                } else {
+                    vel = s.vel * (0.74f + (s.hand ? -0.04f : 0.04f)) * (1.f + 0.06f * (0.2f + life) * r.gauss());
+                    off = (s.hand ? 0.04f : -0.04f) + 0.02f * (0.2f + life) * r.gauss();
                 }
+                restrike(i, clampf(vel, 0.02f, 1.f), off, 0.03f * life * r.gauss(), 0);
             }
         }
         for (int i = 0; i < kMaxVoices; ++i) {
             const Slot& s = slot_[i];
             LamesVoice& v = pool_[s.phys];
             if (!v.active()) continue;
-            v.setLosses(sDecay_, sHf_);
+            v.setLosses(clampf(sDecay_ + s.decayOff, 0.f, 1.f), clampf(sHf_ + s.hfOff, 0.f, 1.f));
             v.setStereo(sWidth_);
             v.setTubeLevel(2.f * sReso_, sTune_ + (s.expr ? (s.xT - 0.5f) * 10.f : 0.f));
+            if (v.hasTubes()) {
+                const float s0 = std::sin(shaft0 + s.disc), s1 = std::sin(shaft_ + s.disc);
+                const float o0 = kDiscMin + (1.f - kDiscMin) * s0 * s0, o1 = kDiscMin + (1.f - kDiscMin) * s1 * s1;
+                const float shut = 1.f - (0.5f * (o0 + o1) - kDiscMin) / (1.f - kDiscMin);
+                v.setDisc(o0, o1, kDiscDetune * shut);
+            }
         }
+        // (stolen voices fading out keep their last settings)
         float* L = mixL_.data();
         float* R = mixR_.data();
         std::memset(L, 0, sizeof(float) * (size_t)n);

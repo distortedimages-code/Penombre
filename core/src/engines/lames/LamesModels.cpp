@@ -27,6 +27,10 @@ const Material kSpring = {206e9f, 7850.f, 0.29f};
 const Material kBronze = {105e9f, 8700.f, 0.34f};   // high-tin bell bronze (gamelan keys)
 const Material kB20 = {100e9f, 8600.f, 0.34f};      // B20 cymbal bronze (crotales)
 const Material kGlass = {70e9f, 2500.f, 0.22f};
+// Honduras rosewood along the grain (Holz, Acta Acustica 82, 1996: rho 0.95-1.1 t/m^3, c ~ 4300-4700 m/s); the shear
+// modulus G_LT ~ E / 14 (wood: E / G 10 .. 20) is in the finite-element tables (LamesTunedTables.cpp)
+const Material kRosewood = {19e9f, 1000.f, 0.29f};
+const Material kAluminium = {69e9f, 2700.f, 0.33f};   // 6061-T6
 
 // Generic strikers / pluckers (Excitateur). Masses and stiffnesses of the order of real mallet heads (Hertz contact
 // K = 4/3 E* sqrt(R) for a sphere of radius R; felt and yarn: power laws of Stulov / Hall), tuned so that the
@@ -34,22 +38,22 @@ const Material kGlass = {70e9f, 2500.f, 0.22f};
 // (tests/engines/test_lames.cpp, docs/lames/contact.csv).
 const ExciterSpec kExciters[kNumExciters] = {
     {kStrike, 0.012f, 6e8f, 1.5f, 0.05f, 1.0f, 0.f, 0.f, 0.15f, 6000.f},       // Auto (replaced by the model's own)
-    {kStrike, 0.020f, 1.0e10f, 1.5f, 0.02f, 1.0f, 0.f, 0.f, 0.25f, 9000.f},    // Laiton: brass head, R ~ 10 mm
-    {kStrike, 0.012f, 6e8f, 1.5f, 0.05f, 1.0f, 0.f, 0.f, 0.15f, 6000.f},       // Plastique: acrylic / lexan head
-    {kStrike, 0.015f, 5e6f, 1.5f, 0.6f, 1.0f, 0.f, 0.f, 0.05f, 1500.f},        // Caoutchouc: rubber ball
-    {kStrike, 0.018f, 5e9f, 2.8f, 0.5f, 1.0f, 0.f, 0.f, 0.03f, 900.f},         // Laine: yarn wound over a core
-    {kStrike, 0.006f, 1e10f, 2.6f, 0.35f, 1.0f, 0.f, 0.f, 0.05f, 1200.f},      // Feutre: felt hammer
-    {kStrike, 0.008f, 3e8f, 1.5f, 0.08f, 1.0f, 0.f, 0.f, 0.2f, 5000.f},        // Bois: wooden stick / hammer
-    {kStrike, 0.008f, 3e5f, 1.5f, 1.2f, 1.5f, 0.f, 0.f, 0.3f, 700.f},          // Doigt: finger pad over bone
-    {kPluck, 0.f, 3e4f, 1.3f, 1.5f, 0.1f, 1.5e-3f, 1e-3f, 0.25f, 2500.f},      // Pouce: thumb pad and nail rolling off
-    {kPluck, 0.f, 2e8f, 1.5f, 0.02f, 0.015f, 2.5e-4f, 3e-5f, 0.4f, 6000.f},    // Ergot: steel pin of a cylinder
+    {kStrike, 0.020f, 1.0e10f, 1.5f, 0.02f, 1.0f, 0.f, 0.f, 0.25f, 9000.f},    // Brass: brass head, R ~ 10 mm
+    {kStrike, 0.012f, 6e8f, 1.5f, 0.05f, 1.0f, 0.f, 0.f, 0.15f, 6000.f},       // Plastic: acrylic / lexan head
+    {kStrike, 0.015f, 5e6f, 1.5f, 0.6f, 1.0f, 0.f, 0.f, 0.05f, 1500.f},        // Rubber: rubber ball
+    {kStrike, 0.018f, 5e9f, 2.8f, 0.5f, 1.0f, 0.f, 0.f, 0.03f, 900.f},         // Yarn: yarn wound over a core
+    {kStrike, 0.006f, 1e10f, 2.6f, 0.35f, 1.0f, 0.f, 0.f, 0.05f, 1200.f},      // Felt: felt hammer
+    {kStrike, 0.008f, 3e8f, 1.5f, 0.08f, 1.0f, 0.f, 0.f, 0.2f, 5000.f},        // Wood: wooden stick / hammer
+    {kStrike, 0.008f, 3e5f, 1.5f, 1.2f, 1.5f, 0.f, 0.f, 0.3f, 700.f},          // Finger: finger pad over bone
+    {kPluck, 0.f, 3e4f, 1.3f, 1.5f, 0.1f, 1.5e-3f, 1e-3f, 0.25f, 2500.f},      // Thumb: thumb pad and nail rolling off
+    {kPluck, 0.f, 2e8f, 1.5f, 0.02f, 0.015f, 2.5e-4f, 3e-5f, 0.4f, 6000.f},    // Pin: steel pin of a cylinder
 };
 
 // clang-format off
 // Model table. Body modes: frequency (Hz), Q, modal mass (kg), output gain, pan, coupling to the rattling parts.
 const ModelSpec kModels[kNumModels] = {
-    // ---- Piano jouet: round steel rods clamped in a bar, struck by small wooden hammers, wooden case that rattles
-    {"Piano jouet", kGeomRod, kSteel, 0.0042f, 0.0042f, 0.35f,
+    // ---- Toy Piano: round steel rods clamped in a bar, struck by small wooden hammers, wooden case that rattles
+    {"Toy Piano", kGeomRod, kSteel, 0.0042f, 0.0042f, 0.35f,
      2.2f, 523.f, 0.6f, 2e-4f, 3.f,
      kAuto, {0.95f, 0.82f, 0.45f}, 0.9f, 6.f, 0.f, 0.f,
      0, 0.f, 0.f,
@@ -67,8 +71,8 @@ const ModelSpec kModels[kNumModels] = {
      {5, {{310.f, 20.f, 0.4f, 0.6f, -0.4f, 0.f}, {520.f, 25.f, 0.3f, 0.5f, 0.3f, 0.f}, {880.f, 30.f, 0.25f, 0.4f, -0.2f, 0.f},
           {1450.f, 35.f, 0.2f, 0.3f, 0.4f, 0.f}, {2100.f, 40.f, 0.2f, 0.2f, -0.1f, 0.f}},
       0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.15f, 600.f}},
-    // ---- Célesta: thin steel plates over tuned wooden boxes, felt hammers, dampers
-    {"Célesta", kGeomBar, kSteel, 0.005f, 0.032f, 0.f,
+    // ---- Celesta: thin steel plates over tuned wooden boxes, felt hammers, dampers
+    {"Celesta", kGeomBar, kSteel, 0.005f, 0.032f, 0.f,
      3.5f, 523.f, 0.7f, 2e-4f, 5.f,
      kFelt, {0.5f, 0.47f, 0.1f}, 0.15f, 28.f, 0.1f, 0.f,
      2, 30.f, 1.2f,
@@ -76,8 +80,8 @@ const ModelSpec kModels[kNumModels] = {
      {6, {{112.f, 10.f, 0.6f, 0.8f, -0.3f, 0.f}, {176.f, 12.f, 0.5f, 0.7f, 0.3f, 0.f}, {263.f, 14.f, 0.4f, 0.6f, -0.1f, 0.f},
           {390.f, 16.f, 0.3f, 0.5f, 0.2f, 0.f}, {580.f, 18.f, 0.25f, 0.4f, -0.2f, 0.f}, {860.f, 20.f, 0.2f, 0.3f, 0.1f, 0.f}},
       0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.5f, 250.f}},
-    // ---- Boîte à musique: steel comb teeth (lead-weighted in the bass) plucked by the pins of a cylinder
-    {"Boîte à musique", kGeomTipTine, kSteel, 0.00045f, 0.0012f, 1.f,
+    // ---- Music Box: steel comb teeth (lead-weighted in the bass) plucked by the pins of a cylinder
+    {"Music Box", kGeomTipTine, kSteel, 0.00045f, 0.0012f, 1.f,
      2.5f, 1047.f, 0.5f, 3e-4f, 6.f,
      kPin, {0.985f, 0.95f, 0.65f}, 0.97f, 5.f, 0.f, 0.7f,
      0, 0.f, 0.f,
@@ -107,8 +111,8 @@ const ModelSpec kModels[kNumModels] = {
           {788.f, 36.f, 0.3f, 0.45f, 0.4f, 0.f}, {1019.f, 38.f, 0.25f, 0.4f, -0.4f, 0.f}, {1302.f, 40.f, 0.25f, 0.35f, 0.2f, 0.f},
           {1651.f, 42.f, 0.2f, 0.3f, -0.2f, 0.f}, {2093.f, 44.f, 0.2f, 0.25f, 0.1f, 0.f}},
       85.f, 6.f, 0.25f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 300.f, 2500.f}},
-    // ---- Tambour à langues: tongues cut in a steel tank, rubber mallets
-    {"Tambour à langues", kGeomTongue, kSteel, 0.0025f, 0.035f, 0.5f,
+    // ---- Tongue Drum: tongues cut in a steel tank, rubber mallets
+    {"Tongue Drum", kGeomTongue, kSteel, 0.0025f, 0.035f, 0.5f,
      5.f, 262.f, 0.5f, 1.5e-4f, 3.f,
      kRubber, {0.97f, 0.85f, 0.45f}, 0.9f, 22.f, 0.15f, 0.f,
      0, 0.f, 0.f,
@@ -133,13 +137,36 @@ const ModelSpec kModels[kNumModels] = {
      0, 0.f, 0.f,
      -0.1f, 0.5f, 0.4065f, -13.6f, 1.f, 0.f, 0.f,
      {0, {}, 0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 300.f}},
-    // ---- Verres: wine glasses (water-tuned), struck with a light wooden stick
-    {"Verres", kGeomGlass, kGlass, 0.0012f, 0.f, 0.f,
+    // ---- Glasses: wine glasses (water-tuned), struck with a light wooden stick
+    {"Glasses", kGeomGlass, kGlass, 0.0012f, 0.f, 0.f,
      6.f, 600.f, 0.5f, 1e-4f, 3.f,
      kWood, {0.f, 0.15f, 0.6f}, 0.f, 25.f, 0.f, 0.f,
      0, 0.f, 0.f,
      -0.4f, 0.6f, 0.2652f, 2.97f, 1.f, 0.f, 0.f,
      {0, {}, 0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 300.f}},
+    // ---- Marimba: rosewood bars undercut to 1 : 4 : 10 on cords, a quarter-wave tube under each bar, yarn mallets.
+    //      T60 of the bar alone 1.4 s at C4 (wood: eta 0.0055 makes every partial die ~ in proportion to its frequency:
+    //      4 f1 lasts a quarter, 10 f1 a tenth of the fundamental); the tube draws as much again from the fundamental
+    {"Marimba", kGeomBar, kRosewood, 0.022f, 0.052f, 0.f,
+     1.4f, 262.f, 0.75f, 0.0055f, 2.f,
+     kAuto, {0.5f, 0.42f, 0.1f}, 0.3f, 15.f, 0.12f, 0.f,
+     1, 40.f, 1.0f,
+     0.45f, 0.7f, 0.25f, 0.f, 1.f, 0.35f, 0.f,
+     {4, {{96.f, 12.f, 1.5f, 0.35f, -0.3f, 0.f}, {171.f, 14.f, 1.2f, 0.3f, 0.3f, 0.f}, {283.f, 16.f, 1.f, 0.25f, -0.1f, 0.f},
+          {455.f, 18.f, 0.8f, 0.2f, 0.2f, 0.f}},
+      0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 250.f},
+     0, 0.12f, 1.0f, 0.f, 20.f},
+    // ---- Vibraphone: aluminium bars undercut to 1 : 4, tubes with motor-driven discs, cord mallets, damper bar + pedal.
+    //      Bar alone on its cords: T60 20 s at F3 (aluminium: eta 3e-4); the open tube shortens the fundamental
+    {"Vibraphone", kGeomBar, kAluminium, 0.0127f, 0.046f, 0.f,
+     20.f, 175.f, 0.65f, 3e-4f, 3.f,
+     kAuto, {0.5f, 0.42f, 0.08f}, 0.3f, 27.f, 0.1f, 0.f,
+     1, 45.f, 1.0f,
+     0.55f, 0.7f, 0.25f, 0.f, 1.f, 0.3f, 0.f,
+     {4, {{118.f, 20.f, 2.f, 0.3f, -0.3f, 0.f}, {203.f, 22.f, 1.6f, 0.25f, 0.3f, 0.f}, {347.f, 25.f, 1.2f, 0.2f, -0.1f, 0.f},
+          {612.f, 28.f, 1.f, 0.15f, 0.2f, 0.f}},
+      0.f, 0.f, 0.f, 0, 0.f, 0.f, {0.f, 0.f, 0.f}, 1.f, 0.f, 0.f, 300.f},
+     1, 0.18f, 0.7f, 0.f, 20.f},
 };
 // clang-format on
 
@@ -147,6 +174,11 @@ const ModelSpec kModels[kNumModels] = {
 const ExciterSpec kToyHammer = {kStrike, 0.004f, 8e7f, 1.5f, 0.15f, 1.0f, 0.f, 0.f, 0.3f, 3000.f};
 const ExciterSpec kCelestaHammer = {kStrike, 0.005f, 3e10f, 2.5f, 0.25f, 1.0f, 0.f, 0.f, 0.05f, 1500.f};
 const ExciterSpec kPanggul = {kStrike, 0.030f, 3e7f, 1.5f, 0.3f, 0.9f, 0.f, 0.f, 0.15f, 2500.f};
+// marimba: yarn wound over a rubber core on a rattan / birch shaft (head + effective shaft ~ 28 g); the yarn is a soft
+// power-law layer (p ~ 2.6, like felt) over the core
+const ExciterSpec kMarimbaMallet = {kStrike, 0.028f, 2e9f, 2.6f, 0.45f, 1.0f, 0.f, 0.f, 0.03f, 900.f};
+// vibraphone: cord wound tightly over a rubber core: harder and lighter than the marimba's yarn
+const ExciterSpec kVibeMallet = {kStrike, 0.024f, 3e10f, 2.4f, 0.3f, 1.0f, 0.f, 0.f, 0.04f, 1500.f};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Euler-Bernoulli mode shapes in numerically stable form (for the modes above the tabulated ones), max |phi| = 1.
@@ -251,6 +283,25 @@ void interpRod(float s, float clamp01, BeamEntry& out) {
     mix(out, kRod[i + 1][j + 1], fs * fp, false);
 }
 
+/// Marimba / vibraphone bar (table t) at slenderness s and geometry g; node of the fundamental and torsion factors.
+void interpTuned(int t, float s, float g, BeamEntry& out, float* node = nullptr, float* tors = nullptr) {
+    int i, j; float fs, fg;
+    locate(kTunedSlender, kTunedNumS, s, i, fs);
+    locate(kTunedGeom, kTunedNumG, g, j, fg);
+    const float w[4] = {(1.f - fs) * (1.f - fg), fs * (1.f - fg), (1.f - fs) * fg, fs * fg};
+    const int ii[4] = {i, i + 1, i, i + 1}, jj[4] = {j, j, j + 1, j + 1};
+    for (int k = 0; k < 4; ++k) mix(out, kTuned[t][ii[k]][jj[k]], w[k], k == 0);
+    if (node) {
+        *node = 0.f;
+        for (int k = 0; k < 4; ++k) *node += w[k] * kTunedNode[t][ii[k]][jj[k]];
+    }
+    if (tors)
+        for (int n = 0; n < 3; ++n) {
+            tors[n] = 0.f;
+            for (int k = 0; k < 4; ++k) tors[n] += w[k] * kTunedTorsion[t][ii[k]][jj[k]][n];
+        }
+}
+
 inline float posMap(const ModelSpec& s, float pos) {
     pos = clampf(pos, 0.f, 1.f);
     return pos < 0.3f ? lerpf(s.pos[0], s.pos[1], pos / 0.3f) : lerpf(s.pos[1], s.pos[2], (pos - 0.3f) / 0.7f);
@@ -318,11 +369,13 @@ const ExciterSpec& autoExciterOf(int m) {
     if (m == kToyPiano) return kToyHammer;
     if (m == kCelesta) return kCelestaHammer;
     if (m == kGender) return kPanggul;
+    if (m == kMarimba) return kMarimbaMallet;
+    if (m == kVibraphone) return kVibeMallet;
     return exciterSpec(s.autoExciter);
 }
 
 // second-order level calibration (dB / octave^2), fitted with the gain and the tilt
-const float kGainCurve[kNumModels] = {-0.36f, 0.76f, -0.1f, 0.03f, -1.95f, 1.98f, -0.33f, 0.57f, 3.89f, -3.43f};
+const float kGainCurve[kNumModels] = {-0.36f, 0.76f, -0.1f, 0.03f, -1.95f, 1.98f, -0.33f, 0.57f, 3.89f, -3.43f, 0.f, 0.f};
 
 float gainCurve(int m) { return kGainCurve[std::max(0, std::min(m, kNumModels - 1))]; }
 
@@ -334,13 +387,13 @@ float levelTrimDb(int m, float f1) {
 
 int blendPartner(int m) {
     static const int kPartner[kNumModels] = {kGlock, kToyPiano, kGlock, kKalimba, kMusicBox, kTongue, kHandpan, kCrotales,
-                                             kGlasses, kCrotales};
+                                             kGlasses, kCrotales, kVibraphone, kMarimba};
     return kPartner[std::max(0, std::min(m, kNumModels - 1))];
 }
 
 void lossComponents(const ModelSpec& s, float f1, float f, float& sup, float& eta, float& hf) {
     // (capped at 20 s: the law extrapolated to the lowest notes of the small instruments would ring for minutes)
-    const float t60 = std::min(20.f, s.t60 * std::pow(std::max(f1, 20.f) / s.fRef, -s.t60Exp));
+    const float t60 = std::min(s.t60Cap, s.t60 * std::pow(std::max(f1, 20.f) / s.fRef, -s.t60Exp));
     const float target = kLn1000 / std::max(t60, 0.05f);
     const float f5 = f1 / 5000.f;
     sup = std::max(0.02f, target - kPi * s.eta * f1 - s.hf * f5 * f5);
@@ -359,7 +412,7 @@ float geometryOf(int m, float shape, float f1) {
     const ModelSpec& s = modelSpec(m);
     shape = clampf(shape, -1.f, 1.f);
     switch (s.geom) {
-        case kGeomBar: return clampf(s.shapeNominal + shape, -1.f, 1.f);
+        case kGeomBar: return clampf(s.shapeNominal + shape, -1.f, 1.f);  // (tuned bars: -1 uniform .. 0 tuned .. +1)
         case kGeomRod: return clampf(s.shapeNominal + 0.65f * shape, 0.f, 1.f);
         case kGeomTipTine: {
             // lead weights on the low teeth: none above C6, up to mu = 1.8 two octaves lower
@@ -384,7 +437,10 @@ float objectLength(int m, float f1, float g) {
     for (int it = 0; it < 4; ++it) {
         const float sl = s.h / L;
         switch (s.geom) {
-            case kGeomBar: interpFF(sl, g, e); break;
+            case kGeomBar:
+                if (s.tuned >= 0) interpTuned(s.tuned, sl, g, e);
+                else interpFF(sl, g, e);
+                break;
             case kGeomRod: interpRod(sl, g, e); break;
             case kGeomTipTine: interp1(kTip, kTipMass, kTipNum, g, e); break;
             case kGeomKalimba: interp1(kKal, kKalShape, kKalNum, g, e); break;
@@ -404,7 +460,7 @@ void designSet(int m, float f1, const DesignParams& dp, ModalSet& o) {
     f1 = std::max(f1, 8.f);
     const int cap = std::max(4, std::min(dp.maxModes, kMaxSet));
     Adder ad{o, s, f1, dp.proximity, cap};
-    const float x = posMap(s, dp.position);
+    const float x = clampf(posMap(s, dp.position) + dp.posJitter, 0.f, 1.f);
     const float detuneC = dp.detune;  // 0..1
     auto hz = [&](uint32_t k) { return hashUni(dp.seed * 2654435761u + k * 40503u + 17u); };
     o.pan = keyPan(s, m, f1);
@@ -416,16 +472,23 @@ void designSet(int m, float f1, const DesignParams& dp, ModalSet& o) {
         b.clamped = s.geom != kGeomBar;
         const float L = objectLength(m, f1, g);
         const float sl = s.h / L;
+        float nodeX = 0.224f, tors[3] = {1.f, 1.f, 1.f};
         switch (s.geom) {
-            case kGeomBar: interpFF(sl, g, b.e); break;
+            case kGeomBar:
+                if (s.tuned >= 0) interpTuned(s.tuned, sl, g, b.e, &nodeX, tors);
+                else interpFF(sl, g, b.e);
+                break;
             case kGeomRod: interpRod(sl, g, b.e); break;
             case kGeomTipTine: interp1(kTip, kTipMass, kTipNum, g, b.e); break;
             case kGeomKalimba: interp1(kKal, kKalShape, kKalNum, g, b.e); break;
             default: interp1(kTong, kTongTaper, kTongNum, g, b.e); break;
         }
-        const float A0 = s.geom == kGeomRod ? 0.25f * kPi * s.h * s.h : s.h * s.width;
+        // (bars wider in the bass: marimba, vibraphone)
+        const float width = s.widthExp != 0.f ? s.width * std::pow(std::max(f1, 20.f) / s.fRef, -s.widthExp) : s.width;
+        const float A0 = s.geom == kGeomRod ? 0.25f * kPi * s.h * s.h : s.h * width;
         const float mLin = s.mat.rho * A0 * L;  // rho A0 L
         o.length = L;
+        o.width = s.geom == kGeomBar ? width : 0.f;
         o.massRef = b.e.mass[0] * mLin;
         const bool bar = s.geom == kGeomBar;
         const float xd = s.damperPos;
@@ -435,6 +498,7 @@ void designSet(int m, float f1, const DesignParams& dp, ModalSet& o) {
         for (int k = 0; k < nb; ++k) {
             float r = b.e.ratio[k];
             if (detuneC > 0.f && k > 0) r *= std::exp2(detuneC * 12.f * (2.f * hz(10u + (uint32_t)k) - 1.f) / 1200.f);
+            if (k == 1 || k == 2) r *= std::exp2(dp.partialCents[k - 1] / 1200.f);  // the maker's tuning of the overtones
             r *= std::exp2(keyDet / 1200.f);
             const float M = b.e.mass[k] * mLin;
             const float phs = b.shape(k, x), phd = b.shape(k, xd);
@@ -442,8 +506,8 @@ void designSet(int m, float f1, const DesignParams& dp, ModalSet& o) {
             const float w = kTwoPi * f1 * r;
             if (bar) {
                 side = 0.5f * (b.shape(k, 0.2f) - b.shape(k, 0.8f));
-                body = 3000.f * (b.shape(k, 0.224f) + b.shape(k, 0.776f));   // cords at the nodes of mode 1
-                vol = s.width * L * b.integral(k, 0.38f, 0.62f);              // under the resonator's mouth
+                body = 3000.f * (b.shape(k, nodeX) + b.shape(k, 1.f - nodeX));  // cords at the nodes of mode 1
+                vol = width * L * b.integral(k, 0.38f, 0.62f);                  // under the resonator's mouth
             } else {
                 side = 0.6f * (b.shape(k, 0.55f) - 0.5f * b.shape(k, 0.85f));
                 body = w * w * mLin * b.e.part[k];                            // clamp / bridge reaction
@@ -468,13 +532,14 @@ void designSet(int m, float f1, const DesignParams& dp, ModalSet& o) {
         if ((s.geom == kGeomBar || s.geom == kGeomTongue) && std::fabs(lat) > 1e-3f) {
             const float G = s.mat.E / (2.f * (1.f + s.mat.nu));
             const float cs = std::sqrt(G / s.mat.rho);
-            const float wd = s.width, h = s.h;
+            const float wd = width, h = s.h;
             const float J = wd * h * h * h / 3.f * (1.f - 0.63f * h / wd);
             const float Ip = wd * h * (wd * wd + h * h) / 12.f;
             const float ct = cs * std::sqrt(J / Ip);
             const float Mt = 2.f * s.mat.rho * Ip * L / (wd * wd);  // edge displacement normalisation
             for (int n = 1; n <= 3; ++n) {
-                const float ft = bar ? (float)n * ct / (2.f * L) : (float)(2 * n - 1) * ct / (4.f * L);
+                // (undercut bars: the thin middle lowers the torsion modes, Rayleigh factor of the tables)
+                const float ft = (bar ? (float)n * ct / (2.f * L) : (float)(2 * n - 1) * ct / (4.f * L)) * tors[n - 1];
                 const float sh = bar ? std::cos((float)n * kPi * x) : std::sin((float)(2 * n - 1) * kHalfPi * x);
                 const float shd = bar ? std::cos((float)n * kPi * xd) : std::sin((float)(2 * n - 1) * kHalfPi * xd);
                 ad.add(ft / f1, Mt, lat * sh, 0.3f * shd, (n & 1) ? 0.6f : -0.6f, 0.f, 0.f, 1.3f, 0.5f);
@@ -508,7 +573,8 @@ void designSet(int m, float f1, const DesignParams& dp, ModalSet& o) {
         const float w0 = kTwoPi * f1;
         for (const FM& fm : kField) {
             float r = fm.r;
-            if (fm.kind == 1 || fm.kind == 2) r *= std::exp2(detuneC * 12.f * (2.f * hz(50u + (uint32_t)fm.kind) - 1.f) / 1200.f);
+            if (fm.kind == 1 || fm.kind == 2)
+                r *= std::exp2((detuneC * 12.f * (2.f * hz(50u + (uint32_t)fm.kind) - 1.f) + dp.partialCents[fm.kind - 1]) / 1200.f);
             else if (fm.kind > 2) r *= std::exp2(detuneC * 30.f * (2.f * hz(50u + (uint32_t)fm.kind) - 1.f) / 1200.f);
             const float M = M0 * fm.mass;
             const float side = fm.kind == 1 ? 0.6f : (fm.kind == 2 ? -0.6f : (fm.kind == 3 ? 0.4f : (fm.kind & 1 ? 0.3f : -0.3f)));
@@ -609,6 +675,7 @@ void morphSets(const ModalSet& a, const ModalSet& b, float t, ModalSet& o) {
     o.length = std::exp(lerpf(std::log(a.length), std::log(b.length), t));
     o.massRef = std::exp(lerpf(std::log(a.massRef), std::log(b.massRef), t));
     o.damperR = lerpf(a.damperR, b.damperR, t);
+    o.width = lerpf(a.width, b.width, t);
 }
 
 int modeRatios(int m, float f1, float shape, float* ratios, int maxCount) {

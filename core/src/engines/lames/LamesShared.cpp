@@ -161,7 +161,7 @@ void SharedPart::buildSympathetic() {
     symDirty_ = false;
     symDecayApplied_ = set_.decay;
     // register of the instrument's other objects
-    static const float kCentre[kNumModels] = {72.f, 84.f, 72.f, 84.f, 67.f, 62.f, 64.f, 62.f, 90.f, 76.f};
+    static const float kCentre[kNumModels] = {72.f, 84.f, 72.f, 84.f, 67.f, 62.f, 64.f, 62.f, 90.f, 76.f, 60.f, 65.f};
     const float centre = kCentre[model_];
     const ModelSpec& S = modelSpec(model_);
     int n = 0;

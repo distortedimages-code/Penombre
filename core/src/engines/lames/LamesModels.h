@@ -1,4 +1,4 @@
-// Penombre — "Lames": the instruments as physical objects (geometry, materials, losses, strikers, bodies).
+// Penombre — "Lames" (Mallets): the instruments as physical objects (geometry, materials, losses, strikers, bodies).
 //
 // designSet() turns a model, a pitch and the player's settings into a ModalSet: the modes of ONE sounding object
 // (frequency, decay rate, modal mass, mode shape at the striking / damping points, radiation, support force and
@@ -7,6 +7,10 @@
 //   * bars, rods, tines, tongues: Timoshenko beam finite elements of the real geometry (LamesTables.h; slenderness from
 //     the length that plays the note with the model's thickness), plus the torsional modes of the bars and tongues
 //     (thin-strip torsion, f_t,n = n c_t / 2L free-free, (2n-1) c_t / 4L clamped-free, c_t = c_s sqrt(J / I_p));
+//   * marimba and vibraphone: rosewood (E / G = 14) and aluminium bars with the deep central undercut, its two terms
+//     solved by finite elements so that the bar plays 1 : 4 : 10 (marimba) or 1 : 4 (vibraphone) at every slenderness
+//     (Moore 1970; Bork, Applied Acoustics 46, 1995; Petrolito & Legge, JASA 102, 1997; Chaigne & Doutaut, JASA 101,
+//     1997), torsion on the undercut profile, a quarter-wave tube under each bar (LamesVoice);
 //   * handpan: three tuned partials 1 : 2 : 3 per note field (Rossing, Morrison, Hansen, Rohner & Schärer, "Acoustics
 //     of the Hang", ISMA 2007; Morrison & Rossing, Physics Today 62(3), 2009), field modes of a clamped elliptical
 //     dome above them, the cavity ("Gu") Helmholtz resonance near 85 Hz (Wessel et al., ASA 155th meeting 2008);
@@ -30,8 +34,10 @@
 namespace pnb {
 namespace lames {
 
-constexpr int kNumModels = 10;
-enum Model { kToyPiano = 0, kGlock, kCelesta, kMusicBox, kKalimba, kHandpan, kTongue, kGender, kCrotales, kGlasses };
+constexpr int kNumModels = 12;
+// (indices are stored in projects and scenes: new models are appended)
+enum Model { kToyPiano = 0, kGlock, kCelesta, kMusicBox, kKalimba, kHandpan, kTongue, kGender, kCrotales, kGlasses, kMarimba,
+             kVibraphone };
 enum Exciter { kAuto = 0, kBrass, kPlastic, kRubber, kYarn, kFelt, kWood, kFinger, kThumb, kPin, kNumExciters };
 enum Geometry { kGeomBar = 0, kGeomRod, kGeomTipTine, kGeomKalimba, kGeomTongue, kGeomField, kGeomDisc, kGeomGlass };
 enum ContactKind { kStrike = 0, kPluck, kStop };
@@ -107,6 +113,13 @@ struct ModelSpec {
     float sympathy;           // calibration of the sympathetic objects
     float nonlin;             // quadratic coupling of fundamental and octave (field shells), at Non-linéarité 0.5
     BodySpec body;
+    // ---- (optional, appended)
+    int tuned = -1;           // undercut-bar table (LamesTables.h kTuned: 0 marimba, 1 vibraphone), -1 none
+    float widthExp = 0.f;     // bar width ~ (f1 / fRef)^-widthExp (wider bars in the bass)
+    float tubeLoad = 0.f;     // the air column's radiation load on the fundamental, as a fraction of its own decay rate
+                              // (at Resonator 0.5, discs open); 0: the historical fixed 0.4 / s
+    float tubeOut = 0.f;      // tube output relative to the object's (0: tubeGain alone)
+    float t60Cap = 20.f;      // longest T60 of the law (s)
 };
 const ModelSpec& modelSpec(int m);
 /// Default partner of each model in a blend (Modèle B = Auto).
@@ -129,6 +142,10 @@ struct DesignParams {
     float nonlin = 0.5f;   // Non-linéarité 0..1 (0.5 nominal: the model's own shell nonlinearity)
     int maxModes = 24;
     uint32_t seed = 1;     // per-key randomness (mistuning, pair splits)
+    // the instrument's individuality and the player (organic layer): fixed tuning errors of the first overtones of this
+    // key (cents), position jitter in the model's own coordinate
+    float partialCents[2] = {0.f, 0.f};
+    float posJitter = 0.f;
 };
 
 struct ModalSet {
@@ -149,6 +166,7 @@ struct ModalSet {
     float length = 0.1f;          // physical size (m)
     float massRef = 0.01f;        // modal mass of the fundamental (kg)
     float damperR = 0.f;          // damper / hand dashpot (N s/m) at Étouffoir 1
+    float width = 0.f;            // bar width (m), 0 for the other geometries
 };
 
 /// Modes of model `m` playing f1 (Hz). The fundamental is at exactly f1 (when Désaccord = 0).

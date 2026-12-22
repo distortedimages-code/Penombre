@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Modal tables of the "Lames" engine: Timoshenko beam finite elements for the bars, rods and tines.
 
-    python3 tests/engines/lames_modes.py          (numpy + scipy; about a minute)
+    python3 tests/engines/lames/lames_modes.py    (numpy + scipy; about a minute)
 
 Writes core/src/engines/lames/LamesTables.cpp (the data the engine interpolates at note-on) and the measured
-tables docs/lames/modes_*.csv. The figures are drawn by tests/engines/plot_lames.py.
+tables docs/lames/modes_*.csv. The figures are drawn by tests/engines/lames/plot_lames.py.
 
 Model: a Timoshenko beam (bending + shear + rotary inertia), two-node elements with linear interpolation of the
 deflection w and the section rotation theta, shear term under one-point (reduced) integration (no shear locking),
@@ -35,7 +35,7 @@ import os
 import numpy as np
 from scipy.linalg import eigh
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
 OUT_CPP = os.path.join(ROOT, "core", "src", "engines", "lames", "LamesTables.cpp")
 DOC = os.path.join(ROOT, "docs", "lames")
 
@@ -46,10 +46,11 @@ NEL = 600
 
 
 def beam(s, section="rect", nu=0.29, h=None, b=None, length=1.0, back=0.0, clamp=None, krot=None, tip=0.0,
-         nmodes=NMODES):
+         nmodes=NMODES, EG=None):
     """Timoshenko beam modes. The beam spans [0, back + length]; the sounding part is [back, back + length].
     clamp: None (free left end) or 'clamped'; krot: rotational spring at x = 0 instead of a clamp (units E I0 / L);
     back > 0: simply supported at x = back (kalimba bridge) with the left end clamped.
+    EG: ratio E / G of an orthotropic material (wood along the grain: about 10 .. 16); None = isotropic (2 (1 + nu)).
     Returns (Omega1, ratios, masses, participation, shapes[NSHAPE][NPTS])."""
     total = back + length
     n_el = int(round(NEL * total / length))
@@ -57,9 +58,9 @@ def beam(s, section="rect", nu=0.29, h=None, b=None, length=1.0, back=0.0, clamp
     nd = 2 * (n_el + 1)
     K = np.zeros((nd, nd))
     M = np.zeros((nd, nd))
-    G = 1.0 / (2.0 * (1.0 + nu))
+    G = 1.0 / (2.0 * (1.0 + nu)) if EG is None else 1.0 / EG
     if section == "rect":
-        kappa = 10.0 * (1.0 + nu) / (12.0 + 11.0 * nu)
+        kappa = 10.0 * (1.0 + nu) / (12.0 + 11.0 * nu) if EG is None else 5.0 / 6.0
         A0, I0 = s * 1.0, s ** 3 / 12.0          # width 1
     else:
         kappa = 6.0 * (1.0 + nu) / (7.0 + 6.0 * nu)
@@ -253,7 +254,7 @@ def main():
         return s
 
     with open(OUT_CPP, "w") as f:
-        f.write("// Penombre — \"Lames\": modal tables computed by tests/engines/lames_modes.py (Timoshenko beam finite\n"
+        f.write("// Penombre — \"Lames\": modal tables computed by tests/engines/lames/lames_modes.py (Timoshenko beam finite\n"
                 "// elements). GENERATED FILE: edit the script, not this file. See LamesTables.h.\n")
         f.write('#include "LamesTables.h"\n\nnamespace pnb {\nnamespace lames {\n\n')
         f.write("const float kFFSlender[kFFNumS] = {" + ", ".join(fmt(v) for v in FF_S) + "};\n")

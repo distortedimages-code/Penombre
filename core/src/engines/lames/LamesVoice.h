@@ -1,4 +1,4 @@
-// Penombre — "Lames": one sounding object (or two, blended) in modal form, struck or plucked through a nonlinear contact.
+// Penombre — "Lames" (Mallets): one sounding object (or two, blended) in modal form, struck or plucked through a nonlinear contact.
 //
 // Modes (structure of arrays, groups of 8 for the vectoriser). Each mode i obeys
 //     M_i (q_i'' + 2 sigma_i q_i' + omega_i^2 q_i) = phi_i F          (F: contact force at the excitation point)
@@ -24,6 +24,10 @@
 // at the note-on time. A stop (the music-box damper wire) is a fixed one-sided contact.
 // Dampers, hands and mutes are linear dashpots at a point, applied as the extra modal damping
 // R phi_d,i^2 / 2 M_i they bring (first-order: no mode mixing).
+// Air resonators (tubes, boxes) under the object are driven by its volume velocity and radiate; the energy they take is
+// an extra damping of the modes they resonate with (one-way coupling). Rotating discs in the tubes (vibraphone motor)
+// narrow the tube's mouth: the coupling (drive and radiation through the same opening, by reciprocity), the load on
+// the bar and the tube's tuning (added end correction) follow the opening, interpolated over the block.
 #pragma once
 
 #include "LamesModels.h"
@@ -66,24 +70,33 @@ public:
     /// beatHz > 0: a twin object detuned by the beat (paired gamelan keys, double comb teeth), struck with the same
     /// force; damperR: damper / hand resistance (N s/m) at full damping; tube: 0 none, 1 closed tube, 2 box, tuned to
     /// the fundamental.
+    /// tubeLoad: radiation load of the air column on the fundamental, as a fraction of its own decay rate (0: 0.4 / s);
+    /// tubeRatio: tuning of the tube relative to the fundamental (the maker's / temperature's error, 1 = exact).
     void addLayer(const ModalSet& s, float weight, float gain, float drive, float beatHz, float damperR, int tube, float tubeQ,
-                  float tubeGain);
+                  float tubeGain, float tubeLoad = 0.f, float tubeRatio = 1.f);
     void endDesign(bool keepState);
     /// Live settings: losses (Résonance / Amorti aigu), stereo width (the modes' two virtual microphones and the spread of
     /// the keys across the instrument).
     void setLosses(float decay, float hfDamp);
     void setStereo(float width);
     void setTubeLevel(float level, float tune);
+    /// Rotating discs in the tubes: opening 0..1 at the start and at the end of the next block (1 = open, as without a
+    /// motor), and the detuning they cause (semitones, <= 0).
+    void setDisc(float open0, float open1, float detuneSemis);
+    /// Stereo offset of this note (organic layer), -1..1 scale.
+    void setPanOffset(float p) { if (p != panOff_) { panOff_ = p; stereoDirty_ = true; } }
+    bool hasTubes() const { return nTube_ > 0; }
     void setDamping(float amount, float timeConstant);   // damper / hand: 0 .. 1 (x damperR), smoothed
     void setBend(float semitones);
     /// Output level of the contact noise per newton of contact force.
     void setNoiseScale(float s) { noiseScale_ = s; }
 
     // ---- excitation
-    void strike(const ContactDesign& c, float velocity);
+    /// delay: samples to wait (the player's micro-timing); the object keeps ringing meanwhile.
+    void strike(const ContactDesign& c, float velocity, int delay = 0);
     /// Music-box damper: a stop against the ringing tine for `seconds`, then `next` plucks.
-    void damperThenPluck(const ContactDesign& stop, const ContactDesign& next, float velocity, float seconds);
-    bool contactActive() const { return c_.active || pendingPluck_; }
+    void damperThenPluck(const ContactDesign& stop, const ContactDesign& next, float velocity, float seconds, int delay = 0);
+    bool contactActive() const { return c_.active || pendingPluck_ || waitN_ > 0; }
 
     // ---- rendering: adds n (<= kMaxBlock) samples into the bus
     void render(int n, const VoiceBus& bus, Rng& rng);
@@ -110,7 +123,9 @@ public:
 
 private:
     void computeCoefs(int from, int to);
-    void renderContact(int n, float* lanes, Rng& rng, int& done);
+    void refreshTubeLoad();
+    void startStrike(const ContactDesign& c, float velocity);
+    void renderContact(int from, int n, float* lanes, Rng& rng, int& done);
     template <bool kB, bool kV>
     void renderFree(int from, int n, float* lanes);
     void contactStep(float un, float uf, float& F);
@@ -134,6 +149,7 @@ private:
     float w_[kMaxVoiceModes] = {}, w0_[kMaxVoiceModes] = {};   // rad/s (with bend), without bend
     float sSup_[kMaxVoiceModes] = {}, sEta_[kMaxVoiceModes] = {}, sHf_[kMaxVoiceModes] = {}, sExtra_[kMaxVoiceModes] = {};
     float sD_[kMaxVoiceModes] = {};      // damper decay at full damping
+    // (sExtra_: the air column's load at tube level 1 with the discs open, 1/s)
     float mass_[kMaxVoiceModes] = {}, phi_[kMaxVoiceModes] = {}, rad_[kMaxVoiceModes] = {}, side_[kMaxVoiceModes] = {};
     float bodyW_[kMaxVoiceModes] = {}, volW_[kMaxVoiceModes] = {};
     bool driven_[kMaxVoiceModes] = {};   // twin modes: driven by the force, not observed
@@ -150,7 +166,8 @@ private:
     float layerPan_[2] = {0.f, 0.f};  // position of the key across the instrument (-1..1), per layer
     bool stereoDirty_ = true;
     float damp_ = 0.f, dampTarget_ = 0.f, dampApplied_ = -1.f, dampCoef_ = 1.f;
-    float tubeLevel_ = 1.f, tubeTune_ = 0.f;
+    float tubeLevel_ = 1.f, tubeTune_ = 0.f, panOff_ = 0.f;
+    float disc0_ = 1.f, disc1_ = 1.f, discApplied_ = 1.f, discDetune_ = 0.f;
     // per-voice air resonators (tubes / boxes)
     int nTube_ = 0;
     float tubeF0_[kMaxTubes] = {}, tubeQ_[kMaxTubes] = {}, tubeG_[kMaxTubes] = {};
@@ -171,6 +188,10 @@ private:
     bool pendingPluck_ = false;
     ContactDesign pend_;
     float pendVel_ = 0.f;
+    // a strike waiting for the player's micro-delay
+    int waitN_ = 0, waitKind_ = 0;  // 1 strike, 2 damper then pluck
+    ContactDesign waitC_, waitNext_;
+    float waitVel_ = 0.f, waitSecs_ = 0.f;
     float cTime_ = 0.f, cPeak_ = 0.f, eIn_ = 0.f, eBal_ = 0.f;
     int cCount_ = 0;
 
