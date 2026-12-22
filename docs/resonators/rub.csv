@@ -1,10 +1,10 @@
 case,buildup_s,steady_peak_db,beat_hz,expected_beat_hz,chatter
-"bowl, defaults",2.170,-16.21,0.940,0.951,0
-"bowl, light fast rub",7.600,-29.84,0.400,4.254,0
-"bowl, fast rub",6.920,-8.75,2.340,2.337,0
-"bowl, struck then rubbed",0.000,-16.19,0.940,0.951,7
-"glass harmonica",0.260,-18.48,1.340,0.000,0
-"bowed tam-tam",0.850,-10.23,17.180,0.000,0
-"bowed bell plate",0.280,-8.80,1.220,0.000,0
-"rubbed frame drum (moan)",0.050,-19.42,4.320,0.000,0
-"bowed handbell",1.600,-14.46,3.800,0.000,0
+"bowl, defaults",3.120,-16.10,0.940,0.951,0
+"bowl, light fast rub",7.600,-29.63,0.400,4.254,0
+"bowl, fast rub",6.930,-8.65,2.340,2.337,0
+"bowl, struck then rubbed",0.000,-16.09,0.940,0.951,7
+"glass harmonica",0.240,-13.07,1.340,0.000,0
+"bowed tam-tam",2.460,-6.33,0.420,0.000,0
+"bowed bell plate",0.340,-11.24,0.400,0.000,0
+"rubbed frame drum (moan)",0.070,-17.46,1.720,0.000,0
+"bowed handbell",2.020,-14.46,3.880,0.000,0

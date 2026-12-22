@@ -140,6 +140,19 @@ void testLevel() {
     if (f) std::fclose(f);
 }
 
+/// Pitch of a partial as the power-weighted mean frequency within +-20 cents of f (the perceived pitch of a beating
+/// doublet), on the louder channel.
+double pitchMean(const std::vector<float>& L, const std::vector<float>& R, size_t a, size_t n, double f) {
+    const std::vector<float>& X = dftMag(L, a, n, f, 48000) >= dftMag(R, a, n, f, 48000) ? L : R;
+    double s = 0, w = 0;
+    for (double c = -20.0; c <= 20.0; c += 0.5) {
+        const double fc = f * std::pow(2.0, c / 1200.0);
+        const double m = dftMag(X, a, n, fc, 48000);
+        s += m * m * fc;
+        w += m * m;
+    }
+    return w > 0 ? s / w : f;
+}
 // ===========================================================================
 // pitch: frequency of the partial that carries the pitch vs the target, across the range, fractional notes
 void testPitch() {
@@ -156,14 +169,13 @@ void testPitch() {
             r.set("beating", 0);
             r.set("bloom", 0);
             r.set("glide", 0);
+            if (m == kGlassHarmonica) r.set("rubspeed", 0);   // the glass turns slowly: no rotating-pattern sidebands
             r.note(0.02, 3.0, note, 0.5f);
             std::vector<float> L, R;
             r.render(1.6, L, R);
-            const auto mo = mono(L, R);
-            if (m == kGlassHarmonica) r.set("rubspeed", 0);   // the glass turns slowly: no rotating-pattern sidebands
             const double tgt = midiToHz(note + r.eng.organic().keyCents(note) * 0.01f) * pitchPartial(m);
-            const size_t n = (size_t)std::min(48000.0, std::max(8192.0, 48000.0 * 60.0 / tgt));
-            const double fm = peakFreq(mo, 4800, std::min(n, mo.size() - 4800), tgt, 48000);
+            const size_t n = (size_t)std::min(72000.0, std::max(24000.0, 48000.0 * 60.0 / tgt));
+            const double fm = pitchMean(L, R, 4800, std::min(n, L.size() - 4800), tgt);
             const double c = 1200.0 * std::log2(fm / tgt);
             if (f) std::fprintf(f, "%s,%.2f,%.3f,%.3f,%.3f\n", kShort[m], note, tgt, fm, c);
             mw = std::max(mw, std::fabs(c));
@@ -316,19 +328,6 @@ void testContact() {
     if (f) std::fclose(f);
 }
 
-/// Pitch of a partial as the power-weighted mean frequency within +-20 cents of f (the perceived pitch of a beating
-/// doublet), on the louder channel.
-double pitchMean(const std::vector<float>& L, const std::vector<float>& R, size_t a, size_t n, double f) {
-    const std::vector<float>& X = dftMag(L, a, n, f, 48000) >= dftMag(R, a, n, f, 48000) ? L : R;
-    double s = 0, w = 0;
-    for (double c = -20.0; c <= 20.0; c += 0.5) {
-        const double fc = f * std::pow(2.0, c / 1200.0);
-        const double m = dftMag(X, a, n, fc, 48000);
-        s += m * m * fc;
-        w += m * m;
-    }
-    return w > 0 ? s / w : f;
-}
 /// Spectral centroid of a stereo signal (power of both channels).
 double centroid2(const std::vector<float>& L, const std::vector<float>& R, size_t a, int n) {
     const auto ml = spectrum(L, a, n), mr = spectrum(R, a, n);
