@@ -1,7 +1,7 @@
 // Penombre — "Analog": circuit-level building blocks shared by the voice cards and the string machine
 // (docs/analog/README.md).
 //
-//   * fast math used per sample (2^x, tan, tanh(x)/x), all finite for any input;
+//   * fast math used per sample (2^x, tan, a Pade saturation), all finite for any input;
 //   * BlepTable / BlepRing: band-limited step (BLEP) and ramp (BLAMP) corrections from a Kaiser-windowed sinc,
 //     linear phase, pass band 19 kHz at every internal rate, so oscillators never alias and the nonlinear filter
 //     stages keep their headroom at 2x / 4x;
@@ -40,14 +40,6 @@ inline float tanPade(float w) {
     const float w2 = w * w;
     return w * (945.f + w2 * (-105.f + w2)) / (945.f + w2 * (-420.f + w2 * 15.f));
 }
-/// tanh(x) / x (Pade 7/6), smooth, finite, 1 at 0.
-inline float tanhDivX(float x) {
-    const float a = std::fabs(x);
-    if (a > 4.97f) return 1.f / a;
-    const float x2 = x * x;
-    return (135135.f + x2 * (17325.f + x2 * (378.f + x2))) / (135135.f + x2 * (62370.f + x2 * (3150.f + x2 * 28.f)));
-}
-
 /// tanh(x) / x from the Pade 3/2 approximant x (27 + x^2) / (27 + 9 x^2), which reaches 1 with zero slope at
 /// |x| = 3 (then 1/|x|): a smooth odd saturation within 2 % of tanh. Branch-free (vectorises over voice cards).
 inline float satT(float x) {
@@ -58,14 +50,6 @@ inline float satT(float x) {
     return (27.f + c2) / (27.f + 9.f * c2) * (3.f / m3);
 }
 inline float softSat(float x) { return x * satT(x); }
-
-inline uint32_t hash32(uint32_t x) {
-    x ^= x >> 16; x *= 0x7feb352du;
-    x ^= x >> 15; x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
-}
-inline float hash01(uint32_t x) { return (float)(hash32(x) >> 8) * (1.f / 16777216.f); }
 
 // ---------------------------------------------------------------------------------------------------------------
 constexpr int kBlepPhases = 128;   // fractional resolution of the tables

@@ -181,7 +181,6 @@ void Analog::setInstanceSeed(uint32_t seed) {
         t.pw = organic_.keyGauss(k, 114u);
         t.drift = organic_.keyGauss(k, 115u);
         t.lfo = organic_.keyGauss(k, 116u);
-        t.keyCut = organic_.keyGauss(k, 117u);
     }
     if (prepared_) {
         for (int i = 0; i < kCards; ++i) {
@@ -894,7 +893,6 @@ void Analog::finishCard(Card& c, int n, float* L, float* R) {
     } else {
         return;
     }
-    c.level = c.aenv.level;
     if (c.pending) c.countdown -= n;
     // end of life: faded out for good, or the contour finished and the bleed tail is over
     if (c.dying && c.duck <= 0.f) {

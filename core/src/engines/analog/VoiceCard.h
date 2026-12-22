@@ -106,7 +106,7 @@ inline float vcoNaive(const Vco& o, float th, const VcoGains& g) {
 struct CardTol {
     float offset1 = 0.f, scale1 = 0.f, offset2 = 0.f, scale2 = 0.f, reset1 = 0.f, reset2 = 0.f;
     float cut = 0.f, res = 0.f, envA = 0.f, envD = 0.f, envR = 0.f, vca = 0.f, bleed = 0.f, pw = 0.f;
-    float drift = 0.f, lfo = 0.f, keyCut = 0.f;
+    float drift = 0.f, lfo = 0.f;
 };
 
 /// State of one voice card.
@@ -157,9 +157,7 @@ struct Card {
     bool stolen = false;     // the pending note waits for the card's previous note to fade out
     bool wantGlide = false;  // the pending note glides from the card's previous pitch
     bool envDirty = false;   // contour settings changed: recompute (with this card's tolerances)
-    float bleedLevel = 0.f;  // VCA bleed (fraction of full gain), fades with the voice
     float tail = 0.f;        // bleed tail after the envelope ends (seconds left)
-    float level = 0.f;       // envelope level seen by the allocator
     float vcaTol = 1.f, vcaWear = -1.f;  // VCA gain tolerance (cached for the current Wear)
     // ---- organic
     Drift drift1, drift2;    // temperature of the two VCO cores
