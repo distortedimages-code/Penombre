@@ -70,3 +70,11 @@ target_link_libraries(penombre_test_piano PRIVATE penombre_core)
 if(NOT MSVC)
     target_compile_options(penombre_test_piano PRIVATE -O2 -Wall -Wextra)
 endif()
+
+# "Winds" engine (docs/winds/README.md): tests, measurements and renders. Run from the repository root:
+#   build/tools/penombre_test_winds [quick] [only <test> ...]
+add_executable(penombre_test_winds ../tests/engines/winds/test_winds.cpp)
+target_link_libraries(penombre_test_winds PRIVATE penombre_core)
+if(NOT MSVC)
+    target_compile_options(penombre_test_winds PRIVATE -O2 -Wall -Wextra)
+endif()
