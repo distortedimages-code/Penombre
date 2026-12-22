@@ -43,8 +43,14 @@ std::vector<Ev> bassPhrase() {
 }
 
 std::string slug(const char* name) {
-    std::string s;
-    for (const char* p = name; *p; ++p) {
+    std::string in(name), s;
+    static const char* kFold[][2] = {{"\xc3\xa0", "a"}, {"\xc3\xa2", "a"}, {"\xc3\xa4", "a"}, {"\xc3\xa7", "c"},
+                                     {"\xc3\xa8", "e"}, {"\xc3\xa9", "e"}, {"\xc3\xaa", "e"}, {"\xc3\xab", "e"},
+                                     {"\xc3\xae", "i"}, {"\xc3\xaf", "i"}, {"\xc3\xb4", "o"}, {"\xc3\xb6", "o"},
+                                     {"\xc3\xb9", "u"}, {"\xc3\xbb", "u"}, {"\xc3\xbc", "u"}};
+    for (const auto& f : kFold)
+        for (size_t at; (at = in.find(f[0])) != std::string::npos;) in.replace(at, 2, f[1]);
+    for (const char* p = in.c_str(); *p; ++p) {
         const unsigned char c = (unsigned char)*p;
         if (std::isalnum(c)) s += (char)std::tolower(c);
         else if (!s.empty() && s.back() != '_') s += '_';
