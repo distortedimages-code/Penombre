@@ -29,7 +29,7 @@ struct ModelSpec {
 
 const ModelSpec kSpec[kNumModels] = {
     // name           refHz  mass   mExp  hMass  hExp  tau      tExp  p     lam    rough vmax  rel   excite     budget kap  feed
-    {"Church Bell",    250.f, 34.f,  3.f,  10.f,  3.f,  0.7e-3f,  1.f,  1.5f, 0.08f, 0.f,  2.0f, 0.f,  kExStrike, 40, 0.30f, 0.f},
+    {"Church Bell",    250.f, 34.f,  3.f,  10.f,  3.f,  0.45e-3f,  1.f,  1.5f, 0.08f, 0.f,  2.0f, 0.f,  kExStrike, 40, 0.30f, 0.f},
     {"Handbell",       523.f, 0.10f, 2.2f, 0.025f, 2.2f, 0.35e-3f, 0.5f, 1.5f, 0.10f, 0.f,  2.5f, 0.8f, kExStrike, 24, 0.25f, 0.f},
     {"Singing Bowl",   250.f, 0.20f, 2.5f, 0.06f, 0.f,  1.4e-3f,  0.f,  2.2f, 0.35f, 0.08f, 2.0f, 0.f,  kExStrike, 20, 0.15f, 0.f},
     {"Glass Harmonica", 800.f, 0.03f, 2.5f, 0.012f, 0.f, 0.7e-3f,  0.f,  2.0f, 0.40f, 0.03f, 1.5f, 0.f,  kExRub,    14, 0.10f, 0.f},
@@ -38,7 +38,7 @@ const ModelSpec kSpec[kNumModels] = {
     {"Bell Plate",     200.f, 1.0f,  1.f,  0.12f, 0.f,  1.0e-3f,  0.f,  2.0f, 0.30f, 0.05f, 2.5f, 0.f,  kExStrike, 48, 0.70f, 25.f},
     {"Frame Drum",     120.f, 0.046f, 2.f, 0.03f, 0.f,  3.5e-3f,  0.f,  2.0f, 0.60f, 0.45f, 3.0f, 0.5f, kExStrike, 40, 1.20f, 0.f},
     {"Timpani",        130.f, 0.089f, 2.f, 0.05f, 0.f,  2.4e-3f,  0.f,  2.6f, 0.30f, 0.10f, 3.5f, 0.45f, kExStrike, 36, 0.60f, 0.f},
-    {"Slit Drum",      200.f, 0.035f, 1.5f, 0.07f, 0.f, 1.1e-3f,  0.f,  2.0f, 0.35f, 0.05f, 2.5f, 0.2f, kExStrike, 14, 0.60f, 0.f},
+    {"Slit Drum",      200.f, 0.15f, 1.5f, 0.07f, 0.f, 1.1e-3f,  0.f,  2.0f, 0.35f, 0.05f, 2.5f, 0.2f, kExStrike, 14, 0.60f, 0.f},
     {"Lithophone",     300.f, 0.6f,  1.5f, 0.07f, 0.f,  0.35e-3f, 0.f,  1.6f, 0.12f, 0.02f, 2.5f, 0.2f, kExStrike, 20, 0.50f, 0.f},
 };
 
@@ -54,11 +54,11 @@ const BeaterSpec kBeaters[] = {
 };
 
 // Rubbing contact of each model
-struct RubSpec { int kind; float muS, muD, v0, serialK, serialR, chatterK, grain, forceMul, speedMul; };
-const RubSpec kBow{kRubFixed, 0.80f, 0.30f, 0.10f, 3e4f, 4.f, 0.f, 0.02f, 0.8f, 1.f};          // rosined bow
-const RubSpec kPuja{kRubRim, 0.42f, 0.24f, 0.06f, 1.5e4f, 15.f, 1.2e4f, 0.03f, 1.0f, 1.f};     // leather-wrapped stick
-const RubSpec kFinger{kRubSpin, 0.55f, 0.32f, 0.03f, 3e3f, 3.f, 0.f, 0.008f, 0.5f, 1.f};       // wet finger
-const RubSpec kBall{kRubFixed, 0.95f, 0.55f, 0.15f, 5e3f, 3.f, 0.f, 0.05f, 1.5f, 0.7f};         // rubber ball (drum moan)
+struct RubSpec { int kind; float muS, muD, v0, serialK, serialR, chatterK, grain, growthMul, speedMul; };
+const RubSpec kBow{kRubFixed, 0.80f, 0.30f, 0.15f, 3e4f, 4.f, 0.f, 0.02f, 2.f, 1.f};          // rosined bow
+const RubSpec kPuja{kRubRim, 0.55f, 0.25f, 0.10f, 1.5e4f, 15.f, 1.2e4f, 0.03f, 1.f, 0.7f};     // leather-wrapped stick
+const RubSpec kFinger{kRubSpin, 0.60f, 0.32f, 0.15f, 3e3f, 3.f, 0.f, 0.008f, 4.f, 1.f};       // wet finger
+const RubSpec kBall{kRubFixed, 0.95f, 0.55f, 0.15f, 5e3f, 3.f, 0.f, 0.05f, 2.f, 0.7f};         // rubber ball (drum moan)
 const RubSpec* rubSpec(int model) {
     switch (model) {
         case kSingingBowl: return &kPuja;
@@ -148,7 +148,7 @@ const RingPartial kBellUpper[] = {
 
 // Handbell (Rossing & Sathoff 1980): (2,0) fundamental, (3,0) tuned to the twelfth; others estimated from the (m,0)
 // progression of a thin flared shell. lip = strike weight, waist unused (T: decay factor)
-const RingPartial kHandbell[] = {
+const RingPartial kHandbellPartials[] = {
     {1.000f, 2, 1.00f, 0.f, 1.00f, 0.85f, true},
     {3.000f, 3, 0.85f, 0.f, 0.55f, 0.95f, true},
     {5.420f, 4, 0.55f, 0.f, 0.38f, 0.80f, false},
@@ -160,7 +160,7 @@ const RingPartial kHandbell[] = {
     {6.950f, 4, 0.10f, 0.f, 0.30f, 0.25f, false},   // (4,1)
 };
 // Singing bowl (2,0)..(8,0): within the ranges measured by Inacio, Henrique & Antunes (2006), estimated values
-const RingPartial kBowl[] = {
+const RingPartial kBowlPartials[] = {
     {1.000f, 2, 1.00f, 0.f, 1.0f, 0.80f, true},
     {2.740f, 3, 0.80f, 0.f, 1.0f, 0.90f, false},
     {5.130f, 4, 0.55f, 0.f, 1.0f, 0.80f, false},
@@ -170,7 +170,7 @@ const RingPartial kBowl[] = {
     {20.40f, 8, 0.12f, 0.f, 1.0f, 0.40f, false},
 };
 // Glass harmonica cup (Rossing 1994: (2,0) principal, (3,0) between 2.3 and 2.6x); others estimated
-const RingPartial kGlass[] = {
+const RingPartial kGlassPartials[] = {
     {1.000f, 2, 1.00f, 0.f, 1.0f, 0.80f, true},
     {2.420f, 3, 0.65f, 0.f, 1.0f, 0.85f, false},
     {4.350f, 4, 0.42f, 0.f, 1.0f, 0.70f, false},
@@ -298,7 +298,7 @@ void normalise(Ctx& c, bool rubbed) {
     for (int i = 0; i < S.n; ++i)
         sum += 0.5f * (std::fabs(S.oL[i]) + std::fabs(S.oR[i])) * std::fabs(S.phiS[i]) * contactSpec(S.f[i], c.tau08) /
                S.mass[i];
-    const float est = J * sum * 0.5f;
+    const float est = J * sum * 0.5f / c.fs;
     S.gain = 0.178f / std::max(est, 1e-12f) * levelTrim(c.model, c.note, rubbed);
 }
 
@@ -583,22 +583,27 @@ int modeBudget(int model, int quality) {
     return b;
 }
 float rubSpeedOf(float x) { return 0.06f * std::pow(20.f, clampf(x, 0.f, 1.f)); }
-float rubForceOf(float x) { return 0.3f * std::pow(20.f, clampf(x, 0.f, 1.f)); }
+float rubGrowth(float pressure) { return 0.4f * std::pow(30.f, clampf(pressure, 0.f, 1.f)); }
+float rubForceFor(const NoteDesign& d, float speed, float growth) {
+    const float u = std::max(speed, 0.f);
+    const float slope = (d.muS - d.muD) * d.v0 / ((d.v0 + u) * (d.v0 + u));
+    return clampf(d.rubMass * (d.rubSigma + growth) / std::max(slope, 1e-4f), 0.f, 5000.f);
+}
 
 float levelTrim(int model, float note, bool rubbed) {
     // dB at C1, C2 .. C8 (MIDI 24 .. 108), measured by `penombre_test_resonators calibrate` (velocity 0.8, defaults)
     static const float kTrim[kNumModels][8] = {
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Church Bell
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Handbell
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Singing Bowl
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Glass Harmonica
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Tam-tam
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Opera Gong
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Bell Plate
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Frame Drum
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Timpani
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Slit Drum
-        {0, 0, 0, 0, 0, 0, 0, 0},  // Lithophone
+        {2.3f, 2.5f, 2.5f, 2.4f, 2.3f, 2.9f, 3.6f, 3.6f},  // Church Bell
+        {-6.7f, -6.7f, -6.7f, -4.9f, -4.1f, -5.6f, -6.7f, -8.5f},  // Handbell
+        {-6.5f, -6.5f, -7.0f, -7.2f, 0.4f, -3.2f, -0.7f, -0.7f},  // Singing Bowl
+        {-7.5f, -7.5f, -7.5f, -6.5f, -8.0f, -10.3f, -10.7f, -9.8f},  // Glass Harmonica
+        {-6.7f, -8.2f, -13.7f, -14.9f, -14.9f, -14.9f, -14.9f, -14.9f},  // Tam-tam
+        {-4.6f, -4.6f, -4.6f, -3.8f, -4.9f, 1.1f, 1.7f, 1.7f},  // Opera Gong
+        {-2.1f, -2.6f, -5.4f, -6.1f, -7.7f, -11.7f, -12.9f, -12.9f},  // Bell Plate
+        {5.8f, 5.7f, 3.1f, 1.2f, -0.4f, -0.4f, -0.4f, -0.4f},  // Frame Drum
+        {6.6f, 6.6f, 7.9f, 7.9f, 8.3f, 8.3f, 8.3f, 8.3f},  // Timpani
+        {-3.4f, -3.4f, -3.3f, -1.9f, 2.1f, -0.3f, -3.1f, -3.1f},  // Slit Drum
+        {-1.4f, -1.4f, -0.7f, -0.6f, 0.6f, -0.4f, -1.6f, -6.3f},  // Lithophone
     };
     // rubbed notes: the sustained level (singing) relative to the strike calibration, dB at C1 .. C8
     static const float kRub[kNumModels][8] = {
@@ -655,19 +660,19 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
         case kChurchBell: designBell(c); break;
         case kHandbell: {
             const float T0 = clampf(16.f * std::pow(f0 / 523.f, -0.8f), 4.f, 40.f);
-            designRing(c, kHandbell, 9, T0, 0.7f, 0.0012f, 0.f);
+            designRing(c, kHandbellPartials, 9, T0, 0.7f, 0.0012f, 0.f);
             addBands(c, 3, 1.6f, T0, 0.7f, M.bandKappa);
         } break;
         case kSingingBowl: {
             const float T0 = clampf(40.f * std::pow(f0 / 250.f, -0.5f), 12.f, 80.f);
             const float h = clampf(natural(P.position, 0.f, 0.25f, 1.f) + 2.f * v.position, 0.f, 1.f);
-            designRing(c, kBowl, 7, T0, 1.1f, 0.0035f, h);
+            designRing(c, kBowlPartials, 7, T0, 1.1f, 0.0035f, h);
             addBands(c, 2, 1.5f, T0, 1.1f, M.bandKappa);
         } break;
         case kGlassHarmonica: {
             const float T0 = clampf(7.f * std::pow(f0 / 800.f, -0.6f), 2.5f, 20.f);
             const float h = clampf(natural(P.position, 0.f, 0.2f, 1.f) + 2.f * v.position, 0.f, 1.f);
-            designRing(c, kGlass, 6, T0, 0.9f, 0.0006f, h);
+            designRing(c, kGlassPartials, 6, T0, 0.9f, 0.0006f, h);
             addBands(c, 2, 1.5f, T0, 0.9f, M.bandKappa);
         } break;
         case kTamTam: {
@@ -726,8 +731,32 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     S.micL = -1.16f;
     S.micR = 0.75f;
     out.rubSpeed = rubSpeedOf(P.rubSpeed) * R->speedMul * (0.85f + 0.25f * velocity);
-    out.rubForce = rubForceOf(P.pressure) * R->forceMul * (0.45f + 0.75f * velocity) * v.velocity;
-    S.spin = R->kind == kRubSpin ? out.rubSpeed / S.radius : 0.f;
+    // the force a player gives this object: the easiest mode grows at the rate Pressure asks (the stick-slip limit
+    // cycle then sets the level); rings rubbed around the rim drive their doublets tangentially (1/m)
+    out.muS = S.muS; out.muD = S.muD; out.v0 = S.v0;
+    {
+        const bool rot = R->kind == kRubRim || R->kind == kRubSpin;
+        const float g = rubGrowth(P.pressure) * R->growthMul;
+        out.growthMul = R->growthMul;
+        float best = 1e30f;
+        for (int i = 0; i < S.n; ++i) {
+            const float phi2 = rot ? (S.order[i] > 0 ? S.rubPhi[i] * S.rubPhi[i] / (float)(S.order[i] * S.order[i]) : 0.f)
+                                   : S.rubPhi[i] * S.rubPhi[i];
+            if (phi2 < 1e-4f || S.f[i] > 4000.f) continue;
+            const float sig = 6.9078f / std::max(S.t60[i], 1e-3f);
+            const float a = 2.f * S.mass[i] / phi2;
+            if (a * (sig + g) < best * (out.rubSigma + g) || best >= 1e29f) {
+                best = a;
+                out.rubMass = a;
+                out.rubSigma = sig;
+            }
+        }
+        if (best >= 1e29f) { out.rubMass = 0.f; out.rubSigma = 0.f; }
+    }
+    out.rubForce = rubForceFor(out, out.rubSpeed, rubGrowth(P.pressure) * R->growthMul) * (0.45f + 0.75f * velocity) * v.velocity;
+    // the glass turns under the finger; a free vibration pattern precesses backwards by Bryan's factor (about 0.4 for
+    // the (2,0) mode of a ring), so it turns at about 0.6 of the glass's rate past the listener
+    S.spin = R->kind == kRubSpin ? 0.6f * out.rubSpeed / S.radius : 0.f;
     S.strike = out.strike;
     normalise(c, out.rub && !out.strike);
     S.seed = v.seed;

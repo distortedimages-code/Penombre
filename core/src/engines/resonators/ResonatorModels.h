@@ -40,7 +40,15 @@ struct NoteDesign {
     bool strike = true, rub = false;
     float rubSpeed = 0.f, rubForce = 0.f;   // targets (m/s, N)
     float pitchHz = 440.f;                  // the pitch it was designed for (before bend)
+    // rubbing force law of this object: F = rubMass (rubSigma + growth) / slope(speed), where slope is the friction
+    // curve's (negative) slope at the sliding speed: the force that makes the easiest mode grow at `growth` (1/s)
+    float rubMass = 0.f, rubSigma = 0.f, muS = 0.5f, muD = 0.3f, v0 = 0.1f, growthMul = 1.f;
 };
+
+/// Linear growth rate (1/s) the Pressure setting asks of the easiest mode.
+float rubGrowth(float pressure);
+/// Normal force (N) that gives that growth at sliding speed u (m/s).
+float rubForceFor(const NoteDesign& d, float speed, float growth);
 
 const char* modelName(int model);
 /// Strike or Rub: how the instrument is played when Excite is Auto.
@@ -51,9 +59,8 @@ float releaseWeight(int model);
 float pitchPartial(int model);
 /// Modes per voice for a quality (0 Eco, 1 High, 2 Ultra).
 int modeBudget(int model, int quality);
-/// Rubbing speed (m/s) and normal force (N) for the 0..1 settings, before the model's own scaling.
+/// Rubbing speed (m/s) for the 0..1 setting, before the model's own scaling.
 float rubSpeedOf(float x);
-float rubForceOf(float x);
 /// Output level trim across the range (linear gain), measured by tests/engines/resonators (calibrate).
 float levelTrim(int model, float note, bool rubbed);
 /// Builds the voice of a note.
