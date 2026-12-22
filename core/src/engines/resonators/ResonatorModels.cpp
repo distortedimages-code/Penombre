@@ -771,7 +771,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     out.uRef = rubSpeedOf(0.45f) * R->speedMul;
     {
         const bool rot = R->kind == kRubRim || R->kind == kRubSpin;
-        const float g = rubGrowth(P.pressure) * R->growthMul;
+        const float growth = rubGrowth(P.pressure) * R->growthMul;
         out.growthMul = R->growthMul;
         float best = 1e30f;
         for (int i = 0; i < S.n; ++i) {
@@ -780,7 +780,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
             if (phi2 < 1e-4f || S.f[i] > 4000.f) continue;
             const float sig = 6.9078f / std::max(S.t60[i], 1e-3f);
             const float a = 2.f * S.mass[i] / phi2;
-            if (a * (sig + g) < best * (out.rubSigma + g) || best >= 1e29f) {
+            if (a * (sig + growth) < best * (out.rubSigma + growth) || best >= 1e29f) {
                 best = a;
                 out.rubMass = a;
                 out.rubSigma = sig;
