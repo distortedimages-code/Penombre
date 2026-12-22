@@ -1,0 +1,40 @@
+case,quality,percent
+"Church Bell",Eco,0.866
+"Church Bell",High,1.646
+"Church Bell",Ultra,1.922
+"Handbell",Eco,0.978
+"Handbell",High,1.281
+"Handbell",Ultra,1.291
+"Singing Bowl",Eco,0.868
+"Singing Bowl",High,0.936
+"Singing Bowl",Ultra,0.881
+"Glass Harmonica",Eco,1.146
+"Glass Harmonica",High,1.438
+"Glass Harmonica",Ultra,1.327
+"Tam-tam",Eco,3.210
+"Tam-tam",High,4.417
+"Tam-tam",Ultra,6.351
+"Opera Gong",Eco,1.540
+"Opera Gong",High,1.890
+"Opera Gong",Ultra,3.230
+"Bell Plate",Eco,1.562
+"Bell Plate",High,1.669
+"Bell Plate",Ultra,2.201
+"Frame Drum",Eco,0.033
+"Frame Drum",High,0.038
+"Frame Drum",Ultra,0.043
+"Timpani",Eco,0.553
+"Timpani",High,0.744
+"Timpani",Ultra,0.926
+"Slit Drum",Eco,0.097
+"Slit Drum",High,0.125
+"Slit Drum",Ultra,0.125
+"Lithophone",Eco,0.173
+"Lithophone",High,0.209
+"Lithophone",Ultra,0.209
+"Singing Bowl, rubbed",Eco,2.901
+"Singing Bowl, rubbed",High,2.913
+"Singing Bowl, rubbed",Ultra,2.898
+"Tam-tam, fortissimo",Eco,3.262
+"Tam-tam, fortissimo",High,4.254
+"Tam-tam, fortissimo",Ultra,6.259
