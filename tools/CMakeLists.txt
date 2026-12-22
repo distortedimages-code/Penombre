@@ -71,6 +71,14 @@ if(NOT MSVC)
     target_compile_options(penombre_test_piano PRIVATE -O2 -Wall -Wextra)
 endif()
 
+# "Analog" engine (poly voice cards, mono ladder synth, string machine): tests, measurements, renders
+# (tests/engines/analog/, docs/analog/README.md). Run from the repository root: build/tools/penombre_test_analog
+add_executable(penombre_test_analog ../tests/engines/analog/test_analog.cpp)
+target_link_libraries(penombre_test_analog PRIVATE penombre_core)
+if(NOT MSVC)
+    target_compile_options(penombre_test_analog PRIVATE -O2 -Wall -Wextra)
+endif()
+
 # "Lames" engine (UI: Mallets; marimba, vibraphone, glockenspiel ... docs/lames/README.md): tests, measurements and
 # renders (run from the repository root): build/tools/penombre_test_lames [quick | mp3 | only <test>...]
 add_executable(penombre_test_lames ../tests/engines/lames/test_lames.cpp)

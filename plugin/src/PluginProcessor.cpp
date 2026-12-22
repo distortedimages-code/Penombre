@@ -49,6 +49,7 @@ PenombreProcessor::PenombreProcessor()
         mtsTimer_.reset(new MtsTimer(*this));
         mtsTimer_->startTimerHz(10);
     }
+    applyScene(0);  // a new instance opens on the first scene, with its presets (a session then restores its own state)
     // the default room first (read here, before the audio thread can run), then the other IRs
     const int firstRoom = (int)engine_.paramPlain(engine_.paramIndex("fx.space.ir"));
     irLoader_ = std::thread([this, firstRoom] { loadImpulses(firstRoom); });

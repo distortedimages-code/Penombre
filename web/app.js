@@ -31,7 +31,7 @@
     vuDb: -90, ledOn: [], clearUndo: null,
     bow: { active: false, x: 0, y: 0.4, t: 0, speed: 0, pos: 0.4, pressure: 0.5, trail: [], sent: 0 }, bowOct: 0,
     lfo: 0, armed: false, mods: [new Map(), new Map(), new Map(), new Map()], modNorm: new Map(), watch: [],
-    frame: null, chords: [], touch: null, octave: 4, held: new Map(), scene: 'Pénombre',
+    frame: null, chords: [], touch: null, octave: 4, held: new Map(), scene: 'Penumbra',
     presets: [null, null, null, null, null, null],  // per track: { e: engine id, p: preset name } (docs/UI_BRIDGE.md)
     wf: [], wfGain: 8, lfoHist: [[], [], [], []], speedHist: [], reel: [0, 0], drawPending: false, body: null,
   };
@@ -123,21 +123,21 @@
       const st = { v: {}, m: [], scene: S.scene, presets: S.presets };
       S.P.forEach((d, i) => { if (d.id !== 'g.play' && Math.abs(S.norm[i] - toNorm(i, d.def)) > 1e-6) st.v[d.id] = S.norm[i]; });
       S.mods.forEach((m, k) => m.forEach((a, i) => st.m.push([k, S.P[i].id, a])));
-      localStorage.setItem('penombre-state-v2', JSON.stringify(st));
+      localStorage.setItem('penombre-state-v3', JSON.stringify(st));
     } catch (e) { /* stockage indisponible */ }
   }
   function load() {
     try {
-      const st = JSON.parse(localStorage.getItem('penombre-state-v2') || 'null');
-      if (!st) return;
+      const st = JSON.parse(localStorage.getItem('penombre-state-v3') || 'null');
+      if (!st) return false;
       const list = [];
       for (const [id, n] of Object.entries(st.v)) { const i = pid(id); if (i >= 0) { S.norm[i] = n; list.push([i, n]); } }
       post({ type: 'params', list });
       for (const [k, id, a] of st.m) { const i = pid(id); if (i >= 0) { S.mods[k].set(i, a); post({ type: 'mod', lfo: k, i, amt: a }); } }
       if (st.scene) S.scene = st.scene;
       if (Array.isArray(st.presets) && st.presets.length === 6) S.presets = st.presets;
-      sendWatch();
-    } catch (e) { /* ignore */ }
+      sendWatch(); return true;
+    } catch (e) { return false; }
   }
 
   // ======================================================================= banks (8 encodeurs par banque)
@@ -1671,9 +1671,10 @@
     S.L = L; S.P = L.params;
     S.P.forEach((d, i) => S.ids.set(d.id, i));
     S.norm = S.P.map((d, i) => toNorm(i, d.def));
-    if (!isPlugin) load();
+    const restored = isPlugin || load();
     buildEncoders(); buildStrip(); buildChords(); buildTracks(); buildPages(); setupTop();
     buildPage(); updateTop(); updateTracks(); setupMidi(); tuningRestore();
+    if (!restored) applyScene(0);  // a first visit opens on the first scene, with its presets
     post({ type: 'view', track: S.track });
     loadImpulses();  // Espace / Corps (browser only)
   }

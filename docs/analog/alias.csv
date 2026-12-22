@@ -1,0 +1,16 @@
+case,quality,alias_db
+C7 saw,Ultra,-90.34
+C7 saw,High,-89.13
+C7 saw,Eco,-48.81
+C7 pulse 25 %,Ultra,-93.17
+C7 pulse 25 %,High,-91.99
+C7 pulse 25 %,Eco,-48.79
+C7 saw + sync VCO 2 (+7 st),Ultra,-89.61
+C7 saw + sync VCO 2 (+7 st),High,-88.43
+C7 saw + sync VCO 2 (+7 st),Eco,-48.99
+C7 saw, drive 100 %, cutoff 8 kHz,Ultra,-91.98
+C7 saw, drive 100 %, cutoff 8 kHz,High,-58.18
+C7 saw, drive 100 %, cutoff 8 kHz,Eco,-32.46
+C6 saw, ladder, res 60 %,Ultra,-90.42
+C6 saw, ladder, res 60 %,High,-88.96
+C6 saw, ladder, res 60 %,Eco,-53.55

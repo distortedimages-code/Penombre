@@ -1,0 +1,11 @@
+case,quality,native_percent,wasm_percent
+poly 4-pole, 8 held notes (2 VCOs),High,3.47,4.91
+poly 4-pole, 8 held notes (2 VCOs),Eco,1.51,2.76
+poly 2-pole, 8 held notes,High,2.72,4.93
+poly 2-pole, 8 held notes,Eco,1.41,2.70
+poly, ladder filter, 8 held notes,High,3.32,5.46
+poly, ladder filter, 8 held notes,Eco,1.60,2.50
+mono, one note,High,0.94,1.33
+mono, one note,Eco,0.45,0.68
+string machine, 8 held notes,High,2.30,2.75
+string machine, 8 held notes,Eco,1.18,1.61

@@ -21,9 +21,10 @@ const int kDefEngine[kNumTracks] = {(int)EngineType::Piano, (int)EngineType::Str
                                     (int)EngineType::Analog, (int)EngineType::Voices, (int)EngineType::Electric};
 const float kDefLevel[kNumTracks] = {-4.f, -2.f, -12.f, -13.f, -11.5f, -13.f};
 const float kDefPan[kNumTracks] = {-0.15f, 0.25f, -0.35f, 0.f, 0.1f, 0.3f};
-const float kDefEcho[kNumTracks] = {0.08f, 0.12f, 0.3f, 0.f, 0.08f, 0.3f};
-const float kDefRev[kNumTracks] = {0.3f, 0.4f, 0.3f, 0.04f, 0.55f, 0.45f};
-const float kDefSpace[kNumTracks] = {0.3f, 0.35f, 0.2f, 0.05f, 0.3f, 0.3f};
+// Sends: the reverb of a sound is in its preset (tN.vfx.*); the global reverb and the room only glue the tracks.
+const float kDefEcho[kNumTracks] = {0.06f, 0.06f, 0.18f, 0.f, 0.04f, 0.18f};
+const float kDefRev[kNumTracks] = {0.10f, 0.12f, 0.14f, 0.f, 0.16f, 0.14f};
+const float kDefSpace[kNumTracks] = {0.15f, 0.15f, 0.12f, 0.03f, 0.15f, 0.15f};
 /// Kernel builds (Espace / Corps) spread over the audio blocks: flops allowed per processed sample.
 constexpr double kBuildFlopsPerSample = 4000.0;
 
