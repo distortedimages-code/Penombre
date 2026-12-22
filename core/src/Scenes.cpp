@@ -34,7 +34,7 @@ std::vector<Scene> makeScenes() {
                  {{0, "piano", "Night Felt"}, {3, "strings", "Low Strings"}, {4, "voices", "Cathedral Mm"},
                   {1, "strings", "Viola Elegy"}, {2, "strings", "Harp Arpeggios"}, {5, "electric", "Ondes Creux Voice"}}});
 
-    s.push_back({"Additive Process", "Repeated figures that grow and shrink, three against two, organ and bouncing bows.",
+    s.push_back({"Additive Process", "Repeated figures that grow and shrink, three against two: grand piano, organ and marimba.",
                  {{"g.tempo", 132.f}, {"g.tonic", 9.f}, {"g.scale", 1.f}, {"g.style", 0.f}, {"g.changes", 4.f},
                   {"g.bars", 2.f},
                   {"t1.algo", 1.f}, {"t1.gfig", 3.f}, {"t1.gproc", 1.f}, {"t1.greps", 3.f}, {"t1.div", 3.f}, {"t1.oct", 3.f},
@@ -45,8 +45,8 @@ std::vector<Scene> makeScenes() {
                   {"t4.bstyle", 6.f}, {"t4.brhy", 0.f}, {"t4.div", 2.f}, {"t4.mix.level", -10.f},
                   {"t5.mix.level", -15.f}, {"fx.echo.division", 10.f}, {"fx.echo.feedback", 30.f}, {"fx.space.ir", 6.f}},
                  {},
-                 {{0, "piano", "Studio Grand"}, {1, "electric", "Soft Chapel"}, {2, "strings", "Spiccato Ostinato"},
-                  {3, "strings", "Low Strings"}, {4, "voices", "Ooh Choir"}, {5, "electric", "Glass Bells"}}});
+                 {{0, "piano", "Studio Grand"}, {1, "electric", "Soft Chapel"}, {2, "lames", "Glass Pulse"},
+                  {3, "strings", "Low Strings"}, {4, "voices", "Ooh Choir"}, {5, "strings", "Spiccato Ostinato"}}});
 
     s.push_back({"Tintinnabuli", "One voice moves by step, another keeps to the triad; a bass sinks slowly, a bell tolls far off.",
                  {{"g.tempo", 58.f}, {"g.tonic", 2.f}, {"g.scale", 1.f}, {"g.style", 1.f}, {"g.changes", 8.f},
@@ -129,6 +129,41 @@ std::vector<Scene> makeScenes() {
                  {{1, "t1.prob", 0.2f}},
                  {{0, "piano", "Cage Table"}, {1, "strings", "Harmonic Veil"}, {2, "strings", "Col Legno Pulse"},
                   {3, "strings", "Basses Drone"}, {4, "voices", "Whisper Choir"}, {5, "electric", "Ondes Métallique"}}});
+
+    s.push_back({"Mechanical Lullaby", "A small music box winds up its arpeggios, a kalimba rocks by the fire, wooden bars keep the bass.",
+                 {{"g.tempo", 70.f}, {"g.tonic", 5.f}, {"g.scale", 0.f}, {"g.style", 2.f}, {"g.changes", 4.f},
+                  {"g.bars", 2.f}, {"g.mutation", 0.15f},
+                  {"t1.algo", 1.f}, {"t1.gfig", 0.f}, {"t1.gproc", 1.f}, {"t1.greps", 2.f}, {"t1.div", 3.f}, {"t1.oct", 4.f},
+                  {"t1.mix.level", -7.f}, {"t1.mix.pan", 0.2f},
+                  {"t2.algo", 2.f}, {"t2.fost", 1.f}, {"t2.fmel", 0.5f}, {"t2.div", 3.f}, {"t2.oct", 3.f}, {"t2.frub", 0.25f},
+                  {"t2.gate", 0.9f}, {"t2.mix.level", -7.f}, {"t2.mix.pan", -0.3f},
+                  {"t3.mute", 1.f},
+                  {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.oct", 2.f}, {"t4.mix.level", -11.f},
+                  {"t5.mix.level", -16.f},
+                  {"t6.mute", 0.f}, {"t6.div", 1.f}, {"t6.steps", 16.f}, {"t6.pulses", 3.f}, {"t6.oct", 4.f},
+                  {"t6.mix.level", -4.f}, {"fx.space.ir", 3.f}},
+                 {},
+                 {{0, "lames", "Music Box Memory"}, {1, "lames", "Kalimba Hearth"}, {2, "lames", "Midnight Vibes"},
+                  {3, "lames", "Woody Bass"}, {4, "voices", "Distant Women"}, {5, "lames", "Glockenspiel Stars"}}});
+
+    s.push_back({"Ombak", "Two bronze instruments interlock and beat together, a handpan turns, a small gong answers.",
+                 {{"g.tempo", 100.f}, {"g.tonic", 2.f}, {"g.scale", 9.f}, {"g.style", 4.f}, {"g.changes", 2.f},
+                  {"g.bars", 3.f}, {"g.mutation", 0.1f},
+                  {"t1.algo", 0.f}, {"t1.div", 4.f}, {"t1.steps", 16.f}, {"t1.pulses", 9.f}, {"t1.rotate", 0.f},
+                  {"t1.oct", 5.f}, {"t1.melody", 0.6f}, {"t1.phrase", 6.f}, {"t1.gate", 0.6f},
+                  {"t1.mix.pan", -0.45f}, {"t1.mix.level", -4.f},
+                  {"t2.algo", 0.f}, {"t2.div", 4.f}, {"t2.steps", 16.f}, {"t2.pulses", 7.f}, {"t2.rotate", 1.f},
+                  {"t2.oct", 5.f}, {"t2.melody", 0.6f}, {"t2.phrase", 5.f}, {"t2.gate", 0.6f},
+                  {"t2.mix.pan", 0.45f}, {"t2.mix.level", -4.f},
+                  {"t3.algo", 0.f}, {"t3.div", 3.f}, {"t3.steps", 8.f}, {"t3.pulses", 5.f}, {"t3.oct", 4.f},
+                  {"t3.voicing", 1.f}, {"t3.phrase", 3.f}, {"t3.mix.level", -3.f},
+                  {"t4.bstyle", 1.f}, {"t4.brhy", 2.f}, {"t4.oct", 3.f}, {"t4.mix.level", -6.f},
+                  {"t5.mute", 1.f},
+                  {"t6.mute", 0.f}, {"t6.algo", 0.f}, {"t6.div", 2.f}, {"t6.steps", 16.f}, {"t6.pulses", 2.f},
+                  {"t6.rotate", 3.f}, {"t6.oct", 4.f}, {"t6.mix.level", -7.f}, {"fx.space.ir", 6.f}},
+                 {},
+                 {{0, "lames", "Gendèr Ombak"}, {1, "lames", "Gendèr Ombak"}, {2, "lames", "Handpan Tide"},
+                  {3, "lames", "Gendèr Ombak"}, {4, "lames", "Rolled Dusk"}, {5, "resonators", "Opera Gong Rise"}}});
 
     s.push_back({"Bronze Garden", "Bowls answer each other, wet glass sings above, small bells sink; now and then a great gong.",
                  {{"g.tempo", 72.f}, {"g.tonic", 4.f}, {"g.scale", 2.f}, {"g.style", 4.f}, {"g.changes", 3.f},

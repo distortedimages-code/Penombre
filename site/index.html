@@ -144,17 +144,17 @@ footer p{margin:0 0 10px}
     </div>
     <div class="screen diag mono" aria-label="Exemple : une progression commune et un motif par piste">
       <div class="chords"><span>Am(add9)</span><span class="now">Fmaj7</span><span>C</span><span>Gsus2</span></div>
-      <div class="row"><b>T1</b><span>Piano feutre</span><em>Euclide 5 sur 16</em></div>
-      <div class="row"><b>T2</b><span>Archet</span><em>Euclide 3 sur 8</em></div>
-      <div class="row"><b>T3</b><span>Poly 60</span><em>Processus (Glass)</em></div>
-      <div class="row"><b>T4</b><span>Minotaure</span><em>Basse, suit T3</em></div>
-      <div class="row"><b>T5</b><span>Chœur</span><em>Ostinato (Frahm)</em></div>
-      <div class="row"><b>T6</b><span>Ondes</span><em>Processus (Glass)</em></div>
+      <div class="row"><b>T1</b><span>Piano</span><em>Ostinato (Frahm)</em></div>
+      <div class="row"><b>T2</b><span>Strings</span><em>Euclide 3 sur 8</em></div>
+      <div class="row"><b>T3</b><span>Strings</span><em>Processus (Glass)</em></div>
+      <div class="row"><b>T4</b><span>Analog</span><em>Basse, suit T1</em></div>
+      <div class="row"><b>T5</b><span>Voices</span><em>Euclide 1 sur 1</em></div>
+      <div class="row"><b>T6</b><span>Electric</span><em>Euclide 3 sur 8</em></div>
       <p class="cap">Exemple de réglage. La progression est commune, chaque piste a son motif.</p>
     </div>
   </div>
-  <h3 class="disp" style="font-size:26px;margin:48px 0 6px">Neuf voix, modelées plutôt qu’échantillonnées</h3>
-  <p class="sub">Chaque son est calculé en direct : marteaux, cordes, tables d’harmonie, tubes, filtres analogiques.</p>
+  <h3 class="disp" style="font-size:26px;margin:48px 0 6px">Des instruments modelés, jamais échantillonnés</h3>
+  <p class="sub">Chaque son est calculé en direct, et chaque note est très légèrement différente. Plus de cent presets, avec leurs réverbérations, chorus et effets.</p>
   <div class="voices" id="voices"></div>
 </div></section>
 
@@ -220,25 +220,21 @@ footer p{margin:0 0 10px}
 {
   const REPO = 'distortedimages-code/Penombre';
   const DEMOS = [
-    ['scene-salon.mp3', 'La scène par défaut', 'Six pistes, réverbération Espace dans le salon de musique de Detmold'],
-    ['berceuse.mp3', 'Berceuse mécanique', 'Boîte à musique en arpèges, kalimba, tambour à langues et chœur lointain'],
-    ['ombak.mp3', 'Ombak', 'Deux gendèr qui s’imbriquent et battent ensemble, handpan, crotales'],
-    ['friction-violoncelle.mp3', 'Violoncelle, crescendo', 'Friction : une corde frottée, l’archet appuie de plus en plus'],
-    ['maqam-rast.mp3', 'Maqam Rast', 'Le même morceau, accordé en quarts de ton'],
-    ['feutre-houle.mp3', 'Feutre et houle', 'Piano feutre, cordes sympathiques et souffle de la pièce'],
-  ];
-  const VOICES = [
-    ['Piano feutre', 'Marteaux feutrés, cordes couplées, table d’harmonie et bruits de mécanique.'],
-    ['Archet', 'Cordes frottées : position, pression, colophane, sourdine.'],
-    ['Friction', 'Une corde physique frottée, pincée, frappée ou soufflée, avec ses cordes sympathiques.'],
-    ['Matière', 'Lames, tubes, membranes, plaques et verre, frappés, soufflés ou frottés.'],
-    ['Poly 60', 'Synthé polyphonique analogique : filtre, chorus, usure des composants.'],
-    ['Minotaure', 'Pédalier de basse analogique, glissé et saturation.'],
-    ['Ondes', 'Ondes Martenot : ruban, touche d’intensité, diffuseurs.'],
-    ['Chœur', 'Voix à formants, voyelles et souffle.'],
-    ['Lames', 'Piano jouet, glockenspiel, célesta, boîte à musique, kalimba, handpan, tambour à langues, gendèr, crotales, verres, et leurs mélanges.'],
-  ];
-  const $ = (s) => document.querySelector(s);
+    ['penumbra.mp3', 'Penumbra', 'La première scène : piano feutre, violoncelle seul, harpe, basse ronde, voix de femmes au loin'],
+    ['tintinnabuli.mp3', 'Tintinnabuli', 'Piano, violon, chœur de garçons, et une cloche qui sonne au loin'],
+    ['additive-process.mp3', 'Additive Process', 'Figures répétées qui grandissent et rétrécissent : piano, orgue, marimba'],
+    ['bronze-garden.mp3', 'Bronze Garden', 'Bols, harmonica de verre, pierres et tam-tam'],
+    ['night-machines.mp3', 'Night Machines', 'Synthétiseurs et machine à cordes analogiques, modélisés composant par composant'],
+    ['ombak.mp3', 'Ombak', 'Deux gendèr de bronze qui s’imbriquent et battent ensemble, handpan, petit gong'],
+  ];  const VOICES = [
+    ['Piano', 'Grand de concert, demi-queue, droit, droit à feutre, vieux droit, piano préparé : cordes couplées, marteaux, pédale, résonances.'],
+    ['Strings', 'Violon, alto, violoncelle, contrebasse, viole, harpe et guitares ; de un à seize musiciens, chacun avec son instrument.'],
+    ['Voices', 'Gorge et bouche simulées : solistes, chœurs, voyelles, bouche fermée, chant diphonique.'],
+    ['Mallets', 'Marimba, vibraphone, célesta, glockenspiel, piano jouet, boîte à musique, kalimba, handpan, gendèr.'],
+    ['Resonators', 'Cloches, bols chantants frappés ou frottés, gongs et tam-tam, timbales, bois, pierre, harmonica de verre.'],
+    ['Electric', 'Pianos électriques à lames et à anches, orgue à roues phoniques, Ondes et leurs haut-parleurs.'],
+    ['Analog', 'Polyphoniques, basse et machine à cordes : chaque voix est une carte électronique un peu différente.'],
+  ];  const $ = (s) => document.querySelector(s);
   const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
   const PLAY = '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1l10 6-10 6z"/></svg>';
   const PAUSE = '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1h3.5v12H1zM7.5 1H11v12H7.5z"/></svg>';

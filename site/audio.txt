@@ -1,6 +1,6 @@
-espace_mp3/02_apres_salon_de_musique.mp3 scene-salon.mp3
-lames_mp3/lames_scene_berceuse.mp3 berceuse.mp3
-lames_mp3/lames_scene_ombak.mp3 ombak.mp3
-friction_mp3/friction_violoncelle_crescendo.mp3 friction-violoncelle.mp3
-tuning_mp3/tuning_maqam_rast.mp3 maqam-rast.mp3
-espace_mp3/11_feutre_houle_sympathie_air.mp3 feutre-houle.mp3
+scenes/penumbra.mp3 penumbra.mp3
+scenes/tintinnabuli.mp3 tintinnabuli.mp3
+scenes/additive_process.mp3 additive-process.mp3
+scenes/bronze_garden.mp3 bronze-garden.mp3
+scenes/night_machines.mp3 night-machines.mp3
+scenes/ombak.mp3 ombak.mp3
