@@ -1,0 +1,11 @@
+case,quality,percent
+poly 4-pole, 8 held notes (2 VCOs),High,3.108
+poly 4-pole, 8 held notes (2 VCOs),Eco,1.594
+poly 4-pole, 8 notes, sync + pulse + sub + noise,High,3.149
+poly 4-pole, 8 notes, sync + pulse + sub + noise,Eco,1.625
+poly 2-pole, 8 held notes,High,2.884
+poly 2-pole, 8 held notes,Eco,1.484
+mono, one note,High,0.903
+mono, one note,Eco,0.460
+string machine, 8 held notes, 4 registers,High,2.448
+string machine, 8 held notes, 4 registers,Eco,1.364

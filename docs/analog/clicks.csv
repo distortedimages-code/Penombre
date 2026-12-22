@@ -1,0 +1,13 @@
+case,db
+poly4: release,2.20
+poly4: voice stealing (excess),-2.86
+poly4: parameter jumps,-0.52
+poly2: release,3.04
+poly2: voice stealing (excess),-2.97
+poly2: parameter jumps,0.76
+mono: release,-0.20
+mono: parameter jumps,1.81
+strings: release,-0.00
+strings: parameter jumps,2.25
+mono: legato pitch changes,0.16
+model change while sounding,-0.00

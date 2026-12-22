@@ -1,0 +1,15 @@
+model,patch,life,centroid_hz,centroid_std_pct,pitch_std_cents,cards_used
+poly4,one_vco,50,1059.5,2.699,1.072,8
+poly4,one_vco,0,1060.6,0.002,0.000,1
+poly4,default,50,1227.2,8.987,2.330,8
+poly4,default,0,1384.6,0.001,0.000,1
+poly2,one_vco,50,1501.6,2.279,1.074,8
+poly2,one_vco,0,1504.5,0.001,0.000,1
+poly2,default,50,1769.2,6.603,2.227,8
+poly2,default,0,1964.5,0.001,0.000,1
+mono,one_vco,50,1174.5,1.680,0.374,1
+mono,one_vco,0,1167.6,0.001,0.000,1
+mono,default,50,1310.2,12.317,1.281,1
+mono,default,0,1523.7,0.001,0.000,1
+strings,one_vco,50,1993.1,1.205,0.045,0
+strings,one_vco,0,1996.7,0.001,0.000,0
