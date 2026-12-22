@@ -9,6 +9,7 @@
 #include <new>
 
 #include "AnalogRig.h"
+#include "../../../core/src/fx/voice/VoiceFx.h"
 
 // ---- allocation counter (the audio thread must not allocate)
 #if defined(__GNUC__) && !defined(__clang__)
@@ -750,6 +751,216 @@ void testCpu() {
     if (f) std::fclose(f);
 }
 
+
+// ---------------------------------------------------------------------------
+// Demonstrations (build/analog_wav/*.wav, renders/analog_mp3/demo_*.mp3 with "mp3")
+// ---------------------------------------------------------------------------
+/// The track's voice effects of a preset (vfx.*) applied to a dry render, as the app does after the engine.
+void applyVfx(std::vector<float>& L, std::vector<float>& R, const Preset* pr, std::function<void(std::vector<float>&, ParamLayout&)> tweak = nullptr) {
+    ParamLayout lay;
+    auto P = pnbtest::defaultParams(VoiceFx::addParams, lay, "t1.vfx.");
+    if (pr)
+        for (const auto& v : pr->values) {
+            if (std::strncmp(v.id, "vfx.", 4)) continue;
+            const int i = lay.indexOf(std::string("t1.") + v.id);
+            if (i >= 0) P[(size_t)i] = v.value;
+        }
+    if (tweak) tweak(P, lay);
+    std::unique_ptr<VoiceFx> fx(new VoiceFx());
+    fx->prepare(48000.0, 256);
+    fx->setParams(P.data());
+    for (size_t i = 0; i + 256 <= L.size(); i += 256) fx->process(&L[i], &R[i], 256);
+}
+const Preset* presetNamed(const char* name) {
+    for (const auto& p : AN::presets())
+        if (!std::strcmp(p.name, name)) return &p;
+    return nullptr;
+}
+void out(const std::string& name, const std::vector<float>& L, const std::vector<float>& R) {
+    save(name + ".wav", L, R);
+    mp3(name + ".wav", name + ".mp3");
+}
+
+void testRenderDemos() {
+    std::printf("\n== Demonstrations\n");
+    std::vector<float> L, R;
+    // 1. the same note eight times, Life 50 % then Life 0 (a plucked default card patch, a little room)
+    for (float life : {50.f, 0.f}) {
+        Rig r;
+        r.set("life", life);
+        r.set("decay", 1.2f);
+        r.set("sustain", 0.f);
+        r.set("release", 0.8f);
+        r.set("fdecay", 0.6f);
+        r.set("fsustain", 0.f);
+        r.set("envamt", 45.f);
+        for (int i = 0; i < 8; ++i) r.note(0.2 + 0.9 * i, 0.5, 57.f, 0.7f);
+        std::vector<float> a, b;
+        r.render(0.2 + 0.9 * 8 + 1.0, a, b);
+        L.insert(L.end(), a.begin(), a.end());
+        R.insert(R.end(), b.begin(), b.end());
+    }
+    applyVfx(L, R, nullptr, [](std::vector<float>& P, ParamLayout& l) { P[(size_t)l.indexOf("t1.vfx.reverb")] = 4; P[(size_t)l.indexOf("t1.vfx.rvmix")] = 15; });
+    out("demo_same_note_life50_then_life0", L, R);
+    // 2. the voice cards rotating: one chord struck six times (Wear 70 %): every time on other cards
+    {
+        Rig r;
+        r.set("wear", 70.f);
+        r.set("spread", 60.f);
+        r.set("decay", 1.6f);
+        r.set("sustain", 30.f);
+        r.set("release", 0.7f);
+        for (int k = 0; k < 6; ++k)
+            for (float n : {50.f, 57.f, 62.f, 65.f}) r.note(0.2 + 1.3 * k, 1.0, n, 0.7f);
+        r.render(0.2 + 1.3 * 6 + 1.5, L, R);
+        applyVfx(L, R, nullptr, [](std::vector<float>& P, ParamLayout& l) { P[(size_t)l.indexOf("t1.vfx.reverb")] = 3; P[(size_t)l.indexOf("t1.vfx.rvmix")] = 18; });
+        out("demo_cards_rotating_chord_wear70", L, R);
+    }
+    // 3. a resonant filter sweep on each core (saw, C2, resonance 75 %): OTA cascade, ladder, 2-pole
+    {
+        std::vector<float> aL, aR;
+        for (int ft = 1; ft <= 3; ++ft) {
+            Rig r;
+            r.set("filter", (float)ft);
+            r.set("vco2", 50.f);
+            r.set("res", 75.f);
+            r.set("envamt", 0.f);
+            r.set("keytrack", 0.f);
+            r.set("sustain", 100.f);
+            r.set("attack", 0.05f);
+            r.set("release", 0.4f);
+            r.set("cutoff", 80.f);
+            r.note(0.1, 5.6, 36.f, 0.8f);
+            for (int i = 0; i <= 60; ++i) {
+                const double t = 0.2 + 5.2 * i / 60.0;
+                const double u = i <= 30 ? i / 30.0 : (60 - i) / 30.0;
+                r.param(t, "cutoff", (float)(80.0 * std::pow(100.0, u)));
+            }
+            std::vector<float> a, b;
+            r.render(6.3, a, b);
+            aL.insert(aL.end(), a.begin(), a.end());
+            aR.insert(aR.end(), b.begin(), b.end());
+        }
+        out("demo_filter_sweep_cascade_ladder_2pole", aL, aR);
+    }
+    // 4. the bass: legato glides and accents (Deep Pulse Bass, then Rubber Bass)
+    {
+        std::vector<float> aL, aR;
+        for (const char* name : {"Deep Pulse Bass", "Rubber Bass"}) {
+            Rig r;
+            r.preset(*presetNamed(name));
+            const float notes[16] = {33, 33, 45, 33, 36, 36, 38, 40, 33, 33, 45, 43, 41, 40, 38, 36};
+            const float vel[16] = {.95f, .6f, .7f, .6f, .95f, .6f, .7f, .65f, .95f, .6f, 1.f, .7f, .95f, .65f, .7f, .6f};
+            const bool slide[16] = {0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0};
+            const double step = 0.22;
+            for (int i = 0; i < 16; ++i) {
+                const double len = (i + 1 < 16 && slide[i + 1]) ? step * 1.15 : step * 0.6;
+                r.note(0.1 + step * i, len, notes[i], vel[i]);
+            }
+            std::vector<float> a, b;
+            r.render(0.1 + step * 16 + 0.6, a, b);
+            applyVfx(a, b, presetNamed(name));
+            aL.insert(aL.end(), a.begin(), a.end());
+            aR.insert(aR.end(), b.begin(), b.end());
+        }
+        out("demo_bass_glide_accent", aL, aR);
+    }
+    // 5. the string machine: a chord dry (phase-locked octaves, no ensemble), then through the Ensemble
+    {
+        const Preset* pr = presetNamed("Ensemble Strings");
+        std::vector<float> aL, aR;
+        for (int pass = 0; pass < 2; ++pass) {
+            Rig r;
+            r.preset(*pr);
+            for (float n : {45.f, 52.f, 57.f, 60.f, 64.f}) r.note(0.2, 3.5, n, 0.7f);
+            for (float n : {41.f, 48.f, 57.f, 60.f, 65.f}) r.note(4.2, 3.5, n, 0.7f);
+            std::vector<float> a, b;
+            r.render(9.5, a, b);
+            if (pass == 1) applyVfx(a, b, pr);
+            aL.insert(aL.end(), a.begin(), a.end());
+            aR.insert(aR.end(), b.begin(), b.end());
+        }
+        out("demo_string_machine_dry_then_ensemble", aL, aR);
+    }
+    // 6. Wear 0 % then 100 %: the same phrase on a new, freshly calibrated instrument, then on an old one
+    {
+        std::vector<float> aL, aR;
+        const Preset* pr = presetNamed("Night Pad");
+        for (float wear : {0.f, 100.f}) {
+            Rig r;
+            r.preset(*pr);
+            r.set("wear", wear);
+            r.set("attack", 0.15f);
+            r.set("release", 1.5f);
+            const float ch[3][4] = {{45, 52, 60, 64}, {41, 48, 57, 64}, {43, 50, 59, 62}};
+            for (int k = 0; k < 3; ++k)
+                for (float n : ch[k]) r.note(0.2 + 2.2 * k, 2.0, n + 12.f, 0.7f);
+            r.note(6.9, 2.5, 69.f, 0.7f);
+            r.note(6.9, 2.5, 81.f, 0.6f);
+            std::vector<float> a, b;
+            r.render(10.5, a, b);
+            applyVfx(a, b, pr);
+            aL.insert(aL.end(), a.begin(), a.end());
+            aR.insert(aR.end(), b.begin(), b.end());
+        }
+        out("demo_wear0_then_wear100", aL, aR);
+    }
+    // 7. the self-oscillating ladder played as an oscillator (resonance 100 %, key tracking 100 %), a fifth melody
+    {
+        Rig r;
+        r.set("model", AN::kMono);
+        r.set("saw", 0.f);
+        r.set("vco2", 0.f);
+        r.set("res", 100.f);
+        r.set("keytrack", 100.f);
+        r.set("cutoff", 261.63f);
+        r.set("envamt", 0.f);
+        r.set("glide", 0.08f);
+        r.set("sustain", 100.f);
+        r.set("attack", 0.03f);
+        r.set("release", 0.5f);
+        r.set("level", 9.f);
+        const float mel[8] = {60, 67, 72, 71, 67, 64, 62, 60};
+        for (int i = 0; i < 8; ++i) r.note(0.2 + 0.5 * i, 0.55, mel[i], 0.8f);
+        r.render(5.0, L, R);
+        applyVfx(L, R, nullptr, [](std::vector<float>& P, ParamLayout& l) { P[(size_t)l.indexOf("t1.vfx.reverb")] = 2; P[(size_t)l.indexOf("t1.vfx.rvmix")] = 25; });
+        out("demo_self_oscillating_ladder_melody", L, R);
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+/// Every preset, dry, on the audition's phrases (tools/audition.cpp): the engine's own peak must stay below its
+/// output limiter (0.8 = -1.9 dBFS), with some headroom.
+void testPresetPeaks() {
+    std::printf("\n== Presets: engine output (dry) on the audition phrases, before the track's level and effects\n");
+    struct Ev { double t; float note; float vel; double dur; };
+    const std::vector<Ev> keys = {
+        {0.00, 57, .58f, 3.2}, {0.00, 64, .52f, 3.2}, {0.02, 72, .70f, 0.85}, {0.90, 71, .55f, 0.75}, {1.70, 69, .62f, 1.5},
+        {3.40, 53, .60f, 3.2}, {3.40, 60, .52f, 3.2}, {3.42, 69, .64f, 0.75}, {4.20, 72, .68f, 0.75}, {5.00, 76, .74f, 1.6},
+        {6.80, 55, .60f, 2.8}, {6.80, 62, .50f, 2.8}, {6.82, 74, .70f, 0.75}, {7.60, 71, .60f, 0.75}, {8.40, 67, .55f, 1.2},
+        {9.90, 76, .55f, 0.30}, {10.25, 76, .62f, 0.30}, {10.60, 76, .58f, 0.30}, {10.95, 76, .66f, 0.55},
+        {11.80, 45, .62f, 3.2}, {11.82, 52, .56f, 3.2}, {11.84, 60, .58f, 3.2}, {11.86, 64, .60f, 3.2}, {11.88, 69, .66f, 3.2}};
+    const std::vector<Ev> bass = {
+        {0.00, 33, .70f, 1.5}, {1.70, 33, .55f, 0.4}, {2.20, 40, .62f, 1.0}, {3.40, 29, .72f, 2.4}, {6.00, 36, .60f, 0.6},
+        {6.80, 31, .70f, 1.4}, {8.40, 38, .58f, 1.2}, {9.90, 33, .55f, 0.3}, {10.25, 33, .62f, 0.3}, {10.60, 33, .58f, 0.3},
+        {10.95, 33, .66f, 0.5}, {11.80, 33, .72f, 3.2}};
+    FILE* f = csv("presets.csv", "preset,category,engine_peak_dbfs,engine_rms_dbfs");
+    for (const auto& pr : AN::presets()) {
+        Rig r;
+        r.preset(pr);
+        const bool isBass = !std::strcmp(pr.category, "Bass");
+        for (const auto& e : isBass ? bass : keys) r.note(0.1 + e.t, e.dur, e.note, e.vel);
+        std::vector<float> L, R;
+        r.render(19.0, L, R);
+        const double pk = db(peakOf(L, R)), rm = db(rmsOf(mono(L, R), 0, L.size()));
+        std::printf("  %-18s %-8s peak %6.1f dBFS  rms %6.1f dBFS\n", pr.name, pr.category, pk, rm);
+        if (f) std::fprintf(f, "%s,%s,%.2f,%.2f\n", pr.name, pr.category, pk, rm);
+        CHECK(pk < -3.0, "%s: engine peak %.1f dBFS (the output limiter starts at -1.9)", pr.name, pk);
+    }
+    if (f) std::fclose(f);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -776,6 +987,8 @@ int main(int argc, char** argv) {
     if (want("fuzz")) testFuzz();
     if (want("alloc")) testAllocations();
     if (want("cpu")) testCpu();
+    if (want("presets")) testPresetPeaks();
+    if (want("render")) testRenderDemos();
     std::printf("\n%s (%d)\n", gFail ? "FAILED" : "ALL PASSED", gFail);
     return gFail ? 1 : 0;
 }
