@@ -293,29 +293,31 @@ void setBeater(Ctx& c) {
     c.tau08 = tau * std::pow(std::max(c.speed08, 0.05f), -(p - 1.f) / (p + 1.f));
 }
 
-/// Output gain: about -15 dBFS peak for a velocity-0.8 strike, then the measured trim across the range.
-void normalise(Ctx& c, bool rubbed) {
+/// Output gain: about -15 dBFS peak for a velocity-0.8 strike (or for the steady singing of a rubbed note), then the
+/// measured trim across the range. Struck then rubbed: the smaller of the two, so that neither part exceeds it.
+void normalise(Ctx& c, bool strike, bool rub) {
     VoiceSetup& S = c.S;
-    if (rubbed && c.rubMode >= 0) {
+    float gRub = 0.f, gStrike = 0.f;
+    if (rub && c.rubMode >= 0) {
         // stick-slip: the surface under the stick moves at about the rubbing speed, so the driven mode's velocity
         // amplitude is about v / phi (phi: its shape at the contact); the output is that times its radiation weight
         const int i = c.rubMode;
         const float phi = std::max(std::fabs(S.rubPhi[i]) / (S.order[i] > 0 && S.rubKind != kRubFixed ? (float)S.order[i] : 1.f), 0.02f);
         const float V = c.rubSpeed / phi;
         const float o = 0.5f * (std::fabs(S.oL[i]) + std::fabs(S.oR[i])) + 0.3f * std::fabs(S.rad[i]);
-        S.gain = 0.178f / std::max(V * o / c.fs, 1e-12f) * levelTrim(c.model, c.note, true);
-        return;
+        gRub = 0.178f / std::max(V * o / c.fs, 1e-12f) * levelTrim(c.model, c.note, true);
     }
-    const float J = S.hMass * c.speed08 * 1.6f;
-    float sum = 0.f;
-    for (int i = 0; i < S.n; ++i)
-        sum += 0.5f * (std::fabs(S.oL[i]) + std::fabs(S.oR[i])) * std::fabs(S.phiS[i]) * contactSpec(S.f[i], c.tau08) /
-               S.mass[i];
-    const float est = J * sum * 0.5f / c.fs;
-    S.gain = 0.178f / std::max(est, 1e-12f) * levelTrim(c.model, c.note, rubbed);
-    // struck, then rubbed: the singing must not rise above the strike's calibration
-    if (!rubbed && c.S.rubKind != kRubNone && c.rubAfterStrike)
-        S.gain *= std::min(1.f, levelTrim(c.model, c.note, true) / levelTrim(c.model, c.note, false));
+    if (strike || gRub <= 0.f) {
+        const float J = S.hMass * c.speed08 * 1.6f;
+        float sum = 0.f;
+        for (int i = 0; i < S.n; ++i)
+            sum += 0.5f * (std::fabs(S.oL[i]) + std::fabs(S.oR[i])) * std::fabs(S.phiS[i]) * contactSpec(S.f[i], c.tau08) /
+                   S.mass[i];
+        const float est = J * sum * 0.5f / c.fs;
+        gStrike = 0.178f / std::max(est, 1e-12f) * levelTrim(c.model, c.note, false);
+    }
+    if (strike && gRub > 0.f) S.gain = std::min(gStrike, gRub);
+    else S.gain = strike || gRub <= 0.f ? gStrike : gRub;
 }
 
 /// Statistical high band above the bank: nb bands up to 16 kHz with the model's decay law.
@@ -794,7 +796,7 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     S.strike = out.strike;
     c.rubAfterStrike = out.strike && out.rub;
     c.rubSpeed = out.rubSpeed;
-    normalise(c, out.rub && !out.strike);
+    normalise(c, out.strike, out.rub);
     S.seed = v.seed;
     S.seedKey = 0x9E3779B9u * (uint32_t)(note * 64.f + 4096.f) + 0x632BE5ABu;
     S.fresh = org.life();
