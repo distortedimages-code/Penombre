@@ -1,0 +1,28 @@
+# native g++ -O3 (x86-64 SSE2), wall clock, best of 3, 48 kHz, 32-sample blocks, 8 notes held
+case,quality,percent
+Church Bell,Eco,0.91
+Church Bell,High,1.24
+Handbell,Eco,0.70
+Handbell,High,0.91
+Singing Bowl,Eco,0.59
+Singing Bowl,High,0.63
+Glass Harmonica,Eco,0.82
+Glass Harmonica,High,1.18
+Tam-tam,Eco,3.20
+Tam-tam,High,4.14
+Opera Gong,Eco,1.98
+Opera Gong,High,2.13
+Bell Plate,Eco,1.76
+Bell Plate,High,2.09
+Frame Drum,Eco,0.04
+Frame Drum,High,0.05
+Timpani,Eco,0.66
+Timpani,High,0.91
+Slit Drum,Eco,0.12
+Slit Drum,High,0.15
+Lithophone,Eco,0.21
+Lithophone,High,0.26
+Singing Bowl rubbed,Eco,2.81
+Singing Bowl rubbed,High,2.83
+Tam-tam fortissimo,Eco,3.12
+Tam-tam fortissimo,High,3.86
