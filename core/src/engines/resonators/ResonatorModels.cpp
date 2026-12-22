@@ -614,15 +614,15 @@ float rubForceFor(const NoteDesign& d, float growth) {
 float levelTrim(int model, float note, bool rubbed) {
     // dB at C1, C2 .. C8 (MIDI 24 .. 108), measured by `penombre_test_resonators calibrate` (velocity 0.8, defaults)
     static const float kTrim[kNumModels][8] = {
-        {2.2f, 2.5f, 2.6f, 2.4f, 2.5f, 3.5f, 4.6f, 4.6f},  // Church Bell
-        {-6.7f, -6.7f, -6.7f, -4.9f, -3.9f, -5.4f, -5.9f, -7.6f},  // Handbell
-        {-6.4f, -6.4f, -7.0f, -7.2f, 1.1f, -2.6f, -0.4f, -0.4f},  // Singing Bowl
-        {-7.5f, -7.5f, -7.5f, -6.5f, -8.0f, -10.1f, -10.1f, -9.1f},  // Glass Harmonica
-        {-8.8f, -11.5f, -15.9f, -16.3f, -16.3f, -16.3f, -16.3f, -16.3f},  // Tam-tam
-        {-5.0f, -5.0f, -5.0f, -3.4f, -4.4f, 1.2f, 2.6f, 2.6f},  // Opera Gong
+        {0.4f, 0.4f, -0.1f, 0.4f, 0.6f, 0.3f, 1.5f, 1.5f},  // Church Bell
+        {-5.0f, -5.0f, -5.0f, -4.4f, -4.4f, -6.5f, -6.6f, -8.6f},  // Handbell
+        {-7.0f, -7.0f, -6.8f, -6.2f, 1.0f, -3.0f, -4.7f, -4.7f},  // Singing Bowl
+        {-6.1f, -6.1f, -6.1f, -6.3f, -6.8f, -6.3f, -9.2f, -10.9f},  // Glass Harmonica
+        {-8.6f, -10.7f, -14.5f, -16.5f, -16.5f, -16.5f, -16.5f, -16.5f},  // Tam-tam
+        {-4.5f, -4.5f, -4.5f, -3.2f, -4.6f, 0.9f, 2.2f, 2.2f},  // Opera Gong
         {-2.6f, -2.7f, -5.4f, -5.8f, -7.6f, -11.7f, -13.2f, -13.2f},  // Bell Plate
-        {5.8f, 5.4f, 3.6f, 2.5f, 1.4f, 1.4f, 1.4f, 1.4f},  // Frame Drum
-        {7.4f, 7.3f, 7.9f, 6.7f, 6.4f, 6.4f, 6.4f, 6.4f},  // Timpani
+        {7.0f, 6.0f, 3.3f, 1.3f, -0.9f, -0.9f, -0.9f, -0.9f},  // Frame Drum
+        {7.8f, 7.3f, 9.9f, 7.8f, 7.4f, 7.4f, 7.4f, 7.4f},  // Timpani
         {-2.8f, -2.8f, -2.7f, -1.7f, 2.8f, 0.4f, -2.5f, -2.5f},  // Slit Drum
         {-1.9f, -1.9f, -1.2f, -0.3f, 1.0f, 0.1f, -0.8f, -5.3f},  // Lithophone
     };
