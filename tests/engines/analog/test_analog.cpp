@@ -318,10 +318,11 @@ void testAlias() {
         {"C6 saw, ladder, res 60 %", 84.f, [](Rig& r) { r.set("filter", 2.f); r.set("res", 60.f); r.set("cutoff", 6000.f); }},
     };
     for (const auto& c : cases) {
-        for (int q : {1, 0}) {
+        for (int q : {2, 1, 0}) {
             const double a = aliasRatio(q, c.note, c.s);
-            std::printf("  %-36s %-4s %6.1f dB\n", c.name, q ? "High" : "Eco", a);
-            if (f) std::fprintf(f, "%s,%s,%.2f\n", c.name, q ? "High" : "Eco", a);
+            const char* qn = q == 2 ? "Ultra" : (q ? "High" : "Eco");
+            std::printf("  %-36s %-5s %6.1f dB\n", c.name, qn, a);
+            if (f) std::fprintf(f, "%s,%s,%.2f\n", c.name, qn, a);
             if (q == 1 && !std::strcmp(c.name, "C7 saw")) CHECK(a < -60.0, "C7 saw alias %.1f dB in High", a);
         }
     }
