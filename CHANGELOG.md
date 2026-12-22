@@ -3,6 +3,21 @@
 Chaque section `## X.Y.Z` devient la note de la version publiée sur GitHub (workflow macOS) ; l’instrument
 en affiche les premières lignes dans son menu de mise à jour.
 
+## 0.3.0 — 22 décembre 2026
+
+**Toutes les machines sonores sont nouvelles.** Les huit anciens moteurs sont remplacés ; les réglages
+de voix enregistrés avec la 0.2.0 ne sont pas repris.
+
+- **Huit moteurs en modélisation physique** : Piano, Strings, Winds, Voices, Mallets, Resonators, Electric, Analog.
+- **Chaque note est légèrement différente** : *Life* règle la part de vie du jeu, *Wear* l’âge de l’instrument.
+- **128 presets**, seize par moteur, avec leur chorus, leur couleur et leur réverbération.
+- **Réverbération algorithmique intégrée à chaque piste**, cinq chorus, et des couleurs : bande, poussière, cabine
+  tournante, trémolo, halo, montée.
+- **Treize scènes** refaites avec les nouveaux instruments.
+- **Navigateur** : voix et réverbération demandent moins de calcul ; sur téléphone, la page ne s’ouvre plus par
+  erreur en format tablette et affiche le nom du preset.
+- L’application ne demande plus l’accès au micro : l’entrée audio est retirée.
+
 ## 0.2.0 — 7 décembre 2026
 
 Première version téléchargeable pour macOS (application, Audio Unit, VST3 ; Apple Silicon et Intel).

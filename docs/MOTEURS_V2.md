@@ -9,8 +9,7 @@ des effets **originaux**. Ne pas chercher à retrouver le son des anciens moteur
 
 L’ordre est celui du choix « Engine » de chaque piste (`EngineType`, `engines/EngineRegistry.cpp`). Chaque
 emplacement a son dossier `core/src/engines/<dossier>/` et un en-tête `<Nom>.h` qui définit `pnb::<Nom>`
-(`kId`, `kName`, `addParams`, `presets`). Tant qu’un moteur n’est pas livré, son en-tête contient un
-remplaçant (`Placeholder.h`).
+(`kId`, `kName`, `addParams`, `presets`). Les huit sont livrés.
 
 | # | Dossier / kId | Nom (UI) | Contenu |
 |---|---|---|---|
@@ -18,14 +17,13 @@ remplaçant (`Placeholder.h`).
 | 1 | `strings` | Strings | Cordes frottées (violon, alto, violoncelle, contrebasse, viole), pincées (harpe, guitares, pizzicato), pupitres de N musiciens |
 | 2 | `winds` | Winds | Vents : flûtes, clarinette, hautbois / anches, flûte de Pan, shakuhachi, ocarina, harmonium et accordéon (anches libres), orgue à tuyaux |
 | 3 | `voices` | Voices | Voix : conduit vocal physique et source glottique, chœurs de N chanteurs tous différents, voyelles, bouche fermée, chant diphonique |
-| 4 | `lames` | Lames (Mallets) | Percussions accordées (déjà livré) : à rafraîchir avec la couche organique et des presets ; marimba et vibraphone |
+| 4 | `lames` | Lames (Mallets) | Percussions accordées, jouets et lames rares ; marimba et vibraphone ; mélanges de deux instruments |
 | 5 | `resonators` | Resonators | Cloches, bols chantants (frappés et frottés), gongs et tam-tam non linéaires, plaques, membranes, bois et pierres, harmonica de verre |
 | 6 | `electric` | Electric | Piano à lames métalliques (tine), piano à anches électrostatique, orgue à roues phoniques, Ondes (ruban, diffuseurs) |
 | 7 | `analog` | Analog | Synthèse analogique modélisée au niveau des composants : poly, basse, machine à cordes ; chaque voix est une carte différente |
 
 Pas de noms de marques dans l’interface (pas de « Rhodes », « Wurlitzer », « Hammond », « Leslie », « Juno »…).
-Les anciens moteurs (`FeltPiano`, `BowedString`, `ModalObject`, `Poly60`, `Minotaure`, `Ondes`, `Choir`,
-`Friction`) restent compilés mais ne sont plus enregistrés ; leur code peut être réutilisé, puis ils seront retirés.
+Les anciens moteurs ont été retirés le 22 décembre 2026 (ils restent dans l’historique Git).
 
 ## Couche organique commune (`core/src/organic/Organic.h`)
 

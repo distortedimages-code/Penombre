@@ -1,6 +1,6 @@
 # Pénombre
 
-Synthétiseur / séquenceur algorithmique : un séquenceur génératif à six pistes (Euclide façon Torso T1, processus « Glass », jeu « Frahm », basse suiveuse), des voix physiques très organiques (piano feutre, archet, objets résonants, percussions accordées rares et jouets, poly analogique, pédalier basse, ondes, chœur), un écho à bande interactif, la réverbération Clouds, **Espace** (réverbération à convolution sur douze lieux réels mesurés), **Corps** (caisses d’instruments mesurées, en insert sur chaque piste) et quatre LFO assignables façon Torso S4. Il joue dans 34 **accordages microtonaux** (tempéraments historiques, intonation juste, maqamat, makamlar, dastgah, ragas, gamelan, EDO, Bohlen–Pierce…) ou toute gamme **Scala** importée, et sert aussi de **séquenceur MIDI à six pistes** (MPE, MIDI Tuning Standard, horloge, MTS-ESP).
+Synthétiseur / séquenceur algorithmique : un séquenceur génératif à six pistes (Euclide façon Torso T1, processus « Glass », jeu « Frahm », basse suiveuse), huit moteurs en **modélisation physique** (pianos, cordes, vents, voix, percussions accordées, cloches et gongs, claviers électriques, synthèse analogique) où chaque note est très légèrement différente, 128 presets avec leur chorus, leur couleur et leur réverbération intégrés, un écho à bande interactif, la réverbération Clouds, **Espace** (réverbération à convolution sur douze lieux réels mesurés), **Corps** (caisses d’instruments mesurées, en insert sur chaque piste) et quatre LFO assignables façon Torso S4. Il joue dans 34 **accordages microtonaux** (tempéraments historiques, intonation juste, maqamat, makamlar, dastgah, ragas, gamelan, EDO, Bohlen–Pierce…) ou toute gamme **Scala** importée, et sert aussi de **séquenceur MIDI à six pistes** (MPE, MIDI Tuning Standard, horloge, MTS-ESP).
 
 Le même cœur C++17 (aucune dépendance) est compilé :
 
@@ -21,7 +21,10 @@ core/src/
                 Sequencer.* — 4 algorithmes par piste, horloge à l’échantillon près
   tuning/       Tuning.*   — bibliothèque d’accordages, lecteurs Scala .scl/.kbm, touche → hauteur
   midi/         MidiOut.*  — sortie MIDI des pistes : canaux, MPE, MTS SysEx, horloge
-  engines/      Instrument.h + un fichier par moteur de voix
+  engines/      Instrument.h, Macros.*, EngineRegistry.cpp + un dossier par moteur (piano, strings, winds, voices,
+                lames, resonators, electric, analog), chacun documenté dans docs/<moteur>/README.md
+  organic/      Organic.*  — variation de chaque note, individualité de l’instrument, dérive, mémoire du jeu
+  fx/voice/     effets de voix par piste : couleur, chorus, réverbération algorithmique (docs/VOICE_FX.md)
   fx/           TapeEcho, CloudsReverb (adaptée de Mutable Instruments), MasterBus,
                 Convolver (convolution partitionnée non uniforme), ImpulseBank / ImpulseShaper (réponses
                 impulsionnelles), Espace (lieu) et Corps (caisse d’instrument), ImpulseLibrary.h (généré)
@@ -32,10 +35,11 @@ core/src/
   UiJson.*      descriptions JSON partagées (paramètres, accords) pour l’interface
 plugin/         processeur JUCE (MTS-ESP client / maître), WebEditor (interface web embarquée), ancienne interface native en secours
 web/            interface (index.html, app.js, style.css, assets/), AudioWorklet, API C exportée (src/)
-tools/          penombre_render (rendu hors-ligne en WAV), tests du séquenceur et de la convolution,
+tools/          penombre_render (rendu hors-ligne en WAV), penombre_audition (tous les presets d’un moteur),
+                les programmes de test,
                 ir/prepare.py (téléchargement et préparation reproductibles des réponses impulsionnelles)
 assets/ir/      réponses impulsionnelles (FLAC 16 bits, 48 kHz) et LICENCES.md
-tests/          tests et rendus de chaque moteur, test_tuning (accordages, Scala, harmonie, MIDI)
+tests/          tests de chaque moteur (engines/), séquenceur, presets, couche organique, effets de voix, test_tuning (accordages, Scala, harmonie, MIDI)
 third_party/    clouds (MIT), mts-esp (0BSD), dr_libs (domaine public / MIT-0)
 ```
 
@@ -54,28 +58,30 @@ Chaque piste choisit un **algorithme** :
 
 **Harmonie** : tonique et gamme (10 modes), accordage (voir plus bas), style de progression, **nombre de changements de 1 à 8**, mesures par accord, variation et mutation (les cycles suivants se transforment peu à peu : relatif, sus, add9, renversements, emprunts). Le mode « accord au clavier » laisse un accord tenu au clavier remplacer la progression.
 
-**Extraction de basse** : dans l’onglet *Mixage*, choisissez la piste à suivre et la piste de destination, puis cliquez sur « Extraire la basse ». La destination passe en algorithme *Basse* avec le pédalier *Minotaure*, à l’octave 2.
+**Extraction de basse** : dans l’onglet *Mixage*, choisissez la piste à suivre et la piste de destination, puis cliquez sur « Extraire la basse ». La destination passe en algorithme *Basse* avec un son de basse, à l’octave 2.
 
 ### Moteurs de voix
 
-Chaque moteur a **deux couches** (page *VOICE*) : la première montre ses 8 commandes principales, dont des **macros** qui déplacent plusieurs réglages à la fois (par exemple *Pression* du Friction : force et vitesse d'archet) ; *DETAIL ›* ouvre toutes les sections. Les macros sont neutres à 0 et s'ajoutent aux réglages de détail, comme un LFO tenu. Le nom du moteur, en haut de l'écran, ouvre le menu des moteurs. Les pads du bas servent à essayer le son : *Hold* (l'accord en cours sonne), octave, notes de la gamme. Sur *Friction*, l'écran montre la corde : la frotter du doigt joue l'archet.
+Chaque moteur a **deux couches** (page *VOICE*) : la première montre ses 8 commandes principales, dont des **macros** qui déplacent plusieurs réglages à la fois (par exemple *Pressure* des Strings : force et vitesse d’archet) ; *DETAIL ›* ouvre toutes les sections. Les macros sont neutres à 0 et s'ajoutent aux réglages de détail, comme un LFO tenu. Le nom du moteur, en haut de l'écran, ouvre le menu des moteurs. Les pads du bas servent à essayer le son : *Hold* (l'accord en cours sonne), octave, notes de la gamme. Avec les *Strings* à l’archet, l’écran montre la corde : la frotter du doigt joue l'archet.
 
-| Moteur | Inspiration | Principe |
+| Moteur | Instruments | Principe |
 |---|---|---|
-| **Feutre** | piano feutre (Frahm) | marteau feutré non linéaire, cordes en guides d’onde couplées, table d’harmonie, bruits mécaniques |
-| **Archet** | Friktion | modèle d’archet frottant (courbe de friction) sur guide d’onde, corps résonant |
-| **Friction** | Friktion, Osmose, Chromaphone, Elements | corde raide en forme modale ; archet à crins souples (1 ou 3 points en *Ultra*), doigt, chevalet couplé dans les deux sens au corps, marteau feutré : tous les contacts sont résolus sans itération avec un bilan d’énergie garanti ; colophane thermique (d’après Woodhouse) ; flageolets, glissés, loup ; cordes sympathiques accordées sur l’accord en cours ; excitateurs **archet, pincé (doigt → plectre), frappé, souffle, entrée audio** ; voir `docs/friction/` |
-| **Matière** | Objekt | excitateurs (maillet, souffle, archet) sur résonateurs modaux (bois, verre, métal, membrane) |
-| **Poly 60** | Juno‑60 | DCO à BLEP, sub, bruit, filtre 4 pôles OTA modélisé, HPF, chorus BBD I/II/I+II |
-| **Minotaure** | Taurus / Sirin | deux oscillateurs, filtre en échelle de transistors, glide, pédalier |
-| **Ondes** | Ondes Martenot | ruban et touche d’intensité, diffuseurs (Principal, Palme, Métallique) |
-| **Chœur** | machine à chœurs | voix formantiques multiples, voyelles, souffle, ensemble |
-| **Lames** | Chromaphone, instruments réels | percussions accordées rares et jouets en modélisation physique : **piano jouet, glockenspiel, célesta, boîte à musique, kalimba, handpan, tambour à langues, gendèr (ombak), crotales, verres** ; modes issus de la théorie des poutres de Timoshenko (éléments finis : barres creusées, tiges encastrées, dents lestées, lames sur chevalet, langues) et de mesures publiées ; maillets, marteaux, doigts, pouce et ergots par contact non linéaire (Hertz / feutre, Hunt-Crossley) résolu sans itération avec bilan d’énergie ; étouffoirs, tubes et boîtes accordés, cavités de Helmholtz, capsules qui grésillent, objets sympathiques ; **mélanges** de deux modèles (parallèle sous un même maillet ou morphose) ; voir `docs/lames/` |
+| **Piano** | grand de concert, demi-queue, droit, droit à feutre, vieux droit, piano préparé | marteau feutré non linéaire, cordes raides couplées au chevalet (double déclin), table d’harmonie, pédale et résonances sympathiques, bruits de mécanique |
+| **Strings** | violon, alto, violoncelle, contrebasse, viole, harpe, guitares ; de 1 à 16 musiciens | archet et corde en guides d’onde, colophane, corps, main gauche et oreille du musicien ; cordes sympathiques ; archet à la main |
+| **Winds** | flûtes, clarinettes, hautbois, cor anglais, basson, ocarina, shakuhachi, harmonium, accordéon, orgue | jet d’air ou anche couplés à la perce ; souffle, langue, embouchure |
+| **Voices** | solistes et chœurs de 2 à 16 chanteurs | source glottique et conduit vocal de 38 à 56 sections, conduit nasal ; bouche fermée, chant diphonique |
+| **Mallets** (`lames`) | marimba, vibraphone, célesta, glockenspiel, piano jouet, boîte à musique, kalimba, handpan, tambour à langues, gendèr, crotales, verres | modes calculés (poutres de Timoshenko) ou mesurés, maillets par contact non linéaire, tubes, étouffoirs ; **mélanges** de deux instruments |
+| **Resonators** | cloches, bols chantants, gongs, tam-tam, timbales, bois, pierres, harmonica de verre | synthèse modale, frappe et frottement, plaques non linéaires quand on frappe fort |
+| **Electric** | pianos à lames et à anches, orgue à roues phoniques, Ondes | lame et capteur, anche électrostatique, roues et cabine tournante, ruban et haut-parleurs résonants |
+| **Analog** | deux polyphoniques, basse, machine à cordes | circuits modélisés composant par composant ; chaque voix est une carte un peu différente |
+
+Chaque moteur a 16 **presets** (choisis en haut de l’écran), effets de voix compris. **Life** règle l’écart entre deux notes (0 % = machine, 50 % = musicien attentif) et **Wear** l’âge de l’instrument.
 
 Chaque moteur choisit son facteur de suréchantillonnage (1×, 2× ou 4×) selon le réglage global *Qualité*. La décimation utilise des FIR demi-bande Kaiser (> 110 dB de réjection, réponse plate à 0,00 dB jusqu’à 21 kHz).
 
 ### Effets
 
+- **Effets de voix** (par piste, enregistrés dans les presets, `docs/VOICE_FX.md`) : couleur (bande, poussière, cabine tournante, trémolo, halo, montée), chorus (cinq modes) et **réverbération algorithmique** intégrée au son.
 - **Écho à bande** : vitesse de bande avec inertie du cabestan (ralentir, accélérer, arrêter), têtes multiples, réinjection saturante, **boucle** (la bande tourne sans nouvelle écriture), pleurage / scintillement, souffle et usure.
 - **Réverbération Clouds** : la réverbération de Mutable Instruments Clouds (MIT, Émilie Gillet), adaptée en flottant avec modulation et prédélai.
 - **Espace** (envoi, à côté de la réverbe Clouds) : réverbération à convolution sur des lieux réels mesurés — sauna, cage d’escalier, salle de classe, salon de musique (Brahmssaal de Detmold), grotte, tunnel, salle de concert, chapelle, hall de réacteur, cathédrale (York Minster), mausolée (Hamilton), ressort. Pré-délai, *Taille* (rééchantillonnage de la réponse : loi des maquettes, délais × s, modes ÷ s), *Déclin* et *Amortissement* (enveloppes de décroissance par bande, calées sur le T30 mesuré de chaque bande), coupe-bas, coupe-haut, largeur, *Proximité* (balance réflexions précoces / queue), *Air* (le souffle propre du lieu : bruit rose très faible qui respire, passé dans la salle) et *Sympathie* (cordes sympathiques accordées sur l’accord en cours, comme un piano pédale enfoncée). Envoi par piste, retour et « Écho→Espace » dans les retours.
@@ -90,9 +96,8 @@ Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libre
 ### Expression
 
 - **MPE** (plugin et Web MIDI) : pression, glissé (CC74) et pitch bend par note, aftertouch polyphonique, transmis aux voix (`Instrument::noteExpression`).
-- **Archet tactile** (moteur *Friction*, page *VOICE*) : frottez la corde affichée — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force ; main immobile = archet arrêté, reprise du geste = changement d’archet. *Hold* tient l’accord en cours (revoisé à chaque changement).
+- **Archet tactile** (moteur *Strings*, page *VOICE*) : frottez la corde affichée — vitesse du geste = vitesse d’archet, hauteur = point de contact (haut = chevalet), pression de l’Apple Pencil = force ; main immobile = archet arrêté, reprise du geste = changement d’archet. *Hold* tient l’accord en cours (revoisé à chaque changement).
 - **Clear** (sous les pistes) : *Track* vide la séquence de la piste choisie (motif euclidien sans impulsion : tournez *Pulses* pour remettre des notes), *All* toutes les pistes ; le son et l’harmonie restent. Rappuyer dans les 5 s annule.
-- **Entrée audio** (plugin) : le bus d’entrée optionnel (side-chain, mono ou stéréo) excite les cordes de *Friction* avec l’excitateur *Entrée* (`Instrument::setExternalInput`).
 - **Harmonie** : chaque voix reçoit l’accord et la gamme en cours, en hauteurs accordées (`Instrument::setHarmonyPitches`), par exemple pour accorder des cordes sympathiques.
 
 ### Accordages microtonaux
@@ -147,7 +152,7 @@ Les binaires sont produits dans `build/plugin/Penombre_artefacts/Release/` : `St
 - **Windows** : `cmake -B build -G "Visual Studio 17 2022"`.
 - **Linux** : installez les dépendances JUCE (`libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev libwebkit2gtk-4.1-dev libgtk-3-dev`).
 
-Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`. Tests de la convolution (exactitude, latence, fondus, silence, dénormaux, Espace, Corps, coût CPU) : `./build/tools/penombre_test_convolver` (`--quick` sous valgrind).
+Sans JUCE, le cœur seul et les outils se compilent avec `-DPENOMBRE_BUILD_PLUGIN=OFF`. Tests de la convolution (exactitude, latence, fondus, silence, dénormaux, Espace, Corps, coût CPU) : `./build/tools/penombre_test_convolver` (`--quick` sous valgrind). Chaque moteur a le sien : `./build/tools/penombre_test_piano` (`strings`, `winds`, `voices`, `lames`, `resonators`, `electric`, `analog`), avec `only <test>` pour n’en lancer qu’une partie ; les tests communs sont `penombre_test_{sequencer,presets,macros,organic,voicefx,tuning}`. Dans le navigateur, `node web/bench.mjs` mesure le coût des scènes et `node web/bench_tails.mjs <moteur 0..7>` celui des notes qui s’éteignent.
 
 Les réponses impulsionnelles de `assets/ir/` sont produites par `python3 tools/ir/prepare.py` (numpy, scipy, curl, ffmpeg) : le script retélécharge les sources, vérifie leur SHA-256 et régénère les FLAC, `assets/ir/LICENCES.md` et `core/src/fx/ImpulseLibrary.h`.
 
@@ -170,6 +175,8 @@ Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à l
 ./build/tools/penombre_render demo.wav 60                     # scène par défaut, 60 s
 ./build/tools/penombre_render demo.wav 30 g.style=1 g.changes=8 t1.mix.engine=2
 ./build/tools/penombre_render demo.wav 30 fx.space.ir=9 t1.mix.body=1   # cathédrale, guitare Torres sur T1
+./build/tools/penombre_render flute.wav 20 preset=1:winds:0      # premier preset de Winds sur la piste 1
+./build/tools/penombre_audition winds sortie/ mp3             # tous les presets d’un moteur
 ./build/tools/penombre_render --list                          # tous les identifiants
 ./build/tools/penombre_render rast.wav 30 g.tuning=8          # la scène par défaut en maqam Rast
 ./build/tools/penombre_test_tuning                            # tests accordages, Scala, harmonie, MIDI
@@ -180,8 +187,7 @@ Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à l
 ## Notes et licences
 
 - **Partitions** : aucune partition protégée n’a été copiée ni reproduite. Les algorithmes « Glass » et « Frahm » encodent des **procédés stylistiques généraux** (processus additifs, arpèges en boucle, ostinatos oscillants, pédales, houle dynamique, rubato…), et les progressions sont des tournures harmoniques génériques.
-- **Chœur** : le modèle de voix du « MIFM1 » n’était pas disponible ici. Le moteur *Chœur* est donc un nouveau modèle formantique écrit pour Pénombre.
-- **Marques** : Torso, Reason Studios (Friktion, Objekt), Roland (Juno‑60), Moog (Taurus, Sirin) et Mutable Instruments sont des marques de leurs propriétaires. Pénombre s’en inspire musicalement, sans affiliation, et n’en reprend aucun code ni échantillon propriétaire.
+- **Marques** : Torso, et Mutable Instruments sont des marques de leurs propriétaires. Pénombre s’en inspire musicalement, sans affiliation, et n’en reprend aucun code ni échantillon propriétaire.
 - **JUCE** est sous double licence AGPLv3 / commerciale. Distribuer le plugin en sources fermées nécessite une licence JUCE.
 - **Clouds** (Mutable Instruments, Émilie Gillet) est sous licence MIT. La notice d’origine est conservée dans `third_party/clouds/`.
 - **MTS-ESP** (ODDSound) : bibliothèques client et maître sous licence 0BSD, copiées sans modification dans `third_party/mts-esp/` (plugin seulement ; `libMTS` est chargée à l’exécution si elle est installée).
@@ -198,6 +204,5 @@ Le plugin embarque `web/index.html`, `app.js`, `style.css` et `web/assets/` à l
 - **dr_flac** (David Reid, domaine public / MIT-0) lit les FLAC dans les outils hors-ligne (`third_party/dr_libs/`).
 - **Polices** : JetBrains Mono et Space Grotesk, SIL Open Font License (`web/assets/fonts/`).
 - **Images de l’interface** (encodeur, pad, texture d’aluminium) : rendues avec gpt-image-2 (OpenAI) puis détourées.
-- **Friction** est écrit à partir des articles publiés (Russo, Ducceschi, Bilbao ; Woodhouse) ; aucun code GPL ni sans licence n’y est repris.
-- **Lames** est écrit à partir des articles et ouvrages cités dans `docs/lames/README.md` (Ducceschi et coll., Hunt & Crossley, Chapman, Rossing, Deutsch et coll., French…) ; aucun code tiers n’y est repris.
+- **Les huit moteurs** sont écrits à partir des articles et ouvrages cités dans `docs/<moteur>/README.md` ; aucun code GPL ni sans licence n’y est repris. Chaque page dit aussi ce qui est mesuré, ce qui est estimé et les limites du modèle.
 - Code de Pénombre : à vous de choisir la licence (compatible AGPLv3 si vous distribuez avec JUCE sous AGPL).

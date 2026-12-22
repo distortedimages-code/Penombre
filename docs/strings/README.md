@@ -3,8 +3,7 @@
 Emplacement n° 1 des moteurs de Pénombre (`kId = "strings"`, `core/src/engines/strings/`). Huit instruments en
 **modèles physiques par guides d'ondes**, joués par des **musiciens simulés** (archet, main gauche, oreille), de un à
 seize par piste : chaque musicien est un instrument différent, avec son propre accord, son vibrato, ses coups d'archet
-et sa place dans l'espace. Le moteur a été écrit à neuf (il ne cherche pas à retrouver le son de `Friction` ni de
-`BowedString`) ; seules quelques idées physiques en ont été reprises (rapport des cordes à vide, corps modal).
+et sa place dans l'espace. Le moteur a été écrit à neuf.
 
 | Fichier | Rôle |
 |---|---|

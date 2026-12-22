@@ -4,3 +4,4 @@ scenes/additive_process.mp3 additive-process.mp3
 scenes/bronze_garden.mp3 bronze-garden.mp3
 scenes/night_machines.mp3 night-machines.mp3
 scenes/ombak.mp3 ombak.mp3
+scenes/low_clouds.mp3 low-clouds.mp3

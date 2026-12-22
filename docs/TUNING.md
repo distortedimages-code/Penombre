@@ -2,7 +2,7 @@
 
 Pénombre joue dans 34 accordages intégrés (tempéraments historiques, intonation juste, maqamat, makamlar,
 dastgah, ragas, gamelan, EDO, échelles sans octave) et dans toute gamme Scala importée. Les progressions, les
-quatre algorithmes du séquenceur, les cordes sympathiques de *Friction* et la sortie MIDI suivent l'accordage.
+quatre algorithmes du séquenceur, les cordes sympathiques de *Strings* et la sortie MIDI suivent l'accordage.
 
 Code : `core/src/tuning/Tuning.*` (bibliothèque, lecteurs Scala, correspondance touche → hauteur),
 `core/src/seq/Harmony.*` (harmonie en touches), `core/src/seq/Sequencer.cpp`, `core/src/Engine.cpp`.
@@ -188,7 +188,7 @@ elle, tout est sans effet.
 
 Les moteurs reçoivent des hauteurs fractionnaires (`Instrument::noteOn(float)`). L'harmonie leur parvient par
 `Instrument::setHarmonyPitches(accord, gamme, période)` : notes de l'accord et gamme d'accord **accordées**, plus la
-période en demi-tons. *Friction* place ses cordes sympathiques sur ces hauteurs exactes (repliées par la période) :
+période en demi-tons. *Strings* place ses cordes sympathiques sur ces hauteurs exactes (repliées par la période) :
 en Juste 5-limite la tierce sympathique est une vraie 5/4. L'ancienne `setHarmony` (classes de hauteur entières)
 reste disponible ; l'implémentation par défaut de `setHarmonyPitches` l'appelle en arrondissant.
 

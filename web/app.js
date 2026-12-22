@@ -1715,6 +1715,12 @@
     if (m.type === 'bass') {
       const ch = parseMaybe(m) || [];
       S.presetHint = /bass/i;  // the new engine starts from one of its bass presets
+      const en = ch.find(([i]) => [0, 1, 2, 3, 4, 5].some((t) => i === mi(t, MIX.Engine)));
+      if (en) {  // a track already on that engine, with another kind of sound: a bass preset too
+        const t = [0, 1, 2, 3, 4, 5].find((q) => mi(q, MIX.Engine) === en[0]), k = currentPreset(t);
+        const p = k >= 0 && presetsOf(en[1])[k];
+        if (plain(en[0]) === en[1] && !(p && (S.presetHint.test(p.category || '') || S.presetHint.test(p.name)))) applyPreset(t, en[1], firstPreset(en[1]));
+      }
       ch.forEach(([i, v]) => setPlain(i, v));
       S.presetHint = null;
       flash('BASS EXTRACTED');
