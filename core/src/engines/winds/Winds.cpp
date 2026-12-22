@@ -44,7 +44,8 @@ const ReedRank kAccordionRanks[kRanks] = {
 
 // ---- calibration (tests/engines/winds/test_winds.cpp "calibrate"): output level of each model across its range
 // (dB at 7 points from lo to hi, velocity 0.8 -> about -15 dBFS peak), residual pitch of the organ pipes and of the
-// free reeds (cents at pipe / reed pitches 24, 38, 52, 66, 80, 94, 108), removed when the pipe / reed is voiced.
+// free reeds (cents at reed pitches 24, 38, 52, 66, 80, 94, 108; organ pipes 24 .. 92 in 6 steps), removed when the
+// pipe / reed is voiced.
 const float kCalDb[kNumModels][7] = {
     {40, 38.1, 34, 24.5, 20.9, 14.2, 7.2},
     {43, 40.5, 36.9, 27.7, 23.9, 18.7, 12},
@@ -61,15 +62,15 @@ const float kCalDb[kNumModels][7] = {
     {20.5, 17.9, 14.8, 11.8, 8.5, 5.3, 2.2},
     {-37.8, -29.5, -20.5, -10.3, -1.1, 5.7, 10.2},
     {-35.1, -28.3, -21, -12.9, -7.9, -2.5, 0.7},
-    {48.3, 41.9, 38.4, 32.7, 27.8, 22.1, 23},
+    {48.5, 41.9, 38.4, 32.9, 27.8, 21.8, 23.1},
 };
 const float kOrganCal[kRanks][7] = {
-    {1.1, 0.8, 1.8, 4.4, 10.9, 10.9, 10.9},
-    {3.1, 1.5, 2.4, 4.4, 8.8, 8.8, 8.8},
-    {0.8, 1.5, 2.7, 4.9, 10.1, 10.1, 10.1},
-    {3.9, 3.8, 5, 6.7, 9.5, 9.5, 9.5},
-    {2.1, 2.1, 3.2, 4.9, 8.7, 8.7, 8.7},
-    {2.2, 2.2, 2.2, 4.9, 8.9, 8.9, 8.9},
+    {1.1, 0.9, 1.3, 2.7, 5.5, 11.3, 25.9},
+    {3.1, 2.4, 1.9, 3.2, 5.3, 9, 18.2},
+    {0.8, 1.8, 1.4, 2.6, 5.5, 10.5, 21.6},
+    {3.9, 4.1, 4.9, 4.8, 7, 9.9, 14},
+    {2, 2, 3.1, 3, 4.8, 9.2, 17.1},
+    {0.6, 0.6, 0.6, 3.3, 4.8, 9, 17.1},
 };
 const float kFreeCal[2][7] = {
     {7.5, 6.9, 6.9, 6.2, 4.5, 4.9, 6.6},
@@ -83,6 +84,7 @@ float interp7(const float* t, float x) {  // x in 0..6
     return t[i] + (t[i + 1] - t[i]) * f;
 }
 float pitchCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / 14.f); }
+float organCal(const float* t, float pitch) { return interp7(t, (pitch - 24.f) / (68.f / 6.f)); }  // pipes 24..92
 
 double wrapPi(double e) {
     while (e > kPiD) e -= 2.0 * kPiD;
@@ -558,7 +560,7 @@ void Winds::setupRanks(Voice& v) {
             while (pitch > 92.f) pitch -= 12.f;  // repetition: the smallest pipes break back an octave
             const float cents = (r == 3 ? p_[kDetune] : 0.f) + organic_.keyCents(pitch + 0.37f * (float)r) * 0.6f +
                                 1.2f * organic_.wear() * organic_.keyGauss(v.pitch, 40u + (uint32_t)r);
-            const float f = midiToHz(pitch + (cents - pitchCal(kOrganCal[r], pitch)) * 0.01f);
+            const float f = midiToHz(pitch + (cents - organCal(kOrganCal[r], pitch)) * 0.01f);
             // Toepfer scaling: the diameter halves every ~16.5 semitones
             const float radius = rs.radiusC2 * std::pow(2.f, -(pitch - 36.f) / 16.5f);
             setupColumn(v, p, m, f, 1, 0, false, rs.stopped != 0, radius * 0.25f + 0.004f, radius, 0.f, false);

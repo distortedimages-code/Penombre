@@ -162,6 +162,41 @@ void testSurvey() {
 }
 
 // ===========================================================================
+// pitch: steady-state pitch of fractional notes (microtonal tunings) across every model, the key error removed
+void testPitch() {
+    std::printf("[pitch] steady-state intonation (cents from the target, key error removed), fractional notes, Life 0\n");
+    FILE* f = csv("pitch.csv", "model,note,target_hz,measured_hz,cents");
+    double worst = 0, sumAbs = 0;
+    int n = 0;
+    for (int m = 0; m < kNumModels; ++m) {
+        const ModelSpec& s = modelSpec(m);
+        double wm = 0;
+        for (float note = s.lo + 0.37f; note <= s.hi; note += gQuick ? 9.f : 4.5f) {
+            Rig r(1, 48000.0, kSeed);
+            plain(r, m);
+            r.note(0.05, 2.0, note, 0.7f);
+            std::vector<float> L, R;
+            r.render(2.1, L, R);
+            const auto mo = mono(L, R);
+            float target = folded(m, note);
+            if (s.family == kJet || s.family == kReed || s.family == kVessel) target += keyCentsOf(m, note) * 0.01f;
+            const double ft = midiToHz(target);
+            const double fm = pitchOf(mo, (size_t)(1.2 * 48000), 32768, ft, 48000, 40, 4);
+            const double c = 1200.0 * std::log2(fm / ft);
+            if (f) std::fprintf(f, "%s,%.2f,%.3f,%.3f,%.3f\n", s.name, note, ft, fm, c);
+            wm = std::max(wm, std::fabs(c));
+            sumAbs += std::fabs(c);
+            ++n;
+        }
+        std::printf("  %-14s worst %.2f ct\n", s.name, wm);
+        worst = std::max(worst, wm);
+    }
+    if (f) std::fclose(f);
+    std::printf("  worst %.2f ct, mean |error| %.2f ct over %d notes\n", worst, sumAbs / std::max(1, n), n);
+    CHECK(worst < 2.0, "intonation %.2f ct", worst);
+}
+
+// ===========================================================================
 // organic: 8 identical notes at Life 50 % / 0 % / 100 %: centroid and pitch spread (default vibrato off, then on)
 void testOrganic() {
     std::printf("[organic] 8 identical notes (velocity 0.7, 1.8 s, analysis 0.7 .. 1.38 s): spread of centroid / pitch\n");
@@ -499,10 +534,10 @@ void testCalibrate() {
         float last = 0.f;
         std::vector<float> row;
         for (int k = 0; k < 7; ++k) {
-            const float pp = 24.f + 14.f * (float)k;
+            const float pp = organ ? 24.f + (68.f / 6.f) * (float)k : 24.f + 14.f * (float)k;
             const float key = pp - octave;
             const ModelSpec& s = modelSpec(m);
-            bool ok = key >= s.lo - 12.f && key <= s.hi + 12.f && (!organ || pp <= 92.f);
+            bool ok = key >= s.lo - 12.f && key <= s.hi + 12.f && (!organ || pp <= 92.01f);
             float c = NAN;
             if (ok) {
                 Rig r(1, 48000.0, kSeed);
@@ -592,6 +627,7 @@ int main(int argc, char** argv) {
     if (gOnly.count("probe")) testProbe();
     if (gOnly.count("calibrate")) testCalibrate();
     if (want("survey")) testSurvey();
+    if (want("pitch")) testPitch();
     if (want("spectra")) testSpectra();
     if (want("organic")) testOrganic();
     if (want("clicks")) testClicks();
