@@ -48,7 +48,7 @@ std::vector<Scene> makeScenes() {
                  {{0, "piano", "Studio Grand"}, {1, "electric", "Soft Chapel"}, {2, "strings", "Spiccato Ostinato"},
                   {3, "strings", "Low Strings"}, {4, "voices", "Ooh Choir"}, {5, "electric", "Glass Bells"}}});
 
-    s.push_back({"Tintinnabuli", "One voice moves by step, another keeps to the triad, over a bass that sinks slowly.",
+    s.push_back({"Tintinnabuli", "One voice moves by step, another keeps to the triad; a bass sinks slowly, a bell tolls far off.",
                  {{"g.tempo", 58.f}, {"g.tonic", 2.f}, {"g.scale", 1.f}, {"g.style", 1.f}, {"g.changes", 8.f},
                   {"g.bars", 1.f},
                   {"t1.algo", 0.f}, {"t1.div", 2.f}, {"t1.steps", 4.f}, {"t1.pulses", 3.f}, {"t1.voicing", 2.f},
@@ -59,10 +59,12 @@ std::vector<Scene> makeScenes() {
                   {"t3.mute", 1.f},
                   {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.mix.level", -11.f},
                   {"t5.div", 0.f}, {"t5.harm", 0.f}, {"t5.voicing", 3.f}, {"t5.mix.level", -8.f},
+                  {"t6.mute", 0.f}, {"t6.div", 0.f}, {"t6.steps", 4.f}, {"t6.pulses", 1.f}, {"t6.phrase", 0.f},
+                  {"t6.melody", 0.f}, {"t6.oct", 3.f}, {"t6.gate", 3.f}, {"t6.mix.level", -7.f},
                   {"fx.space.ir", 9.f}, {"fx.space.predelay", 30.f}},
                  {},
                  {{0, "piano", "Tintinnabuli"}, {1, "strings", "Distant Violin"}, {3, "strings", "Basses Drone"},
-                  {4, "voices", "Pärt Boys"}, {2, "strings", "Harp Arpeggios"}, {5, "electric", "Glass Bells"}}});
+                  {4, "voices", "Pärt Boys"}, {2, "strings", "Harp Arpeggios"}, {5, "resonators", "Vesper Bell"}}});
 
     s.push_back({"Dark Pulse", "A stubborn bass in eighths, single piano notes lost in the echo, a pad that turns slowly.",
                  {{"g.tempo", 100.f}, {"g.tonic", 4.f}, {"g.scale", 1.f}, {"g.style", 3.f}, {"g.changes", 4.f},
@@ -128,18 +130,36 @@ std::vector<Scene> makeScenes() {
                  {{0, "piano", "Cage Table"}, {1, "strings", "Harmonic Veil"}, {2, "strings", "Col Legno Pulse"},
                   {3, "strings", "Basses Drone"}, {4, "voices", "Whisper Choir"}, {5, "electric", "Ondes Métallique"}}});
 
-    s.push_back({"Steppe", "A throat singer finds a melody in the harmonics; a gut-strung viol answers.",
+    s.push_back({"Bronze Garden", "Bowls answer each other, wet glass sings above, small bells sink; now and then a great gong.",
+                 {{"g.tempo", 72.f}, {"g.tonic", 4.f}, {"g.scale", 2.f}, {"g.style", 4.f}, {"g.changes", 3.f},
+                  {"g.bars", 2.f}, {"g.mutation", 0.15f},
+                  {"t1.algo", 0.f}, {"t1.div", 3.f}, {"t1.steps", 16.f}, {"t1.pulses", 6.f}, {"t1.style", 7.f},
+                  {"t1.range", 2.f}, {"t1.oct", 4.f}, {"t1.phrase", 6.f}, {"t1.mix.level", -10.f},
+                  {"t2.div", 1.f}, {"t2.steps", 8.f}, {"t2.pulses", 3.f}, {"t2.phrase", 3.f}, {"t2.melody", 0.5f},
+                  {"t2.oct", 5.f}, {"t2.gate", 2.f}, {"t2.mix.level", -4.f},
+                  {"t3.algo", 0.f}, {"t3.div", 4.f}, {"t3.steps", 13.f}, {"t3.pulses", 5.f}, {"t3.oct", 4.f},
+                  {"t3.mix.level", -5.f},
+                  {"t4.bstyle", 0.f}, {"t4.brhy", 2.f}, {"t4.oct", 2.f}, {"t4.mix.level", -12.f},
+                  {"t5.div", 0.f}, {"t5.voicing", 3.f}, {"t5.oct", 5.f}, {"t5.mix.level", -8.f},
+                  {"t6.mute", 0.f}, {"t6.div", 0.f}, {"t6.steps", 8.f}, {"t6.pulses", 1.f}, {"t6.oct", 2.f}, {"t6.phrase", 0.f},
+                  {"t6.melody", 0.f}, {"t6.gate", 4.f}, {"t6.mix.level", -4.f}, {"fx.space.ir", 7.f}},
+                 {},
+                 {{0, "resonators", "Bowl Garden"}, {1, "resonators", "Armonica"}, {2, "resonators", "River Stones"},
+                  {3, "voices", "Humming Basses"}, {4, "resonators", "Drowned Bells"}, {5, "resonators", "Night Tam-tam"}}});
+
+    s.push_back({"Steppe", "A throat singer finds a melody in the harmonics; a gut-strung viol answers, a bowl sings.",
                  {{"g.tempo", 60.f}, {"g.tonic", 2.f}, {"g.scale", 2.f}, {"g.style", 4.f}, {"g.changes", 2.f},
                   {"g.bars", 3.f},
                   {"t1.algo", 0.f}, {"t1.div", 3.f}, {"t1.steps", 16.f}, {"t1.pulses", 5.f}, {"t1.style", 7.f},
                   {"t1.phrase", 6.f}, {"t1.mix.level", -9.f},
                   {"t2.div", 2.f}, {"t2.steps", 8.f}, {"t2.pulses", 3.f}, {"t2.phrase", 5.f}, {"t2.melody", 0.55f},
                   {"t2.oct", 3.f}, {"t2.gate", 1.7f}, {"t2.mix.level", -7.f},
-                  {"t3.mute", 1.f}, {"t4.mute", 1.f},
+                  {"t3.algo", 0.f}, {"t3.div", 0.f}, {"t3.steps", 3.f}, {"t3.pulses", 1.f}, {"t3.oct", 4.f}, {"t3.gate", 2.5f},
+                  {"t3.mix.level", -5.f}, {"t4.mute", 1.f},
                   {"t5.div", 0.f}, {"t5.voicing", 1.f}, {"t5.oct", 3.f}, {"t5.mix.level", -4.f}, {"fx.space.ir", 5.f}},
                  {},
                  {{0, "strings", "Harp Arpeggios"}, {1, "strings", "Gamba"}, {4, "voices", "Steppe Overtones"},
-                  {2, "strings", "Nylon Guitar"}, {3, "voices", "Humming Basses"}, {5, "electric", "Ondes Palme Halo"}}});
+                  {2, "resonators", "Singing Bowl"}, {3, "voices", "Humming Basses"}, {5, "electric", "Ondes Palme Halo"}}});
     return s;
 }
 
