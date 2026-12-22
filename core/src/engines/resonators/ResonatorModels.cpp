@@ -33,7 +33,7 @@ const ModelSpec kSpec[kNumModels] = {
     {"Handbell",       523.f, 0.10f, 2.2f, 0.025f, 2.2f, 0.35e-3f, 0.5f, 1.5f, 0.10f, 0.f,  2.5f, 0.8f, kExStrike, 24, 0.25f, 0.f},
     {"Singing Bowl",   250.f, 0.20f, 2.5f, 0.06f, 0.f,  1.4e-3f,  0.f,  2.2f, 0.35f, 0.08f, 2.0f, 0.f,  kExStrike, 20, 0.15f, 0.f},
     {"Glass Harmonica", 800.f, 0.03f, 2.5f, 0.012f, 0.f, 0.7e-3f,  0.f,  2.0f, 0.40f, 0.03f, 1.5f, 0.f,  kExRub,    14, 0.10f, 0.f},
-    {"Tam-tam",         50.f, 2.5f,  1.f,  0.45f, 0.f,  6.0e-3f,  0.f,  2.6f, 0.35f, 0.15f, 3.0f, 0.f,  kExStrike, 64, 1.00f, 400.f},
+    {"Tam-tam",         50.f, 2.5f,  1.f,  0.45f, 0.f,  6.0e-3f,  0.f,  2.6f, 0.35f, 0.15f, 3.0f, 0.f,  kExStrike, 40, 1.00f, 400.f},
     {"Opera Gong",     350.f, 0.25f, 1.5f, 0.05f, 0.f,  0.45e-3f, 0.f,  1.7f, 0.15f, 0.03f, 2.5f, 0.f,  kExStrike, 40, 0.50f, 100.f},
     {"Bell Plate",     200.f, 1.0f,  1.f,  0.12f, 0.f,  1.0e-3f,  0.f,  2.0f, 0.30f, 0.05f, 2.5f, 0.f,  kExStrike, 48, 0.70f, 250.f},
     {"Frame Drum",     120.f, 0.046f, 2.f, 0.03f, 0.f,  3.5e-3f,  0.f,  2.0f, 0.60f, 0.45f, 3.0f, 0.5f, kExStrike, 40, 1.20f, 0.f},
@@ -279,7 +279,7 @@ void setBeater(Ctx& c) {
     tau *= std::pow(4.f, 1.f - 2.f * c.P.hardness);
     // how much the touch varies the contact (a big soft beater on a tam-tam is already wildly variable through the
     // nonlinear plate; a slit drum's tongue hides it behind its fundamental)
-    const float touch = c.model == kTamTam ? 0.4f : (c.model == kSlitDrum ? 2.0f : (c.model == kLithophone ? 1.6f : 1.f));
+    const float touch = c.model == kTamTam ? 0.25f : (c.model == kSlitDrum ? 2.0f : (c.model == kLithophone ? 1.6f : 1.f));
     tau *= std::exp(touch * (-3.5f * c.v.hardness - 1.5f * c.v.brightness) - 1.2f * c.org.keyBrightness(c.note));
     tau = clampf(tau, 2e-5f, 0.03f);
     S.hMass = c.hMass * mm;
@@ -672,7 +672,9 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     const float size = M.refHz / f0;
     c.mass = std::max(M.mass * std::pow(size, M.massExp), 1e-5f);
     c.hMass = std::max(M.hMass * std::pow(size, M.hMassExp), 1e-4f);
-    c.speed = speedAt(c, velocity * v.velocity);
+    // the tam-tam's nonlinear plate amplifies every difference of the stroke: its player's swing is steadier
+    const float velDev = model == kTamTam ? 0.25f : 1.f;
+    c.speed = speedAt(c, velocity * (1.f + velDev * (v.velocity - 1.f)));
     c.speed08 = speedAt(c, 0.8f);
     setBeater(c);
     // ---- the object
@@ -697,10 +699,10 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
         } break;
         case kTamTam: {
             const float T0 = clampf(45.f * std::pow(f0 / 50.f, -0.5f), 10.f, 90.f);
-            const float rs = clampf(natural(P.position, 0.05f, 0.35f, 0.9f) + 1.f * v.position, 0.f, 0.97f);
+            const float rs = clampf(natural(P.position, 0.05f, 0.35f, 0.9f) + 0.3f * v.position, 0.f, 0.97f);
             designFreePlate(c, 0, rs, 0.004f, 0.006f, T0, 0.7f, false);
-            addNonlinear(c, 1.5e-3f, 60.f * (0.005f + 4.f * P.bloom * P.bloom));
-            addBands(c, 6, 1.5f, T0, 0.7f, M.bandKappa);
+            addNonlinear(c, 1.5e-3f, 100.f * (0.005f + 4.f * P.bloom * P.bloom), 2);
+            addBands(c, P.quality >= 2 ? 6 : 5, 1.5f, T0, 0.7f, M.bandKappa);
         } break;
         case kOperaGong: {
             const float T0 = clampf(5.f * std::pow(f0 / 350.f, -0.4f), 2.f, 12.f);
@@ -783,6 +785,8 @@ NoteDesign designNote(VoiceSetup& S, const DesignParams& P, const Organic& org, 
     c.rubAfterStrike = out.strike && out.rub;
     normalise(c, out.rub && !out.strike);
     S.seed = v.seed;
+    S.seedKey = 0x9E3779B9u * (uint32_t)(note * 64.f + 4096.f) + 0x632BE5ABu;
+    S.fresh = org.life();
     return out;
 }
 

@@ -78,7 +78,8 @@ void ResonatorVoice::reset() {
     std::memset(p_, 0, sizeof p_);
     std::memset(pf_, 0, sizeof pf_);
     for (int s = 0; s < kMaxStress; ++s) psi_[s] = 0.f;
-    for (int b = 0; b < kMaxBands; ++b) { bandE_[b] = 0.f; bandAmp_[b] = 0.f; pendingE_[b] = 0.f; bandL_[b].reset(); bandR_[b].reset(); }
+    for (int b = 0; b < kMaxBands; ++b) { bandE_[b] = 0.f; bandAmp_[b] = 0.f; pendingE_[b] = 0.f; }
+    for (int f = 0; f < 2 * kMaxBands; ++f) { bIc1_[f] = bIc2_[f] = bAmp_[f] = 0.f; }
     n_ = nPad_ = 0;
     contact_ = false;
     rubOn_ = false;
@@ -95,7 +96,8 @@ void ResonatorVoice::start(const VoiceSetup& s, bool keepMotion) {
     if (!keep) {
         std::memset(q_, 0, sizeof q_);
         std::memset(p_, 0, sizeof p_);
-        for (int b = 0; b < kMaxBands; ++b) { bandE_[b] = 0.f; bandAmp_[b] = 0.f; bandL_[b].reset(); bandR_[b].reset(); }
+        for (int b = 0; b < kMaxBands; ++b) { bandE_[b] = 0.f; bandAmp_[b] = 0.f; }
+        for (int f = 0; f < 2 * kMaxBands; ++f) { bIc1_[f] = bIc2_[f] = bAmp_[f] = 0.f; }
         rubV_ = rubF_ = 0.f;
         hy_ = 0.f;
         stuck_ = false;
@@ -196,8 +198,14 @@ void ResonatorVoice::start(const VoiceSetup& s, bool keepMotion) {
     nBands_ = 0;
     for (int b = 0; b < std::min(s.nBands, kMaxBands); ++b) {
         if (s.bandF[b] > 0.45f * fs_) break;
-        bandL_[nBands_].set(s.bandF[b], s.bandQ[b], fs_);
-        bandR_[nBands_].set(s.bandF[b] * 1.013f, s.bandQ[b], fs_);
+        for (int ch = 0; ch < 2; ++ch) {
+            Svf f;
+            f.set(s.bandF[b] * (ch ? 1.013f : 1.f), s.bandQ[b], fs_);
+            const int i = 2 * nBands_ + ch;
+            bA1_[i] = f.a1; bA2_[i] = f.a2; bA3_[i] = f.a3; bK_[i] = f.k;
+            bRng_[i] = (s.seed * 0x9E3779B9u) ^ (0x85EBCA6Bu * (uint32_t)(i + 1)) ^ 0x2545F491u;
+            if (!bRng_[i]) bRng_[i] = 1u;
+        }
         bandT60_[nBands_] = std::max(s.bandT60[b], 0.01f);
         // unit-rms band noise: the bandpass (peak 1) of uniform noise has rms sqrt(1/3 * pi B / fs), B = f / Q
         const float B = s.bandF[b] / std::max(s.bandQ[b], 0.3f);
@@ -205,9 +213,16 @@ void ResonatorVoice::start(const VoiceSetup& s, bool keepMotion) {
         pendingE_[nBands_] = s.bandE0[b];
         ++nBands_;
     }
-    for (int b = nBands_; b < kMaxBands; ++b) { bandE_[b] = 0.f; bandAmp_[b] = 0.f; pendingE_[b] = 0.f; }
+    for (int b = nBands_; b < kMaxBands; ++b) {
+        bandE_[b] = 0.f; bandAmp_[b] = 0.f; pendingE_[b] = 0.f;
+        bA1_[2 * b] = bA1_[2 * b + 1] = bA2_[2 * b] = bA2_[2 * b + 1] = bA3_[2 * b] = bA3_[2 * b + 1] = 0.f;
+        bIc1_[2 * b] = bIc1_[2 * b + 1] = bIc2_[2 * b] = bIc2_[2 * b + 1] = bAmp_[2 * b] = bAmp_[2 * b + 1] = 0.f;
+    }
     bandFeed_ = s.bandFeed;
     rng_.seed(s.seed);
+    rngKey_.seed(s.seedKey);
+    freshA_ = std::sqrt(clampf(s.fresh, 0.f, 1.f));
+    freshB_ = std::sqrt(1.f - clampf(s.fresh, 0.f, 1.f));
     energyRef_ = std::max(0.5f * s.hMass * s.speed * s.speed, 1e-12f);
     active_ = true;
     fading_ = false;
@@ -380,7 +395,7 @@ float ResonatorVoice::strikeForce(const float* pf) {
     if (F < 0.f) F = 0.f;
     if (rough_ > 0.f && F > 0.f) {
         // a rough surface (felt fibres, skin ridges): the force flickers a little while in contact
-        roughLp_ += 0.35f * (rng_.bi() - roughLp_);
+        roughLp_ += 0.35f * (freshA_ * rng_.bi() + freshB_ * rngKey_.bi() - roughLp_);
         F *= std::max(0.f, 1.f + rough_ * 1.7f * roughLp_);
     }
     const float etaNext = etaf - Ac_ * F;
@@ -423,7 +438,7 @@ float ResonatorVoice::rubForce(const float* pf, float& fnOut) {
     }
     const float vh = dot(pc_, pf, nPad_) * fs_;
     // rubbing grain: the friction flickers (rosin, leather, skin ridges)
-    grainLp_ += 0.2f * (rng_.bi() - grainLp_);
+    grainLp_ += 0.2f * (freshA_ * rng_.bi() + freshB_ * rngKey_.bi() - grainLp_);
     const float m = 1.f + grain_ * 2.f * grainLp_;
     const bool ser = sK_ > 0.f;
     const float Ytot = Yc_ + (ser ? 1.f / sR_ : 0.f);
@@ -481,25 +496,51 @@ void ResonatorVoice::renderForced(int n, float* L, float* R) {
 
 /// Forced vibration, sample by sample: (1) the free prediction and the stress projections, (2) the contact forces,
 /// (3) the S x S solve of the energy-quadratised nonlinear plate, (4) correction, update and output.
+/// The two passes over the modes use 4-wide vectors (GCC / Clang vector extensions: SSE natively, SIMD128 in
+/// WebAssembly); other compilers take the scalar loops.
+#if defined(__GNUC__) || defined(__clang__)
+#define PNB_RES_V4 1
+typedef float v4f __attribute__((vector_size(16)));
+static inline v4f ld4(const float* p) { v4f v; std::memcpy(&v, p, 16); return v; }
+static inline void st4(float* p, v4f v) { std::memcpy(p, &v, 16); }
+static inline float hsum4(v4f v) { return (v[0] + v[2]) + (v[1] + v[3]); }
+#endif
+
 template <int S>
 void ResonatorVoice::forced(int n, float* L, float* R) {
     const bool rub = rubKind_ != kRubNone && rubF_ > 0.f;
     const bool rotating = rub && (rubKind_ == kRubRim || rubKind_ == kRubSpin);
     constexpr int SS = S > 0 ? S : 1;
     for (int s = 0; s < n; ++s) {
-        float zl[SS][kLanes], wl[SS][kLanes];
-        for (int t = 0; t < SS; ++t)
-            for (int j = 0; j < kLanes; ++j) zl[t][j] = wl[t][j] = 0.f;
-        for (int i = 0; i < nPad_; i += kLanes)
-            for (int j = 0; j < kLanes; ++j) {
-                const int k = i + j;
-                const float pf = a2_[k] * p_[k] + A_[k] * q_[k];
-                pf_[k] = pf;
+        float z[SS], w[SS];
+#if PNB_RES_V4
+        {
+            v4f zv[SS], wv[SS];
+            for (int t = 0; t < SS; ++t) zv[t] = wv[t] = v4f{0.f, 0.f, 0.f, 0.f};
+            for (int k = 0; k < nPad_; k += 4) {
+                const v4f q = ld4(q_ + k), p = ld4(p_ + k);
+                const v4f pf = ld4(a2_ + k) * p + ld4(A_ + k) * q;
+                st4(pf_ + k, pf);
+                const v4f pp = p + pf;
                 for (int t = 0; t < S; ++t) {
-                    zl[t][j] += u_[t][k] * q_[k];
-                    wl[t][j] += u_[t][k] * (p_[k] + pf);
+                    const v4f u = ld4(u_[t] + k);
+                    zv[t] += u * q;
+                    wv[t] += u * pp;
                 }
             }
+            for (int t = 0; t < SS; ++t) { z[t] = hsum4(zv[t]); w[t] = hsum4(wv[t]); }
+        }
+#else
+        for (int t = 0; t < SS; ++t) z[t] = w[t] = 0.f;
+        for (int k = 0; k < nPad_; ++k) {
+            const float pf = a2_[k] * p_[k] + A_[k] * q_[k];
+            pf_[k] = pf;
+            for (int t = 0; t < S; ++t) {
+                z[t] += u_[t][k] * q_[k];
+                w[t] += u_[t][k] * (p_[k] + pf);
+            }
+        }
+#endif
         float Fs = 0.f, Ff = 0.f, Fn = 0.f;
         if (contact_) {
             if (wait_ > 0) --wait_;
@@ -518,9 +559,8 @@ void ResonatorVoice::forced(int n, float* L, float* R) {
             float gz[SS], rhs[SS];
             float M[kMaxStress][kMaxStress];
             for (int t = 0; t < S; ++t) {
-                const float z = hsum8(zl[t]);
-                const float y = hsum8(wl[t]) + Fs * uBS_[t] + Ff * uBC_[t] - Fn * uBR_[t];
-                gz[t] = 2.f * nlC_ * z * invH2_;
+                const float y = w[t] + Fs * uBS_[t] + Ff * uBC_[t] - Fn * uBR_[t];
+                gz[t] = 2.f * nlC_ * z[t] * invH2_;
                 rhs[t] = psi_[t] + 0.25f * gz[t] * y;
             }
             for (int a = 0; a < S; ++a)
@@ -531,20 +571,36 @@ void ResonatorVoice::forced(int n, float* L, float* R) {
                 psi_[t] = 2.f * rhs[t] - psi_[t];
             }
         }
-        float aL[kLanes] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-        float aR[kLanes] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
-        for (int i = 0; i < nPad_; i += kLanes)
-            for (int j = 0; j < kLanes; ++j) {
-                const int k = i + j;
-                float pn = pf_[k] + bS_[k] * Fs + bc_[k] * Ff - br_[k] * Fn;
-                for (int t = 0; t < S; ++t) pn -= c[t] * bu_[t][k];
-                p_[k] = pn;
-                q_[k] += pn;
-                aL[j] += oL_[k] * pn;
-                aR[j] += oR_[k] * pn;
+#if PNB_RES_V4
+        {
+            v4f al = {0.f, 0.f, 0.f, 0.f}, ar = {0.f, 0.f, 0.f, 0.f};
+            const v4f fs4 = {Fs, Fs, Fs, Fs}, ff4 = {Ff, Ff, Ff, Ff}, fn4 = {Fn, Fn, Fn, Fn};
+            const bool ext = Fs != 0.f || Ff != 0.f || Fn != 0.f;
+            for (int k = 0; k < nPad_; k += 4) {
+                v4f pn = ld4(pf_ + k);
+                if (ext) pn += ld4(bS_ + k) * fs4 + ld4(bc_ + k) * ff4 - ld4(br_ + k) * fn4;
+                for (int t = 0; t < S; ++t) pn -= c[t] * ld4(bu_[t] + k);
+                st4(p_ + k, pn);
+                st4(q_ + k, ld4(q_ + k) + pn);
+                al += ld4(oL_ + k) * pn;
+                ar += ld4(oR_ + k) * pn;
             }
-        L[s] += hsum8(aL);
-        R[s] += hsum8(aR);
+            L[s] += hsum4(al);
+            R[s] += hsum4(ar);
+        }
+#else
+        float l = 0.f, r = 0.f;
+        for (int k = 0; k < nPad_; ++k) {
+            float pn = pf_[k] + bS_[k] * Fs + bc_[k] * Ff - br_[k] * Fn;
+            for (int t = 0; t < S; ++t) pn -= c[t] * bu_[t][k];
+            p_[k] = pn;
+            q_[k] += pn;
+            l += oL_[k] * pn;
+            r += oR_[k] * pn;
+        }
+        L[s] += l;
+        R[s] += r;
+#endif
     }
 }
 
@@ -569,6 +625,8 @@ void ResonatorVoice::bands(int n, float* L, float* R) {
     }
     const float rate = bandFeed_ * std::sqrt(act);
     float src = eTop;
+    bool any = false;
+    float da[2 * kMaxBands];
     for (int b = 0; b < nBands_; ++b) {
         float& E = bandE_[b];
         E *= std::exp(-(13.8155f / bandT60_[b] + 2.f * damp_) * dt);   // a hand on the object damps these modes too
@@ -579,21 +637,69 @@ void ResonatorVoice::bands(int n, float* L, float* R) {
         }
         src = E;
         E = flushDenorm(E);
-        const float target = std::sqrt(std::max(E, 0.f)) * bandGain_[b];
+        float target = std::sqrt(std::max(E, 0.f)) * bandGain_[b];
+        if (target < 3e-7f && bandAmp_[b] < 3e-7f) target = 0.f;   // below -130 dBFS
         const float a0 = bandAmp_[b];
         bandAmp_[b] = target;
-        if (a0 < 3e-7f && target < 3e-7f) { bandAmp_[b] = 0.f; continue; }   // below -130 dBFS
-        const float da = (target - a0) / (float)n;
-        float a = a0;
-        Svf& fl = bandL_[b];
-        Svf& fr = bandR_[b];
-        const float kl = fl.k, kr = fr.k;
-        for (int s = 0; s < n; ++s) {
-            a += da;
-            L[s] += fl.tick(rng_.bi()).bp * kl * a;
-            R[s] += fr.tick(rng_.bi()).bp * kr * a;
+        any = any || target > 0.f || a0 > 0.f;
+        for (int ch = 0; ch < 2; ++ch) {
+            bAmp_[2 * b + ch] = a0 * bK_[2 * b + ch];
+            da[2 * b + ch] = (target - a0) * bK_[2 * b + ch] / (float)n;
         }
     }
+    if (!any) return;
+    const int nf = 2 * nBands_;
+#if PNB_RES_V4
+    typedef uint32_t v4u __attribute__((vector_size(16)));
+    const int ng = (nf + 3) / 4;
+    for (int s = 0; s < n; ++s) {
+        float l = 0.f, r = 0.f;
+        for (int g = 0; g < ng; ++g) {
+            const int o = 4 * g;
+            v4u x;
+            std::memcpy(&x, bRng_ + o, 16);
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            std::memcpy(bRng_ + o, &x, 16);
+            typedef int32_t v4i __attribute__((vector_size(16)));
+            const v4f nz = __builtin_convertvector((v4i)x, v4f) * (1.f / 2147483648.f);
+            const v4f ic1 = ld4(bIc1_ + o), ic2 = ld4(bIc2_ + o);
+            const v4f v3 = nz - ic2;
+            const v4f a2 = ld4(bA2_ + o);
+            const v4f v1 = ld4(bA1_ + o) * ic1 + a2 * v3;
+            const v4f v2 = ic2 + a2 * ic1 + ld4(bA3_ + o) * v3;
+            st4(bIc1_ + o, 2.f * v1 - ic1);
+            st4(bIc2_ + o, 2.f * v2 - ic2);
+            const v4f am = ld4(bAmp_ + o) + ld4(da + o);
+            st4(bAmp_ + o, am);
+            const v4f y = v1 * am;
+            l += y[0] + y[2];
+            r += y[1] + y[3];
+        }
+        L[s] += l;
+        R[s] += r;
+    }
+#else
+    for (int s = 0; s < n; ++s) {
+        float l = 0.f, r = 0.f;
+        for (int f = 0; f < nf; ++f) {
+            uint32_t x = bRng_[f];
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            bRng_[f] = x;
+            const float nz = (float)(int32_t)x * (1.f / 2147483648.f);
+            const float v3 = nz - bIc2_[f];
+            const float v1 = bA1_[f] * bIc1_[f] + bA2_[f] * v3;
+            const float v2 = bIc2_[f] + bA2_[f] * bIc1_[f] + bA3_[f] * v3;
+            bIc1_[f] = 2.f * v1 - bIc1_[f];
+            bIc2_[f] = 2.f * v2 - bIc2_[f];
+            bAmp_[f] += da[f];
+            const float y = v1 * bAmp_[f];
+            if (f & 1) r += y; else l += y;
+        }
+        L[s] += l;
+        R[s] += r;
+    }
+#endif
+    for (int f = 0; f < nf; ++f) { bIc1_[f] = flushDenorm(bIc1_[f]); bIc2_[f] = flushDenorm(bIc2_[f]); }
 }
 
 void ResonatorVoice::render(int n, float* L, float* R) {
@@ -627,10 +733,11 @@ void ResonatorVoice::render(int n, float* L, float* R) {
             v += 0.5f * ps * ps;
         }
         // the stretching energy passes through zero twice a period: the gate follows its peak over ~0.2 s, with
-        // hysteresis (on at a strike or above 1e-3 of the vibration energy, off below 1e-4)
+        // hysteresis (on at a strike or above 2e-3 of the vibration energy, off below 3e-4: frequency effects of
+        // that order are far below a cent)
         const float share = e > 0.f ? v / e : 0.f;
         nlPeak_ = std::max(share, nlPeak_ * std::exp(-dt / 0.2f));
-        const bool want = contact_ || (e > 1e-9f * energyRef_ && nlPeak_ > (nlOn_ ? 1e-4f : 1e-3f));
+        const bool want = contact_ || (e > 1e-9f * energyRef_ && nlPeak_ > (nlOn_ ? 3e-4f : 2e-3f));
         if (want && !nlOn_) {
             for (int s = 0; s < nS_; ++s) {
                 const float z = dot(u_[s], q_, nPad_);
@@ -660,6 +767,10 @@ void ResonatorVoice::render(int n, float* L, float* R) {
         else renderFree(m, tL + o, tR + o);
     }
     bands(n, tL, tR);
+    // modes that have died away are set to zero before they reach the denormal range (WebAssembly has no
+    // flush-to-zero; natively the engine also runs with FTZ / DAZ)
+    for (int i = 0; i < nPad_; ++i)
+        if (std::fabs(q_[i]) < 1e-20f && std::fabs(p_[i]) < 1e-20f) q_[i] = p_[i] = 0.f;
     float peak = 0.f;
     if (fading_) {
         for (int s = 0; s < n; ++s) {

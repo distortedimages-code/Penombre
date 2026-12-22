@@ -92,7 +92,9 @@ struct VoiceSetup {
     float bandFeed = 0.f;                    // nonlinear cascade rate (1/s at full activity)
     // output
     float gain = 1.f;
-    uint32_t seed = 1u;
+    uint32_t seed = 1u;       // this note's own noise
+    uint32_t seedKey = 1u;    // the key's fixed noise (same every time the key is played)
+    float fresh = 0.f;        // how much of the contact noise is this note's own (Life: 0 = the key's, 1 = new)
 };
 
 class ResonatorVoice {
@@ -202,10 +204,14 @@ private:
     int nBands_ = 0;
     float bandE_[kMaxBands] = {}, bandT60_[kMaxBands] = {}, bandGain_[kMaxBands] = {}, bandAmp_[kMaxBands] = {};
     float bandFeed_ = 0.f;
-    Svf bandL_[kMaxBands], bandR_[kMaxBands];
+    // the band filters (TPT state-variable bandpasses), interleaved left / right: filter 2b + channel
+    alignas(16) float bIc1_[2 * kMaxBands] = {}, bIc2_[2 * kMaxBands] = {}, bA1_[2 * kMaxBands] = {},
+        bA2_[2 * kMaxBands] = {}, bA3_[2 * kMaxBands] = {}, bK_[2 * kMaxBands] = {}, bAmp_[2 * kMaxBands] = {};
+    alignas(16) uint32_t bRng_[2 * kMaxBands] = {};
     float pendingE_[kMaxBands] = {};
     // output / state
-    Rng rng_{1u};
+    Rng rng_{1u}, rngKey_{1u};
+    float freshA_ = 0.f, freshB_ = 1.f;   // contact noise = A x this note's + B x the key's
     float gain_ = 1.f;
     bool active_ = false, fading_ = false;
     float fadeGain_ = 1.f, fadeStep_ = 0.f;

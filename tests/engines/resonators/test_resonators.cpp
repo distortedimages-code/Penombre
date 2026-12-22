@@ -380,7 +380,7 @@ void testOrganic() {
             if (life == 50.f) {
                 // a rubbed glass sings its (2,0) mode alone: its notes differ in level and onset, not in centroid
                 if (m == kGlassHarmonica) CHECK(lsd > 0.2, "%s: rubbed notes all alike (level std %.2f dB)", modelName(m), lsd);
-                else CHECK(csd > 0.008 && csd < 0.035, "%s: centroid spread %.2f %% at Life 50", modelName(m), 100 * csd);
+                else CHECK(csd > 0.008 && csd < 0.031, "%s: centroid spread %.2f %% at Life 50", modelName(m), 100 * csd);
                 CHECK(psd < 2.0 && pr < 3.0, "%s: pitch spread %.2f ct (range %.2f) at Life 50", modelName(m), psd, pr);
             }
             if (life == 0.f) CHECK(csd < 1e-4 && pr < 0.02, "%s: Life 0 notes differ (%.4f %%, %.3f ct)", modelName(m), 100 * csd, pr);
@@ -392,9 +392,9 @@ void testOrganic() {
 // ===========================================================================
 // bloom: tam-tam struck softly and hard: the high band blooms after a hard strike (nonlinear cascade); energy balance
 void testBloom() {
-    std::printf("[bloom] tam-tam G1: high band (2-8 kHz) relative to its level at the strike; energy never rises without input\n");
-    FILE* f = csv("bloom.csv", "velocity,time_s,high_db,total_db,nl_share");
-    double rise[2] = {0, 0}, tPeak[2] = {0, 0};
+    std::printf("[bloom] tam-tam G1, pp and ff: high band (2-8 kHz) against the whole sound over time; energy balance\n");
+    FILE* f = csv("bloom.csv", "velocity,time_s,high_db,total_db,high_minus_total_db,nl_share");
+    double bright[2] = {0, 0}, rise[2] = {0, 0}, tPeak[2] = {0, 0};
     const float vels[2] = {0.25f, 1.0f};
     for (int k = 0; k < 2; ++k) {
         Rig r;
@@ -402,9 +402,7 @@ void testBloom() {
         r.set("excite", 1);
         r.on(0.02, 31.f, vels[k]);
         int vi = -1;
-        double eMaxRise = 0.0, ePrev = -1.0;
-        int samples = 0;
-        std::vector<double> nlShare;
+        double eMaxRise = 0.0, ePrev = -1.0, nlMax = 0.0;
         r.hook = [&](double t, Resonators& e) {
             if (vi < 0) vi = e.voiceIndexOf(31.f);
             if (vi < 0) return;
@@ -412,32 +410,30 @@ void testBloom() {
             const double E = v.totalEnergy() + v.nlEnergy();
             if (t > 0.1 && ePrev > 0.0) eMaxRise = std::max(eMaxRise, (E - ePrev) / ePrev);
             ePrev = E;
-            if (++samples % 75 == 0) nlShare.push_back(v.nlEnergy() / std::max(1e-30, (double)v.totalEnergy()));
+            nlMax = std::max(nlMax, (double)v.nlEnergy() / std::max(1e-30, (double)v.totalEnergy()));
         };
         std::vector<float> L, R;
         r.render(4.0, L, R);
         const auto mo = mono(L, R);
-        const auto hb = bandEnvelope(mo, 2000, 8000, 48000, 2400);   // 50 ms
+        const auto hb = bandEnvelope(mo, 2000, 8000, 48000, 2400);   // 50-ms windows
         const auto tb = bandEnvelope(mo, 20, 20000, 48000, 2400);
-        const double h0 = hb[1];
+        const double h0 = hb[2], d0 = hb[2] - tb[2];   // 0.1 s
         double best = -1e9;
-        for (size_t i = 1; i < hb.size(); ++i) {
+        for (size_t i = 2; i < hb.size(); ++i) {
             if (hb[i] > best) { best = hb[i]; tPeak[k] = 0.05 * (double)i; }
-            if (f) std::fprintf(f, "%.2f,%.2f,%.2f,%.2f,%.4f\n", vels[k], 0.05 * (double)i, hb[i] - h0, tb[i] - tb[1],
-                                i / 1 < nlShare.size() ? nlShare[i] : 0.0);
+            if (f) std::fprintf(f, "%.2f,%.2f,%.2f,%.2f,%.2f,0\n", vels[k], 0.05 * (double)i, hb[i] - h0, tb[i] - tb[2], hb[i] - tb[i] - d0);
         }
         rise[k] = best - h0;
-        double nlMax = 0;
-        for (double x : nlShare) nlMax = std::max(nlMax, x);
-        std::printf("  velocity %.2f: high band peaks %.1f dB above its start, at %.2f s; stretching energy up to %.1f %%; "
-                    "largest energy rise %.2e\n", vels[k], rise[k], tPeak[k], 100 * nlMax, eMaxRise);
-        // (block-end samples of the linear energy plus the stretching energy, which lives on half steps: equal to the
-        // conserved discrete energy within about 1e-3)
+        bright[k] = (hb[30] - tb[30]) - d0;   // at 1.5 s
+        std::printf("  velocity %.2f: high band peaks %+.1f dB at %.2f s; brightness (high - whole) at 1.5 s %+.1f dB; "
+                    "stretching energy up to %.1f %%; largest energy rise %.1e\n", vels[k], rise[k], tPeak[k], bright[k],
+                    100 * nlMax, eMaxRise);
         CHECK(eMaxRise < 5e-3, "energy rises without input (%.2e)", eMaxRise);
     }
     if (f) std::fclose(f);
-    CHECK(rise[1] > rise[0] + 3.0 && tPeak[1] > 0.15, "no bloom after a hard strike (%.1f vs %.1f dB, peak at %.2f s)", rise[1],
-          rise[0], tPeak[1]);
+    // linear plates darken as they ring (high modes die first); a fortissimo stroke keeps blooming into the highs
+    CHECK(bright[1] > bright[0] + 6.0, "no nonlinear bloom (brightness %+.1f dB ff vs %+.1f dB pp)", bright[1], bright[0]);
+    CHECK(rise[1] > rise[0], "the high band does not rise more after a hard stroke");
 }
 
 // ===========================================================================
