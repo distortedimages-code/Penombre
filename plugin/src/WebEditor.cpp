@@ -330,7 +330,21 @@ void WebEditor::releaseHeldNotes() {
 
 // ------------------------------------------------------------------------------------------------
 // engine -> interface
-void WebEditor::send(const juce::var& msg) { browser_.emitEventIfBrowserIsVisible(kEvent, msg); }
+// What WebBrowserComponent::emitEventIfBrowserIsVisible does, in one pass over the text. JUCE escapes it with
+// String::replace, which copies the whole string for every character replaced: on the layout message (all the
+// parameters and presets) that kept the message thread busy for minutes and the window stayed empty.
+void WebEditor::send(const juce::var& msg) {
+    if (!browser_.isVisible()) return;
+    const juce::String json = juce::JSON::toString(msg, true);
+    std::string js = "window.__JUCE__.backend.emitByBackend(\"" + kEvent.toString().toStdString() + "\", '";
+    js.reserve(js.size() + json.getNumBytesAsUTF8() * 5 / 4 + 8);
+    for (const char* c = json.toRawUTF8(); *c != 0; ++c) {
+        if (*c == '\\' || *c == '\'') js += '\\';
+        js += *c;
+    }
+    js += "');";
+    browser_.evaluateJavascript(juce::String::fromUTF8(js.data(), (int)js.size()));
+}
 
 void WebEditor::sendLayout() {
     auto msg = message("layout");

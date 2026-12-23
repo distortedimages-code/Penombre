@@ -17,6 +17,7 @@ en affiche les premières lignes dans son menu de mise à jour.
 - **La page *Pattern*** réunit l’essentiel de chaque algorithme en huit commandes ; les autres banques vont plus loin.
 - **La page *Harmony*** montre la gamme en cercle et les accords de la progression.
 - **Téléphone** : les pages sont en haut de l’écran.
+- **Application et plugins** : la fenêtre pouvait rester vide très longtemps à l’ouverture ; corrigé.
 
 ## 0.3.0 — 22 décembre 2026
 
