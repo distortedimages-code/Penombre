@@ -13,6 +13,8 @@ target_link_libraries(penombre_render PRIVATE penombre_toolsupport)
 add_executable(penombre_test_sequencer ../tests/test_sequencer.cpp)
 target_link_libraries(penombre_test_sequencer PRIVATE penombre_core)
 
+add_executable(penombre_test_preview ../tests/test_preview.cpp)
+target_link_libraries(penombre_test_preview PRIVATE penombre_core)
 add_executable(penombre_test_macros ../tests/test_macros.cpp)
 target_link_libraries(penombre_test_macros PRIVATE penombre_core)
 add_executable(penombre_test_tuning ../tests/test_tuning.cpp)

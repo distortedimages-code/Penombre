@@ -664,9 +664,15 @@ void testMidiEngine() {
         for (const auto& ev : r.log.ev) if (ev.b.size() == 3 && (ev.b[0] & 0xF0) == 0x90) note = ev.b[1];
         CHECK(note == 70 && near(r.e.keyPitch(70.f), 60 + 10 * 1200.0 / 31 / 100, 1e-4), "Keys mode sends the key (%d)", note);
     }
+}
+
+/// The slow one (an hour of clock through the whole engine), on its own so that it can run beside the others.
+void testMidiClock() {
+    std::printf("== Engine MIDI clock\n");
     {   // clock: one hour at 120 BPM, 256-sample blocks: 24 ticks per beat, each on its sample
         Rig r;
         r.set("g.midiclock", 1.f);
+        r.set("g.quality", 0.f);  // the clock does not depend on the oversampling
         r.set("g.tempo", 120.f);
         for (int t = 1; t <= kNumTracks; ++t) {  // no voices: the hour renders quickly
             char id[24];
@@ -722,14 +728,21 @@ void testMidiEngine() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    gQuick = argc > 1 && !std::strcmp(argv[1], "quick");
-    testTables();
-    testScala();
-    testMapping();
-    testHarmony();
-    testSequencer();
-    testMidiHelpers();
-    testMidiEngine();
+    // penombre_test_tuning [quick] [only <part>]: the parts do not depend on each other and can run side by side
+    const char* only = nullptr;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "quick")) gQuick = true;
+        if (!std::strcmp(argv[i], "only") && i + 1 < argc) only = argv[++i];
+    }
+    const auto part = [&](const char* name, void (*f)()) { if (!only || !std::strcmp(only, name)) f(); };
+    part("tables", testTables);
+    part("scala", testScala);
+    part("mapping", testMapping);
+    part("harmony", testHarmony);
+    part("sequencer", testSequencer);
+    part("helpers", testMidiHelpers);
+    part("engine", testMidiEngine);
+    part("clock", testMidiClock);
     std::printf("\n%d checks, %d failed\n", gChecks, gFail);
     return gFail;
 }

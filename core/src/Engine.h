@@ -159,7 +159,7 @@ public:
     struct TrackUi { int step, cycleLen; uint64_t pattern; float activity, lastNote, meter; };
     TrackUi trackUi(int t) const;
     int chordIndex() const { return uiChordIndex_; }
-    int chordCount() const { return prog_.count; }
+    int chordCount() const { return prog_.prog.count; }
     std::string chordName(int i) const;
     double beatPosition() const { return beat_; }
     bool playing() const { return playing_; }
@@ -175,6 +175,19 @@ public:
     ///  MIDI note, velocity
     static constexpr int kUiScope = 256, kUiNotes = 48, kUiNotesAt = 64 + kUiScope, kUiFrameSize = kUiNotesAt + kUiNotes * 4;
     void uiFrame(int scopeTrack, float* out) const;
+
+    /// What a track is about to play: its real generator, run silently over the bars being played now. Computed a few
+    /// steps per audio block, again whenever a setting or the bars change (docs/UI_BRIDGE.md, message `preview`).
+    ///  [0] track (kNumTracks = the chords of the progression) [1] first beat [2] length in beats [3] number of notes
+    ///  [4 + k*4 ..] start and length in beats (start relative to the first beat), pitch (tuned MIDI note), velocity.
+    ///  Chords: one note per chord tone folded into one period; velocity 1 = root, 0.6 = the others, +2 = a mutated chord.
+    static constexpr int kPreviewNotes = 320, kPreviewSize = 4 + 4 * kPreviewNotes;
+    /// Track to preview (0..kNumTracks-1), kNumTracks for the chords, -1 for none.
+    void setPreviewTrack(int t) { pvTrack_ = t >= 0 && t <= kNumTracks ? t : -1; pvHash_ = 0; }
+    /// Incremented each time a new preview is complete.
+    uint32_t previewSerial() const { return pvSerial_; }
+    const float* preview() const { return pvOut_.data(); }
+    int previewFloats() const { return 4 + 4 * (int)pvOut_[3]; }
 
     // ---- global param indices helpers
     int globalParam(int g) const { return globFirst_ + g; }
@@ -256,7 +269,11 @@ private:
     void buildLayout();
     void prepareInstruments();
     void updateModulation(double dtSeconds);
-    void ensureProgression(uint32_t cycle);
+    struct ProgCache { Progression prog; uint32_t cycle = 0xFFFFFFFFu; uint64_t hash = 0; };
+    void ensureProgression(const float* G, uint32_t cycle, ProgCache& pc) const;
+    void harmonyFor(const float* G, int bpb, double beat, ProgCache& pc, HarmonyContext& out) const;
+    void updatePreview(int n, double bpm);
+    void previewChords();
     void renderTrack(Track& tr, int t, int start, int len);
 
     ImpulseBank bank_;  // before everything that reads it (destroyed last)
@@ -306,10 +323,29 @@ private:
     double lastBlockEndBeat_ = 0.0;
 
     // harmony cache
-    Progression prog_;
-    uint32_t progCycle_ = 0xFFFFFFFFu;
-    uint64_t progHash_ = 0;
+    ProgCache prog_;
     int uiChordIndex_ = 0;
+
+    // preview: silent copies of the pattern generators
+    struct PreviewRun : HarmonyProvider {
+        const Engine* eng = nullptr;
+        SeqTrack seq[kNumTracks];
+        float P[kNumTracks][SeqP::Count];
+        float G[GlobP::Count];
+        ProgCache prog;
+        SeqTrack::Tap tap[kPreviewNotes];
+        uint32_t mask = 0;           // tracks to run (the previewed one and those its bass follows)
+        int track = -1, bpb = 4;
+        double pos = 0.0, from = 0.0, span = 0.0, stepBeats = 0.5;
+        bool running = false, first = false;
+        void harmonyAt(double beat, HarmonyContext& out) override { eng->harmonyFor(G, bpb, beat, prog, out); }
+        int beatsPerBar() const override { return bpb; }
+    };
+    std::unique_ptr<PreviewRun> pv_;
+    int pvTrack_ = -1;
+    uint64_t pvHash_ = 0;
+    uint32_t pvSerial_ = 0;
+    std::array<float, kPreviewSize> pvOut_{};
 
     // current harmony, as pitches, for Instrument::setHarmonyPitches
     float harmPitch_[6] = {0}, harmScalePitch_[kMaxModeSize] = {0}, harmPeriod_ = 12.f;

@@ -3,7 +3,7 @@
 // GitHub release (plugin/src/Updater.cpp), and the release workflow checks that the git tag matches it.
 #pragma once
 
-#define PENOMBRE_VERSION_STRING "0.3.0"
+#define PENOMBRE_VERSION_STRING "0.4.0"
 
 namespace pnb {
 inline constexpr const char* kVersion = PENOMBRE_VERSION_STRING;

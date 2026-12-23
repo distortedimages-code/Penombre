@@ -19,6 +19,7 @@ class PenombreProcessor extends AudioWorkletProcessor {
     this.tick = 0;
     this.lastChords = '';
     this.lastTuning = -1;
+    this.lastPreview = 0;
     this.midiOn = false;  // a Web MIDI output is selected: MIDI events go to the main thread
     this.alive = true;
     this.port.onmessage = (e) => this.onMessage(e.data);
@@ -71,6 +72,7 @@ class PenombreProcessor extends AudioWorkletProcessor {
       case 'clearMods': ex.pnb_clear_mods(); break;
       case 'watch': this.watch = m.list; break;
       case 'view': this.view = m.track; break;
+      case 'preview': ex.pnb_preview_track(m.track); break;
       case 'bass': this.port.postMessage({ type: 'bass', bytes: this.cstr(ex.pnb_bass_json(m.src, m.dst)) }); break;
       case 'impulse': this.setImpulse(m); break;
       case 'stop': this.alive = false; break;
@@ -125,6 +127,11 @@ class PenombreProcessor extends AudioWorkletProcessor {
       if (key !== this.lastChords) {
         this.lastChords = key;
         msg.chords = this.cstr(ex.pnb_chords_json());
+      }
+      const serial = ex.pnb_preview_serial();
+      if (serial !== this.lastPreview) {
+        this.lastPreview = serial;
+        msg.preview = new Float32Array(ex.memory.buffer, ex.pnb_preview(), ex.pnb_preview_floats()).slice();
       }
       this.port.postMessage(msg, [frame.buffer]);
     }

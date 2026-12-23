@@ -182,6 +182,13 @@ double SeqTrack::humanDelay(const float* P, double bpm, uint64_t key) const {
 void SeqTrack::schedule(double onBeat, double lenBeats, float note, float vel) {
     if (note < (float)keyLo_ || note > (float)keyHi_) return;  // keys whose pitch lies in MIDI 0..127
     lenBeats = std::max(lenBeats, 1.0 / 64.0);
+    if (tap_) {
+        if (onBeat < tapTo_ && onBeat + lenBeats > tapFrom_ && tapN_ < tapCap_)
+            tap_[tapN_++] = Tap{onBeat, lenBeats, note, std::clamp(vel, 0.02f, 1.f)};
+        log[logCount % kLog] = Onset{onBeat, (int)note, vel};
+        ++logCount;
+        return;
+    }
     for (auto& p : pend_) {
         if (p.state == 0) {
             p.on = onBeat; p.off = onBeat + lenBeats; p.note = note; p.vel = std::clamp(vel, 0.02f, 1.f); p.state = 1;
@@ -211,7 +218,9 @@ void SeqTrack::process(double b0, double b1, double samplesPerBeat, double bpm, 
         if (nextStep_ < 0) nextStep_ = 0;
         lastStepDur_ = stepDur;
         synced_ = true;
-        havePrevT_ = false;
+        havePrevT_ = seeded_;
+        seeded_ = false;
+        numVoicings_ = 0;
         for (int i = 0; i < kNumTracks; ++i) followRead_[i] = all[i] ? all[i]->logCount : 0;
     }
     lastB1_ = b1;
@@ -256,6 +265,7 @@ void SeqTrack::process(double b0, double b1, double samplesPerBeat, double bpm, 
 
 void SeqTrack::onStep(long long n, double t, double stepDur, double bpm, const float* P, HarmonyProvider& hp,
                       SeqTrack* const* all) {
+    stepBeat_ = t;
     HarmonyContext H;
     hp.harmonyAt(t + 1e-7, H);
     keyLo_ = H.keyLo();
@@ -412,8 +422,23 @@ void SeqTrack::voiceLeadChord(const HarmonyContext& H, int octave, int inversion
         }
         build(bestShift, T);
     }
-    for (int i = 0; i < std::min(m, 8); ++i) prevT_[i] = T[i];
+    bool same = havePrevT_;
+    for (int i = 0; i < std::min(m, 8); ++i) { same = same && prevT_[i] == T[i]; prevT_[i] = T[i]; }
     havePrevT_ = true;
+    if (same && numVoicings_ > 0) return;
+    Voicing& v = voicings_[numVoicings_++ % kVoicings];
+    v.beat = stepBeat_;
+    std::copy(prevT_, prevT_ + 8, v.T);
+}
+
+void SeqTrack::seedVoicing(const SeqTrack& live, double beat) {
+    for (int k = live.numVoicings_ - 1; k >= 0 && k >= live.numVoicings_ - kVoicings; --k) {
+        const Voicing& v = live.voicings_[k % kVoicings];
+        if (v.beat > beat + 1e-6) continue;
+        std::copy(v.T, v.T + 8, prevT_);
+        seeded_ = true;
+        return;
+    }
 }
 
 // Glass

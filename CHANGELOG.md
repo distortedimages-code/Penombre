@@ -3,6 +3,21 @@
 Chaque section `## X.Y.Z` devient la note de la version publiée sur GitHub (workflow macOS) ; l’instrument
 en affiche les premières lignes dans son menu de mise à jour.
 
+## 0.4.0 — 23 décembre 2026
+
+**Une façade plus lisible : le séquenceur et le son sont séparés.**
+
+- **Deux familles, deux couleurs** : orange pour le séquenceur (*Harmony*, *Pattern*, *MIDI out* : quelles notes),
+  bleu pour le son (*Voice*, *Mix*, *FX* : comment elles sonnent). Les LFO gardent chacun leur couleur.
+- **Trois commandes différentes** : un potard pour une quantité, une fenêtre de sélection pour un choix, un
+  interrupteur pour marche / arrêt.
+- **Un schéma sous chaque commande** : il montre le réglage et s’anime quand on le tourne.
+- **L’écran montre l’effet du geste** : les notes que la piste va jouer glissent vers leur nouvelle place, avec le
+  contour de ce qu’elles étaient. Une phrase explique chaque réglage.
+- **La page *Pattern*** réunit l’essentiel de chaque algorithme en huit commandes ; les autres banques vont plus loin.
+- **La page *Harmony*** montre la gamme en cercle et les accords de la progression.
+- **Téléphone** : les pages sont en haut de l’écran.
+
 ## 0.3.0 — 22 décembre 2026
 
 **Toutes les machines sonores sont nouvelles.** Les huit anciens moteurs sont remplacés ; les réglages

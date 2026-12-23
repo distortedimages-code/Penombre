@@ -24,8 +24,9 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `clearMods` | — | retire toutes les assignations |
 | `watch` | `list: [i, …]` | paramètres dont l'interface veut la valeur modulée à chaque trame |
 | `view` | `track` | piste dont l'oscilloscope et l'historique de notes vont dans la trame |
+| `preview` | `track` | ce que l'écran veut voir venir : 0..5 = les notes que la piste va jouer (page PATTERN), 6 = les accords de la progression (page HARMONY), −1 = rien. Le moteur répond par `preview` dans la trame `ui`, puis à chaque changement de réglage ou de fenêtre |
 | `expr` | `t`, `n`, `p`, `tm`, `b` | expression par note : pression 0..1, timbre 0..1 (0,5 neutre), bend en demi-tons |
-| `bow` | `t`, `active`, `speed`, `pos`, `pressure` | main sur l'instrument (page BOW) : vitesse du geste, point de contact, force, tous 0..1 |
+| `bow` | `t`, `active`, `speed`, `pos`, `pressure` | main sur l'instrument (page VOICE des cordes) : vitesse du geste, point de contact, force, tous 0..1 |
 | `drone` | `t`, `on` | bourdon : la piste tient les notes de l'accord en cours |
 | `bass` | `src`, `dst` | demande d'extraction de basse ; le moteur répond `bass` |
 | `tuningImport` | `scl`, `kbm?`, `name?` | importe une gamme Scala (docs/TUNING.md) ; texte UTF-8 : **chaînes** dans le plugin, **`Uint8Array`** pour le worklet ; le moteur répond `tuning` (avec `error` en cas d'échec). Le plugin sélectionne l'entrée « Importé (Scala) » et applique la référence du .kbm ; dans le navigateur, c'est l'interface qui le fait (champ `imported.suggest`) |
@@ -45,11 +46,24 @@ Tous les messages sont des objets `{ type, ... }`. Les valeurs de paramètres so
 | `layout` | `json` (chaîne) **ou** `bytes` (UTF-8, worklet) | `pnb::layoutJson(engine)` : `version` (core/src/Version.h), paramètres (avec `primary` = emplacement 0..7 dans la première couche du moteur), `macros` (`[macro, cible, profondeur]`), offsets des pistes (`tracks: [{seq, mix, eng: [8], vfx}]`, `vfx` = premier effet de voix), LFO, `engines` (moteurs et presets, voir plus bas), scènes, `impulses` (`[{file, name, kind}]`, kind 0 = lieu d'Espace, 1 = corps ; l'indice est le `slot`) |
 | `state` | `values: [v0, v1, …]`, `mods: [[lfo, i, amt], …]`, `presets?` | **plugin** : état complet, après `hello` et après chaque `setStateInformation` ; `presets` : le preset de chaque piste (voir `uiState`) |
 | `params` | `list: [[i, v], …]` | **plugin** : paramètres modifiés par l'hôte (automation, preset) depuis la dernière trame |
-| `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |
+| `ui` | `frame: [float × kUiFrameSize]`, `mods: [v, …]` (même ordre que `watch`), `chords?` (chaîne JSON, si changé), `preview?` (flottants, si changé ; format plus bas) | ~30 à 45 trames/s ; format de `frame` : `Engine::uiFrame` |
 | `bass` | `json` (chaîne) **ou** `bytes` | `[[i, plain], …]` : valeurs **brutes** à appliquer |
 | `tuning` | `json` (chaîne) **ou** `bytes` | `pnb::tuningJson` : après `hello`, à chaque changement d'accordage, de tonique, de gamme, de dosage, de diapason, d'import ou d'état MTS-ESP. Champs : `index`, `name`, `desc`, `family`, `degree` (accordage à degrés), `steps` (touches par période), `period` (cents), `tonic`, `tonicHz`, `cents[steps]`, `mode[]` (décalages de touches depuis la tonique), `modeName`, `fixedMode`, `minor`, `registers[9]` (touche de la tonique pour Octave 0..8 : touche = `registers[o] + mode[i] + steps·k`), `pitches[]` (hauteurs accordées de la gamme au registre 4, puis la tonique une période plus haut), `imported` (`null` ou `{name, steps, period, kbm, suggest?: {tonic, diapason}}`), `error`, `mts` (0 aucun, 1 suit un maître, 2 maître) |
 | `update` | `info` (objet) | état du service de mise à jour : `state` (`idle`, `checking`, `uptodate`, `available`, `downloading`, `opening`, `opened`, `error`), `current`, `latest`, `notes`, `page`, `site`, `size`, `progress`, `error`, `manual`, `auto`, `lastCheck`, `canInstall` ; après `hello` et à chaque changement |
 | `midi` | `sr`, `chunks: [{ f, b }]` | **worklet** (si `midiOut` actif) : sortie MIDI de chaque bloc ; `f` = trame audio du début du bloc, `b` = `Uint8Array` de `[décalage u16 LE][longueur u16 LE][octets]…` (docs/MIDI.md § 6) |
+
+## Aperçu `preview` (`Engine::preview`, au plus `kPreviewSize` flottants)
+
+`[0]` piste demandée (6 = accords) · `[1]` premier temps de la fenêtre · `[2]` durée en temps · `[3]` nombre de notes, puis quatre
+valeurs par note : début (relatif à la fenêtre), durée, hauteur (MIDI accordée, fractionnaire), vélocité.
+
+- La fenêtre est la phrase en cours : 2 mesures, 4 si le pas dure un temps ou plus, 8 s'il dure trois temps ou plus. Pour les
+  accords : tout le cycle.
+- Les notes viennent du vrai séquenceur (`Sequencer::setTap`), avec les mêmes tirages au sort : ce qui est montré est ce qui
+  sera joué (`tests/test_preview.cpp`). Les valeurs sont celles des boutons, sans les LFO ; le silence (*mute*) est ignoré.
+- Accords : vélocité 1 = fondamentale, 0,6 = autre note ; +2 si l'accord est une mutation.
+- Le calcul se fait par tranches à la fin de `process()`, seulement quand un réglage ou la fenêtre change (environ 1 % du
+  temps réel dans le pire cas mesuré).
 
 ## Trame `frame` (`Engine::uiFrame`, `kUiFrameSize` = 512 flottants)
 

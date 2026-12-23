@@ -226,6 +226,9 @@ void WebEditor::onMessage(const juce::var& m) {
         const int t = toInt(m["track"]);
         if (t >= 0 && t < pnb::kNumTracks) proc_.selectedTrack.store(t);  // host MIDI plays the viewed track
         proc_.scopeTrack.store(t >= 0 && t < pnb::kNumTracks ? t : -1);
+    } else if (type == "preview") {
+        const int t = toInt(m["track"]);
+        proc_.previewTrack.store(t >= 0 && t <= pnb::kNumTracks ? t : -1);
     } else if (type == "bass") {
         auto reply = message("bass");
         reply.getDynamicObject()->setProperty(
@@ -259,6 +262,7 @@ void WebEditor::onMessage(const juce::var& m) {
         releaseHeldNotes();
         for (int i = 0; i < numParams_; ++i) setGesture(i, false);
         chords_.clear();
+        previewSerial_ = 0;
         ready_ = true;
         sendLayout();
         sendState();
@@ -399,6 +403,12 @@ void WebEditor::sendFrame() {
     if (chords != chords_) {
         chords_ = chords;
         o->setProperty("chords", juce::String::fromUTF8(chords.c_str()));
+    }
+    if (const int count = proc_.copyPreview(preview_.data(), previewSerial_)) {
+        juce::Array<juce::var> list;
+        list.ensureStorageAllocated(count);
+        for (int i = 0; i < count; ++i) list.add(quantise(preview_[(size_t)i]));
+        o->setProperty("preview", list);
     }
     send(msg);
 }

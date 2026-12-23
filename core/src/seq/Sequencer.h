@@ -92,6 +92,14 @@ public:
     Onset log[kLog];
     uint64_t logCount = 0;
 
+    // ---- preview (Engine::updatePreview): the generated notes are recorded instead of being played
+    struct Tap { double on, len; float note, vel; };
+    /// Notes sounding in [from, to) are written to `buf`; none is scheduled. nullptr: back to playing.
+    void setTap(Tap* buf, int cap, double from, double to) { tap_ = buf; tapCap_ = cap; tapN_ = 0; tapFrom_ = from; tapTo_ = to; }
+    int tapCount() const { return tapN_; }
+    /// The chord voicing depends on the one before: start from the voicing `live` had at `beat`.
+    void seedVoicing(const SeqTrack& live, double beat);
+
     // ---- UI feedback
     int uiStep() const { return uiStep_; }      // position in the cycle (euclid) or figure
     int uiCycleLen() const { return uiCycleLen_; }
@@ -122,6 +130,10 @@ private:
     float rnd(uint32_t salt, uint64_t key) const;
     double humanDelay(const float* P, double bpm, uint64_t key) const;
 
+    Tap* tap_ = nullptr;
+    int tapCap_ = 0, tapN_ = 0;
+    double tapFrom_ = 0.0, tapTo_ = 0.0;
+
     int index_ = 0;
     bool synced_ = false;
     int keyLo_ = 0, keyHi_ = 127;  // keys whose pitch lies in MIDI 0..127 (from the harmony context)
@@ -133,7 +145,13 @@ private:
     // generator state
     int melodyWalk_ = 0;
     int prevT_[8] = {0};
-    bool havePrevT_ = false;
+    bool havePrevT_ = false, seeded_ = false;
+    // the last voicings and when they began (seedVoicing)
+    struct Voicing { double beat; int T[8]; };
+    static constexpr int kVoicings = 16;
+    Voicing voicings_[kVoicings];
+    int numVoicings_ = 0;  // total since the start
+    double stepBeat_ = 0.0;
     int lastChordIdx_ = -1;
     int lastBassNote_ = -1;
     uint64_t followRead_[kNumTracks] = {0};

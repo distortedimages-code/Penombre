@@ -8,7 +8,7 @@
 </head>
 <body>
 <div id="stage">
-<div id="panel" class="panel">
+<div id="panel" class="panel" data-w="seq">
   <span class="screw" style="left:12px;top:12px"></span><span class="screw" style="right:12px;top:12px"></span>
   <span class="screw" style="left:12px;bottom:12px"></span><span class="screw" style="right:12px;bottom:12px"></span>
   <div class="brand">PÉNOMBRE</div>
@@ -18,7 +18,7 @@
       <div class="silk"><span>TRACKS</span></div>
       <div class="bracket" id="tracks"></div>
       <div class="silk gap clear-silk"><span>CLEAR</span></div>
-      <div class="clears" id="clears">
+      <div class="clears" id="clears" data-w="seq">
         <div class="ccell"><button class="pad small" id="bClrT" aria-label="Clear the selected track"><img src="assets/pad.png" alt=""><i class="lit"></i></button><span id="lClrT">TRACK</span></div>
         <div class="ccell"><button class="pad small" id="bClrA" aria-label="Clear all tracks"><img src="assets/pad.png" alt=""><i class="lit"></i></button><span id="lClrA">ALL</span></div>
       </div>
@@ -30,35 +30,40 @@
           <div class="oled-top">
             <div class="otop-l">
               <button class="ochip" id="oScene" title="Factory scenes">—</button>
-              <button class="ochip hot" id="oTempo" title="Drag up/down to change the tempo · double-click: 92">92.0</button>
+              <button class="ochip hot" id="oTempo" data-w="seq" title="Drag up/down to change the tempo · double-click: 92">92.0</button>
               <button class="ochip" id="oKey" title="Key and progression">—</button>
               <button class="ochip" id="oQual" title="Oversampling quality (click to change)">—</button>
               <button class="ochip upd" id="oUpd" title="A new version is available" hidden></button>
             </div>
             <span id="oInfo">—</span>
           </div>
-          <div class="prog" id="prog">
+          <div class="prog" id="prog" data-w="seq">
             <div class="chords" id="chords"></div>
             <div class="timeline"><i class="arrow" id="arrow"></i></div>
           </div>
           <div class="oled-path"><span id="oPath">—</span><div class="banks" id="banks"></div></div>
           <div class="oled-body" id="oBody"></div>
+          <div class="ohelp" id="oHelp"></div>
           <div class="pstrip" id="pstrip"></div>
           <div class="glass" aria-hidden="true"></div>
           <div class="menu" id="sceneMenu" hidden></div>
         </div>
       </div>
       <div class="encoders" id="encoders"></div>
-      <div class="silk center"><span>PARAMETERS</span></div>
+      <div class="silk center deck"><span class="chip" id="deckHalf">SEQUENCER</span><span id="deckPage">PATTERN</span></div>
     </section>
 
     <section class="col-right">
-      <div class="silk"><span>PAGES</span></div>
-      <div id="pages"></div>
-      <div class="silk gap"><span>LFO</span></div>
+      <div class="flow" id="pages">
+        <div class="grp" data-w="seq"><div class="gt"><b>SEQUENCER</b><small>WHICH NOTES</small></div><div class="gp" id="pg-seq"></div></div>
+        <div class="down" aria-hidden="true"></div>
+        <div class="grp" data-w="snd"><div class="gt"><b>SOUND</b><small>HOW THEY SOUND</small></div><div class="gp" id="pg-snd"></div></div>
+        <div class="down up" aria-hidden="true"></div>
+        <div class="grp gmod"><div class="gt"><b>MODULATION</b></div><div class="gp" id="pg-mod"></div></div>
+      </div>
       <div class="lfos" id="lfos"></div>
-      <div class="silk gap"><span>PLAY</span></div>
-      <div class="transport">
+      <div class="silk play-silk"><span>PLAY</span></div>
+      <div class="transport" data-w="seq">
         <button class="pad small" id="bPlay" aria-label="Play"><img src="assets/pad.png" alt=""><i class="lit"></i><svg viewBox="0 0 12 14" aria-hidden="true"><path d="M1 1l10 6-10 6z"/></svg></button>
         <button class="pad small" id="bStop" aria-label="Stop"><img src="assets/pad.png" alt=""><i class="lit"></i><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10"/></svg></button>
         <div class="vu" id="vu" aria-hidden="true"></div>
@@ -82,6 +87,7 @@
   </div>
 </div>
 <script src="assets/i18n.js"></script>
+<script src="assets/glyphs.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

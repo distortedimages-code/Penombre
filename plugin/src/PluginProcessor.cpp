@@ -354,6 +354,16 @@ void PenombreProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     // web interface frame (~60 Hz while an interface is open)
+    const int wanted = uiFrameConsumers_.load(std::memory_order_relaxed) > 0 ? previewTrack.load(std::memory_order_relaxed) : -1;
+    if (wanted != previewTrackNow_) { previewTrackNow_ = wanted; engine_.setPreviewTrack(wanted); }
+    if (engine_.previewSerial() != previewSerial_) {
+        const juce::SpinLock::ScopedTryLockType lock(uiFrameLock_);
+        if (lock.isLocked()) {
+            previewSerial_ = engine_.previewSerial();
+            previewFloats_ = engine_.previewFloats();
+            std::copy(engine_.preview(), engine_.preview() + previewFloats_, preview_.begin());
+        }
+    }
     if (uiFrameConsumers_.load(std::memory_order_relaxed) > 0) {
         uiFrameCountdown_ -= n;
         if (uiFrameCountdown_ <= 0) {
@@ -374,6 +384,14 @@ bool PenombreProcessor::copyUiFrame(float* dest, uint32_t& serial) const {
     std::copy(uiFrame_.begin(), uiFrame_.end(), dest);
     serial = uiFrameSerial_;
     return true;
+}
+
+int PenombreProcessor::copyPreview(float* dest, uint32_t& serial) const {
+    const juce::SpinLock::ScopedLockType lock(uiFrameLock_);
+    if (previewSerial_ == serial) return 0;
+    serial = previewSerial_;
+    std::copy(preview_.begin(), preview_.begin() + previewFloats_, dest);
+    return previewFloats_;
 }
 
 void PenombreProcessor::queueLive(const LiveNote& e) {

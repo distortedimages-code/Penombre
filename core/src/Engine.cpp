@@ -253,6 +253,10 @@ void Engine::prepare(double sampleRate, int maxBlock) {
     spaceHarmony_ = 0;  // retune the sympathetic strings at the next block
     // the IRs already loaded are ready from the first block (not real-time: we are in prepare)
     finishImpulseBuilds();
+    if (!pv_) pv_ = std::make_unique<PreviewRun>();
+    pv_->eng = this;
+    pv_->running = false;
+    pvHash_ = 0;
     prepared_ = true;
 }
 
@@ -539,46 +543,42 @@ void Engine::updateModulation(double dt) {
 }
 
 // ------------------------------------------------------------------------------------------------
-void Engine::ensureProgression(uint32_t cycle) {
+void Engine::ensureProgression(const float* G, uint32_t cycle, ProgCache& pc) const {
     uint64_t h = 1469598103934665603ull;
-    for (int g : {GlobP::ProgStyle, GlobP::Changes, GlobP::Variation, GlobP::Mutation, GlobP::Scale})
-        h = fnv(h, plain_[(size_t)(globFirst_ + g)]);
+    for (int g : {GlobP::ProgStyle, GlobP::Changes, GlobP::Variation, GlobP::Mutation, GlobP::Scale}) h = fnv(h, G[g]);
     h = fnv(h, (float)tunVersion_);
-    if (h == progHash_ && cycle == progCycle_) return;
-    progHash_ = h;
-    progCycle_ = cycle;
-    const int style = (int)plain_[(size_t)(globFirst_ + GlobP::ProgStyle)];
-    const int changes = (int)plain_[(size_t)(globFirst_ + GlobP::Changes)];
-    const int variation = (int)plain_[(size_t)(globFirst_ + GlobP::Variation)];
-    const int scale = (int)plain_[(size_t)(globFirst_ + GlobP::Scale)];
-    const float mutation = plain_[(size_t)(globFirst_ + GlobP::Mutation)];
-    (void)scale;
-    buildProgression(style, changes, variation, tmap_, mutation, cycle, 977u * (uint32_t)variation + 1u, prog_);
+    if (h == pc.hash && cycle == pc.cycle) return;
+    pc.hash = h;
+    pc.cycle = cycle;
+    const int variation = (int)G[GlobP::Variation];
+    buildProgression((int)G[GlobP::ProgStyle], (int)G[GlobP::Changes], variation, tmap_, G[GlobP::Mutation], cycle,
+                     977u * (uint32_t)variation + 1u, pc.prog);
 }
 
-void Engine::harmonyAt(double beat, HarmonyContext& out) {
-    const int bpb = beatsPerBar();
-    const double chordLen =
-        kBarsPerChord[std::clamp((int)plain_[(size_t)(globFirst_ + GlobP::BarsPerChord)], 0, 4)] * bpb;
-    const int changes = std::clamp((int)plain_[(size_t)(globFirst_ + GlobP::Changes)], 1, kMaxChanges);
+void Engine::harmonyAt(double beat, HarmonyContext& out) { harmonyFor(&plain_[(size_t)globFirst_], beatsPerBar(), beat, prog_, out); }
+
+void Engine::harmonyFor(const float* G, int bpb, double beat, ProgCache& pc, HarmonyContext& out) const {
+    const double chordLen = kBarsPerChord[std::clamp((int)G[GlobP::BarsPerChord], 0, 4)] * bpb;
+    const int changes = std::clamp((int)G[GlobP::Changes], 1, kMaxChanges);
     if (beat < 0.0) beat = 0.0;
     const double cycLen = chordLen * changes;
     const uint32_t cycle = (uint32_t)std::floor(beat / cycLen);
-    ensureProgression(cycle);
+    ensureProgression(G, cycle, pc);
+    const Progression& prog = pc.prog;
     const long long chordAbs = (long long)std::floor(beat / chordLen);
-    const int idx = (int)(chordAbs % prog_.count);
-    out.tonic = (int)plain_[(size_t)(globFirst_ + GlobP::Tonic)];
-    out.scaleId = (int)plain_[(size_t)(globFirst_ + GlobP::Scale)];
-    out.chord = prog_.chords[idx];
-    out.nextChord = prog_.chords[(idx + 1) % prog_.count];
+    const int idx = (int)(chordAbs % prog.count);
+    out.tonic = (int)G[GlobP::Tonic];
+    out.scaleId = (int)G[GlobP::Scale];
+    out.chord = prog.chords[idx];
+    out.nextChord = prog.chords[(idx + 1) % prog.count];
     out.chordIndex = idx;
-    out.changes = prog_.count;
+    out.changes = prog.count;
     out.chordStartBeat = (double)chordAbs * chordLen;
     out.chordLengthBeats = chordLen;
     out.fromKeyboard = false;
     out.tm = &tmap_;
     const int P = tmap_.degree ? tmap_.P : 12;
-    if (plain_[(size_t)(globFirst_ + GlobP::KeyChord)] > 0.5f && numHeld_ > 0) {
+    if (G[GlobP::KeyChord] > 0.5f && numHeld_ > 0) {
         int low = 1 << 30;
         for (int i = 0; i < numHeld_; ++i) low = std::min(low, (int)std::floor(held_[i]));
         Chord c;
@@ -602,8 +602,8 @@ void Engine::harmonyAt(double beat, HarmonyContext& out) {
 }
 
 std::string Engine::chordName(int i) const {
-    if (i < 0 || i >= prog_.count) return "";
-    const Chord& c = prog_.chords[i];
+    if (i < 0 || i >= prog_.prog.count) return "";
+    const Chord& c = prog_.prog.chords[i];
     if (tmap_.degree) {
         char buf[48];
         degreeChordName(c, tmap_, buf, sizeof buf);
@@ -929,6 +929,124 @@ void Engine::process(float* outL, float* outR, int n) {
     const double budget = kBuildFlopsPerSample * n;
     space_->service(budget);
     for (auto& tr : tracks_) tr.corps->service(0.5 * budget);
+    updatePreview(n, bpm);
+}
+
+// ------------------------------------------------------------------------------------------------
+// Preview: the pattern of a track over the bars being played, from the same generators as the sound. The settings are
+// the ones on the panel (without the LFOs, which would make it flicker). A few steps are computed per block, so that a
+// long pattern never costs a block much; a run in progress is finished before a new one starts.
+void Engine::updatePreview(int n, double bpm) {
+    if (pvTrack_ < 0 || !pv_) return;
+    PreviewRun& R = *pv_;
+    if (!R.running) {
+        // the tracks involved: a bass needs the track it follows (and that one, if it is a bass too)
+        uint32_t mask = 0;
+        for (int t = pvTrack_, k = 0; t < kNumTracks && k < kNumTracks && !(mask & (1u << t)); ++k) {
+            mask |= 1u << t;
+            const int q = tracks_[(size_t)t].seqFirst;
+            if ((int)layout_.toPlain(q + SeqP::Algo, norm_[(size_t)(q + SeqP::Algo)]) != (int)SeqAlgo::Bass) break;
+            t = std::clamp((int)layout_.toPlain(q + SeqP::BSource, norm_[(size_t)(q + SeqP::BSource)]), 0, kNumTracks - 1);
+        }
+        const int bpb = beatsPerBar();
+        const auto glob = [&](int g) { return layout_.toPlain(globFirst_ + g, norm_[(size_t)(globFirst_ + g)]); };
+        double from, span, step = 1.0;
+        if (pvTrack_ == kNumTracks) {  // the whole progression
+            span = kBarsPerChord[std::clamp((int)glob(GlobP::BarsPerChord), 0, 4)] * bpb * std::clamp((int)glob(GlobP::Changes), 1, kMaxChanges);
+        } else {
+            const int d = tracks_[(size_t)pvTrack_].seqFirst + SeqP::Division;
+            step = divisionBeats((int)layout_.toPlain(d, norm_[(size_t)d]));
+            span = (double)bpb * (step >= 3.0 ? 8 : step >= 1.0 ? 4 : 2);
+        }
+        from = std::floor(beat_ / span + 1e-9) * span;
+        uint64_t h = fnv(fnv(fnv(1469598103934665603ull, (float)from), (float)span), (float)tunVersion_);
+        h = fnv(h, (float)(pvTrack_ + 1));
+        for (int g = GlobP::Tonic; g <= GlobP::KeyChord; ++g) h = fnv(h, norm_[(size_t)(globFirst_ + g)]);
+        for (int i = 0; i < numHeld_; ++i) h = fnv(h, held_[i]);
+        for (int t = 0; t < kNumTracks; ++t)
+            if (mask & (1u << t))
+                for (int k = 0; k < SeqP::Count; ++k)
+                    if (k != SeqP::Mute) h = fnv(h, norm_[(size_t)(tracks_[(size_t)t].seqFirst + k)]);
+        if (h == pvHash_) return;
+        pvHash_ = h;
+        R.track = pvTrack_; R.mask = mask; R.bpb = bpb; R.from = from; R.span = span; R.stepBeats = step;
+        for (int g = 0; g < GlobP::Count; ++g) R.G[g] = glob(g);
+        if (R.track == kNumTracks) { previewChords(); return; }
+        double lead = 2.0 * bpb;  // run-up: voice leading and the notes held from the bars before
+        for (int t = 0; t < kNumTracks; ++t) {
+            if (!(mask & (1u << t))) continue;
+            const int q = tracks_[(size_t)t].seqFirst;
+            for (int k = 0; k < SeqP::Count; ++k) R.P[t][k] = layout_.toPlain(q + k, norm_[(size_t)(q + k)]);
+            R.P[t][SeqP::Mute] = 0.f;
+            if ((int)R.P[t][SeqP::Algo] == (int)SeqAlgo::Euclid && R.P[t][SeqP::Melody] > 0.f) {
+                // the melodic walk starts again with each phrase: run from there
+                const double ph = divisionBeats((int)R.P[t][SeqP::Division]) * std::max(1, (int)R.P[t][SeqP::Steps]) * std::max(1, (int)R.P[t][SeqP::PhraseLen]);
+                lead = std::max(lead, R.P[t][SeqP::Lock] > 0.5f ? std::fmod(from, ph) + ph : 32.0);
+            }
+        }
+        R.pos = std::max(0.0, from - std::min(lead, 96.0));
+        for (int t = 0; t < kNumTracks; ++t) {
+            if (!(mask & (1u << t))) continue;
+            R.seq[t].~SeqTrack();  // (in place: no large temporary on the audio thread's stack)
+            new (&R.seq[t]) SeqTrack();
+            R.seq[t].setIndex(t);
+            if (R.pos > 0.0) R.seq[t].seedVoicing(tracks_[(size_t)t].seq, R.pos);
+            const bool shown = t == R.track;
+            R.seq[t].setTap(shown ? R.tap : R.tap + kPreviewNotes, shown ? kPreviewNotes : 0, from, from + span);
+        }
+        R.running = R.first = true;
+        return;
+    }
+    const double end = R.from + R.span;
+    // about 8 steps per 128 samples; a hair first, because a bass only follows the notes that come after its own start
+    const double chunk = R.first ? 1e-3 : std::max(0.125, 8.0 * std::max(n, 32) / 128.0 * R.stepBeats);
+    R.first = false;
+    const double b1 = std::min(end, R.pos + chunk);
+    SeqTrack* all[kNumTracks];
+    for (int t = 0; t < kNumTracks; ++t) all[t] = &R.seq[t];
+    for (int pass = 0; pass < 2; ++pass)
+        for (int t = 0; t < kNumTracks; ++t) {
+            if (!(R.mask & (1u << t)) || (pass == 1) != ((int)R.P[t][SeqP::Algo] == (int)SeqAlgo::Bass)) continue;
+            int none = 0;
+            R.seq[t].process(R.pos, b1, 1.0, bpm, R.P[t], R, all, nullptr, none, 0);
+        }
+    R.pos = b1;
+    if (b1 < end - 1e-9) return;
+    R.running = false;
+    const int count = R.seq[R.track].tapCount();
+    pvOut_[0] = (float)R.track; pvOut_[1] = (float)R.from; pvOut_[2] = (float)R.span; pvOut_[3] = (float)count;
+    for (int k = 0; k < count; ++k) {
+        float* o = &pvOut_[(size_t)(4 + k * 4)];
+        o[0] = (float)(R.tap[k].on - R.from); o[1] = (float)R.tap[k].len; o[2] = tmap_.pitch(R.tap[k].note); o[3] = R.tap[k].vel;
+    }
+    ++pvSerial_;
+}
+
+void Engine::previewChords() {
+    PreviewRun& R = *pv_;
+    const int changes = std::clamp((int)R.G[GlobP::Changes], 1, kMaxChanges);
+    const double len = R.span / changes;
+    float plainG[GlobP::Count];  // the same progression without its mutations
+    std::copy(R.G, R.G + GlobP::Count, plainG);
+    plainG[GlobP::Mutation] = 0.f;
+    ProgCache base;
+    int count = 0;
+    for (int c = 0; c < changes; ++c) {
+        HarmonyContext H, H0;
+        R.harmonyAt(R.from + c * len + 1e-6, H);
+        harmonyFor(plainG, R.bpb, R.from + c * len + 1e-6, base, H0);
+        bool mutated = H.chord.root != H0.chord.root || H.chord.n != H0.chord.n;
+        for (int k = 0; !mutated && k < H.chord.n; ++k) mutated = H.chord.iv[k] != H0.chord.iv[k];
+        const int tonic = H.registerTonicKey(4), root = floorMod(H.chord.bass, H.keysPerPeriod());
+        for (int k = 0; k < H.chord.n && count < kPreviewNotes; ++k) {
+            const int pc = H.chord.pc(k);
+            float* o = &pvOut_[(size_t)(4 + 4 * count++)];
+            o[0] = (float)(c * len); o[1] = (float)len; o[2] = tmap_.pitch((float)(tonic + pc));
+            o[3] = (pc == root ? 1.f : 0.6f) + (mutated ? 2.f : 0.f);
+        }
+    }
+    pvOut_[0] = (float)kNumTracks; pvOut_[1] = (float)R.from; pvOut_[2] = (float)R.span; pvOut_[3] = (float)count;
+    ++pvSerial_;
 }
 
 
@@ -953,7 +1071,7 @@ void Engine::recordNotes(Track& tr, double b0, double beatsPerSample) {
 void Engine::uiFrame(int scopeTrack, float* out) const {
     std::fill(out, out + kUiFrameSize, 0.f);
     out[0] = (float)uiChordIndex_;
-    out[1] = (float)prog_.count;
+    out[1] = (float)prog_.prog.count;
     out[2] = (float)beat_;
     out[3] = masterMeter_;
     for (int k = 0; k < kNumLfos; ++k) out[4 + k] = lfoOut_[k];

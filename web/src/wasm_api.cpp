@@ -64,6 +64,11 @@ PNB_EXPORT float* pnb_ui_frame(int track) {
     g_engine->uiFrame(track, g_frame);
     return g_frame;
 }
+/// What track `t` is about to play (Engine::preview): 0..5, 6 = the chords, -1 = none.
+PNB_EXPORT void pnb_preview_track(int t) { g_engine->setPreviewTrack(t); }
+PNB_EXPORT int pnb_preview_serial() { return (int)g_engine->previewSerial(); }
+PNB_EXPORT const float* pnb_preview() { return g_engine->preview(); }
+PNB_EXPORT int pnb_preview_floats() { return g_engine->previewFloats(); }
 PNB_EXPORT int pnb_ui_frame_size() { return pnb::Engine::kUiFrameSize; }
 
 PNB_EXPORT const char* pnb_layout_json() { g_str = pnb::layoutJson(*g_engine); return g_str.c_str(); }

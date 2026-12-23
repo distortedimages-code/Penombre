@@ -13,12 +13,26 @@
   const setCls = (e, c) => { if (e.className !== c) e.className = c; };
   const parseMaybe = (m) => (m.json != null ? JSON.parse(m.json) : m.bytes ? JSON.parse(dec.decode(m.bytes)) : null);
 
-  const LFOC = ['#3fd6b4', '#a879ff', '#f2c94c', '#4f8dff'];
+  const LFOC = ['#3fd6b4', '#a879ff', '#f2c94c', '#ff6fae'];
   const SEQ = { Algo: 0, Mute: 1, Follow: 2, Division: 3, Octave: 4, Velocity: 5, Gate: 6, Swing: 7, Human: 8, Prob: 9, Seed: 10, Lock: 11, Steps: 12, Pulses: 13, BSource: 43 };
   const ALGO_RANGES = [[12, 28], [28, 34], [34, 43], [43, 48]];
   const MIX = { Engine: 0, Level: 1, Pan: 2, Echo: 3, Reverb: 4, Space: 5, Body: 6, BodyMix: 7, BodySize: 8 };
   const G = { Tempo: 0, Play: 1, Tonic: 2, Scale: 3, Bpb: 4, Style: 5, Changes: 6, Bars: 7, Variation: 8, Mutation: 9, KeyChord: 10, Quality: 11, EchoRet: 12, RevRet: 13, Echo2Rev: 14, SpaceRet: 15, Echo2Space: 16 };
-  const PAGES = [['sequence', 'SEQ'], ['voix', 'VOICE'], ['mix', 'MIX'], ['midi', 'MIDI'], ['effets', 'FX'], ['modulation', 'MOD']];
+  // The panel has two halves, each with its colour: the SEQUENCER decides which notes are played (orange), the SOUND what
+  // they sound like (blue). The LFOs, which can turn any knob, have their own colours. [id, label, half, whose, meaning]
+  const PAGES = [
+    ['harmony', 'HARMONY', 'seq', 'ALL TRACKS', 'THE CHORDS THAT ALL SIX TRACKS FOLLOW'],
+    ['sequence', 'PATTERN', 'seq', 'TRACK', 'HOW THIS TRACK TURNS THE CHORDS INTO NOTES'],
+    ['midi', 'MIDI OUT', 'seq', 'SAME NOTES', 'THE SAME NOTES, SENT TO OTHER INSTRUMENTS'],
+    ['voix', 'VOICE', 'snd', 'TRACK', 'THE INSTRUMENT THAT PLAYS THIS TRACK'],
+    ['mix', 'MIX', 'snd', 'ALL TRACKS', 'THE SIX SOUNDS TOGETHER'],
+    ['effets', 'FX', 'snd', 'ALL TRACKS', 'TAPE ECHO, REVERBERATION AND ROOM, SHARED BY ALL TRACKS'],
+    ['modulation', 'MOD', 'mod', '4 LFO', 'FOUR LFOS THAT TURN THE KNOBS BY THEMSELVES'],
+  ];
+  const HALF = Object.fromEntries(PAGES.map(([id, , w]) => [id, w]));
+  const ACC = { seq: '#ff7a2e', snd: '#4db5ff' };
+  const GL = window.PNB_GLYPH;
+  const TOUCH_MS = 1600;  // how long the before / after picture stays once a knob stops moving
   // scale intervals, in the engine's ScaleId order (Majeur, Mineur, Dorien, ...)
   const SCALES = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 3, 5, 7, 9, 10], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11],
     [0, 2, 4, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 11], [0, 2, 3, 5, 7, 9, 11], [0, 2, 4, 7, 9], [0, 3, 5, 7, 10]];
@@ -26,8 +40,8 @@
   const isPlugin = !!(window.__JUCE__ && window.__JUCE__.backend);
 
   const S = {
-    L: null, P: [], norm: [], ids: new Map(), track: 1, page: 'voix',
-    bank: { sequence: 1, voix: 0, mix: 0, midi: 0, effets: 0, modulation: 0 }, banks: [], detail: false,
+    L: null, P: [], norm: [], ids: new Map(), track: 1, page: 'sequence',
+    bank: { harmony: 0, sequence: 0, voix: 0, mix: 0, midi: 0, effets: 0, modulation: 0 }, banks: [], detail: false,
     vuDb: -90, ledOn: [], clearUndo: null,
     bow: { active: false, x: 0, y: 0.4, t: 0, speed: 0, pos: 0.4, pressure: 0.5, trail: [], sent: 0 }, bowOct: 0,
     lfo: 0, armed: false, mods: [new Map(), new Map(), new Map(), new Map()], modNorm: new Map(), watch: [],
@@ -56,18 +70,26 @@
   const mi = (t, k) => S.L.tracks[t].mix + k;
   const pid = (id) => (S.ids.has(id) ? S.ids.get(id) : -1);
   const choiceName = (i) => { const d = S.P[i]; return d.choices ? d.choices[plain(i)] || '' : ''; };
-  const choiceEn = (i) => tr(choiceName(i));
-  const pname = (i) => up(tr(S.P[i].name));
+  // the English name of a choice (a few French names mean different things in different lists)
+  const trc = (d, c) => (/\.bstyle$/.test(d.id) && c === 'Glass' ? 'Broken 5ths' : /\.mix\.engine$/.test(d.id) ? engName(c) : /^[A-G][b#]$/.test(c) ? c.replace('b', '♭').replace('#', '♯') : tr(c));
+  const choiceEn = (i) => trc(S.P[i], choiceName(i));
+  const kid = (i) => S.P[i].id.replace(/^t\d\./, '');  // the parameter's id without its track
+  // a few names that say more here than in a host's flat list of parameters
+  const NAMES = { algo: 'Pattern', style: 'Order', gcross: 'Second voice', greps: 'Each played', fped: 'Ring', 'fx.echo.motor': 'Motor', 'fx.echo.hiss': 'Hiss', 'g.anchor': 'Built from' };
+  const pname = (i) => up(NAMES[S.P[i].id.replace(/^t\d\./, '')] || tr(S.P[i].name));
   const EN = window.PNB_EN || {};
   const tr = (s) => (EN[s] != null ? EN[s] : s);
   const up = (s) => String(s).toLocaleUpperCase('en-US');
 
+  const UNIT = { mes: 'bars', temps: 'beats' };
   function fmtVal(i, v) {
     const d = S.P[i];
-    if (d.type === 2) return tr(d.choices[Math.round(v)] || String(v));
+    if (d.type === 2) return trc(d, d.choices[Math.round(v)] || String(v));
     if (d.type === 3) return v > 0.5 ? 'ON' : 'OFF';
+    if (/\.greps$/.test(d.id)) return '× ' + Math.round(v);
+    if (d.id === 'g.variation') return String(Math.round(v) + 1);
     if (d.section === 'Macros') { const r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r) + ' %'; }
-    let u = d.unit || '', x = v;
+    let u = UNIT[d.unit] || d.unit || '', x = v;
     if (d.type === 0 && !u && d.min >= 0 && d.max === 1) { x = v * 100; u = '%'; }
     if (u === 'Hz' && Math.abs(x) >= 1000) { x /= 1000; u = 'kHz'; }
     if (u === 'ms' && Math.abs(x) >= 1000) { x /= 1000; u = 's'; }
@@ -80,6 +102,7 @@
     n = clamp(n, 0, 1);
     if (S.norm[i] === n) return;
     const before = plain(i);
+    if (send) markBefore(i);
     // switching a track's engine here starts from that engine's first preset (a raw engine is rarely beautiful)
     const et = send && S.L ? S.L.tracks.findIndex((tk) => tk.mix + MIX.Engine === i) : -1;
     if (et >= 0 && toPlain(i, n) !== before && presetsOf(toPlain(i, n)).length) {
@@ -92,6 +115,13 @@
     saveSoon();
   }
   const setPlain = (i, v) => setNorm(i, toNorm(i, v));
+  /// The value a control had before the gesture in progress: the screen shows both.
+  function markBefore(i, fresh) {
+    const b = S.before, now = performance.now();
+    if (!fresh && b && b.i === i && now - b.t < TOUCH_MS) { b.t = now; return; }
+    S.before = { i, n: S.norm[i], t: now };
+    S.ghost = S.pv ? { track: S.pv.track, from: S.pv.from, span: S.pv.span, notes: S.pv.notes.map((q) => ({ s: q.s, l: q.l, p: q.p, v: q.v })) } : null;
+  }
 
   function changed(i, plainChanged) {
     const t = S.track;
@@ -193,18 +223,18 @@
       if (!prim.length) return [...detail, fx, { name: 'FX · MORE', items: fxMore.items }];
       return S.detail ? [...detail, fxMore] : [{ name: 'MACROS', items: prim }, fx];
     }
+    if (page === 'harmony') {
+      return [{ name: 'CHORDS', items: [G.Tonic, G.Scale, G.Style, G.Changes, G.Bars, G.Variation, G.Mutation, G.Bpb].map(gi) }, ...tuningBanks()];
+    }
     if (page === 'sequence') {
-      const a = plain(si(t, SEQ.Algo)), [s0, s1] = ALGO_RANGES[a] || ALGO_RANGES[0];
-      const algoName = up(choiceEn(si(t, SEQ.Algo)));
-      const banks = [
-        { name: 'HARMONY · ALL TRACKS', items: [G.Tonic, G.Scale, G.Bpb, G.Style, G.Changes, G.Bars, G.Variation, G.Mutation].map(gi) },
-        { name: 'PATTERN · T' + (t + 1), items: [SEQ.Algo, SEQ.Division, SEQ.Octave, SEQ.Velocity, SEQ.Gate, SEQ.Swing, SEQ.Human, SEQ.Prob].map((k) => si(t, k)) },
-      ];
-      const items = range(s0, s1 - s0).map((k) => si(t, k));
-      for (let k = 0; k < items.length; k += 8) banks.push({ name: algoName + (items.length > 8 ? ' ' + (k / 8 + 1) : ''), items: items.slice(k, k + 8) });
-      banks.push({ name: 'CHANCE · LINKS', items: [si(t, SEQ.Seed), si(t, SEQ.Lock), si(t, SEQ.Follow), gi(G.KeyChord)] });
-      banks.push(...tuningBanks());
-      return banks;
+      // PATTERN is enough to play; the other banks go further into the same pattern
+      const ids = (l) => l.split(' ').map((k) => pid('t' + (t + 1) + '.' + k)).filter((i) => i >= 0);
+      return [
+        [['PATTERN', 'algo div steps pulses rotate oct gate vel'], ['NOTES', 'voicing harm style range pitch phrase phamt phlen'], ['BOUNCE · FEEL', 'repeats rtime pace accent swing human'], ['CHANCE', 'prob melody seed lock follow']],
+        [['PATTERN', 'algo div gfig gproc greps oct gate vel'], ['VOICES · FEEL', 'gcross ginv gacc swing human'], ['CHANCE', 'prob seed lock follow']],
+        [['PATTERN', 'algo div fost fdens fmel oct fped vel'], ['HANDS · BREATH', 'fbass fswell fswdep frub fbreath human'], ['CHANCE', 'prob seed lock follow']],
+        [['PATTERN', 'algo div bsrc bstyle brhy bdens oct vel'], ['FEEL', 'bglide gate swing human'], ['CHANCE', 'prob seed lock follow']],
+      ][plain(si(t, SEQ.Algo))].map(([name, l]) => ({ name, items: ids(l) }));
     }
     if (page === 'mix') {
       const all = (k) => range(0, 6).map((tt) => mi(tt, k));
@@ -235,64 +265,128 @@
   }
   const curBank = () => S.banks[S.bank[S.page]] || { name: '', items: [] };
 
-  // ======================================================================= encoders
+  // ======================================================================= the eight controls
+  // Each place shows one of three controls, according to the parameter:
+  //   an amount  -> a round knob in its ring of lights (one light per value when there are few values)
+  //   a choice   -> a selector: a window with the list, the chosen line lit
+  //   on / off   -> a rocker switch
+  // and, printed under it, the small diagram of what it does (assets/glyphs.js).
+  const ROWS = 5, ENGINES = ['piano', 'strings', 'winds', 'voices', 'lames', 'resonators', 'electric', 'analog'];
+  const faceOf = (d) => (d.type === 2 ? 'sel' : d.type === 3 ? 'sw' : 'knob');
+  function miniCanvas(w, h) {
+    const c = el('canvas', 'mini'), r = 2 * Math.min(1.5, Math.max(1, S.scale || 1)), g = c.getContext('2d');
+    c.width = Math.round(w * r); c.height = Math.round(h * r); c.style.width = w + 'px'; c.style.height = h + 'px';
+    return { c, g, w, h, r };
+  }
+  function drawMini(m, kind, o) {
+    m.g.setTransform(m.r, 0, 0, m.r, 0, 0); m.g.clearRect(0, 0, m.w, m.h);
+    m.g.translate(1, 1); GL.draw(m.g, kind, { w: m.w - 2, h: m.h - 2, n: 0, d: { min: 0, max: 8, type: 1 }, ph: null, lw: 1, ...o });
+  }
   function buildEncoders() {
     const box = $('#encoders'); box.innerHTML = ''; S.enc = [];
     for (let k = 0; k < 8; k++) {
-      const w = el('div', 'enc'), ring = el('div', 'ring'), mod = el('div', 'mod');
-      ring.append(mod);
-      const dots = [];
-      for (let j = 0; j <= 24; j++) {
-        const a = (135 + j * 11.25) * Math.PI / 180, d = el('i', 'dot');
-        d.style.left = (56 + 46 * Math.cos(a) - 2.5).toFixed(1) + 'px'; d.style.top = (56 + 46 * Math.sin(a) - 2.5).toFixed(1) + 'px';
-        ring.append(d); dots.push(d);
-      }
+      const w = el('div', 'enc'), ring = el('div', 'ring');
+      const knob = el('div', 'knob'), mod = el('div', 'mod'), dots = [];
+      knob.append(mod);
+      for (let j = 0; j <= 24; j++) { const d = el('i', 'dot'); knob.append(d); dots.push(d); }
       const img = el('img'); img.src = 'assets/knob.png'; img.alt = '';
       const ptr = el('i', 'ptr');
-      ring.append(img, ptr);
-      ring.tabIndex = 0; ring.setAttribute('role', 'slider'); ring.setAttribute('aria-label', 'Encoder ' + (k + 1));
-      w.append(ring, el('div', 'n', String(k + 1)));
+      knob.append(img, ptr);
+      const sel = el('div', 'sel'), win = el('div', 'swin'), list = el('div', 'slist'), bar = el('i', 'sbar'), rows = [];
+      for (let j = 0; j < ROWS; j++) { const r = el('div', 'srow'); r.append(el('span')); r.dataset.r = j; list.append(r); rows.push(r); }
+      win.append(list, bar); sel.append(win);
+      const sw = el('div', 'sw'); sw.append(el('span', 'son', 'ON'), el('div', 'swell'), el('span', 'soff', 'OFF')); sw.children[1].append(el('i', 'cap'));
+      ring.append(knob, sel, sw);
+      ring.tabIndex = 0; ring.setAttribute('role', 'slider'); ring.setAttribute('aria-label', 'Control ' + (k + 1));
+      const gl = miniCanvas(74, 26); gl.c.className = 'glyph';
+      w.append(ring, gl.c);
       box.append(w);
-      const slot = { k, w, ring, mod, dots, ptr, idx: -1 };
+      const slot = { k, w, ring, mod, dots, ptr, rows, list, bar, gl, idx: -1, nd: 0 };
+      layDots(slot, 25);
       attachEncoder(slot);
       S.enc.push(slot);
     }
   }
-  function touch(i) { S.touch = { i, t: performance.now() }; updateTouch(); }
+  /// n lights over the knob's 270 degrees: 25 for a continuous amount, one per value when the values are few.
+  function layDots(s, n) {
+    if (s.nd === n) return;
+    s.nd = n;
+    s.dots.forEach((d, j) => {
+      d.hidden = j >= n; if (j >= n) return;
+      const a = (135 + j * 270 / Math.max(1, n - 1)) * Math.PI / 180;
+      d.style.left = (56 + 46 * Math.cos(a) - 2.5).toFixed(1) + 'px'; d.style.top = (56 + 46 * Math.sin(a) - 2.5).toFixed(1) + 'px';
+    });
+  }
+  // the frame round the control in use is for the keyboard only
+  addEventListener('keydown', () => { document.documentElement.dataset.kb = '1'; }, true);
+  addEventListener('pointerdown', () => { delete document.documentElement.dataset.kb; }, true);
+  function touch(i) { S.touch = { i, t: performance.now() }; if (S.before && S.before.i === i) S.before.t = S.touch.t; S.lampOff = false; updateTouch(); }
+  /// The whole list of a selector, on the screen, each choice with its drawing.
+  function chooser(i) {
+    const d = S.P[i], kind = GL.kindOf(kid(i), d), pictured = !['choice', 'nth', 'onoff', 'model'].includes(kind), menu = $('#sceneMenu');
+    if (!menu.hidden && menu.dataset.kind === 'choose' + i) { menu.hidden = true; return; }
+    menu.innerHTML = ''; menu.dataset.kind = 'choose' + i;
+    menu.append(el('div', 'mhead', pname(i)));
+    d.choices.forEach((c, k) => {
+      const b = el('button', 'mpick' + (k === plain(i) ? ' on' : ''));
+      if (pictured) { const m = miniCanvas(64, 22); drawMini(m, kind, { v: k, n: toNorm(i, k), d, ink: '#4f8290', hot: k === plain(i) ? LED : '#d2f3fb', ctx: glyphCtx(k) }); b.append(m.c); }
+      b.append(el('span', null, up(trc(d, c))));
+      const desc = /\.mix\.engine$/.test(d.id) ? ENGINE_DESC[c] : ALGO_DESC[d.id.replace(/^t\d\./, '') + k];
+      if (desc) b.append(el('small', null, desc));
+      b.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = true; setPlain(i, k); touch(i); });
+      menu.append(b);
+    });
+    menu.hidden = false;
+    const on = menu.querySelector('button.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  }
   function attachEncoder(s) {
-    let y0 = 0, x0 = 0, n0 = 0, a0 = 0, active = false, moved = false;
+    let y0 = 0, x0 = 0, n0 = 0, a0 = 0, active = false, moved = false, row = -1;
     s.ring.addEventListener('pointerdown', (e) => {
       if (s.idx < 0) return;
       e.preventDefault(); s.ring.focus({ preventScroll: true });
+      const r = e.target.closest('.srow'); row = r ? +r.dataset.r : -1;
       s.ring.setPointerCapture(e.pointerId); active = true; moved = false;
       y0 = e.clientY; x0 = e.clientX; n0 = S.norm[s.idx]; a0 = S.mods[S.lfo].get(s.idx) || 0;
-      if (!S.armed) post({ type: 'gesture', i: s.idx, on: true });
+      if (!S.armed) { post({ type: 'gesture', i: s.idx, on: true }); markBefore(s.idx, true); }
       s.w.classList.add('touch'); touch(s.idx);
     });
     s.ring.addEventListener('pointermove', (e) => {
       if (!active) return;
       const i = s.idx, d = S.P[i];
       const delta = (y0 - e.clientY) + (e.clientX - x0) * 0.5;
-      if (Math.abs(delta) > 2) moved = true;
+      if (Math.abs(delta) > 3) moved = true;
+      if (!moved) return;
       if (S.armed && d.mod) setMod(S.lfo, i, a0 + delta / (e.shiftKey ? 640 : 160));
       else if (d.type === 0) setNorm(i, n0 + delta / (e.shiftKey ? 800 : 200));
       else setPlain(i, clamp(toPlain(i, n0) + Math.round(delta / (d.type === 3 ? 30 : 14)), d.min, d.max));
       touch(i);
     });
-    const end = () => {
+    const end = (e) => {
       if (!active) return;
       active = false; s.w.classList.remove('touch');
-      const i = s.idx;
-      if (!moved && i >= 0 && S.P[i].type === 3 && !S.armed) setPlain(i, plain(i) > 0.5 ? 0 : 1);
-      if (!S.armed && i >= 0) post({ type: 'gesture', i, on: false });
+      const i = s.idx; if (i < 0) return;
+      const d = S.P[i];
+      if (!moved && !S.armed && e.type === 'pointerup') {
+        if (d.type === 3) { setPlain(i, plain(i) > 0.5 ? 0 : 1); touch(i); }
+        else if (d.type === 2) {  // a line of the window: that choice; the lit one, or a finger: the whole list
+          const v = row >= 0 ? s.top + row : -1;
+          if (S.mode === 'desk' && v >= d.min && v <= d.max && v !== plain(i)) { setPlain(i, v); touch(i); }
+          else setTimeout(() => chooser(i), 0);  // (after this click has closed another menu)
+        }
+      }
+      if (!S.armed) post({ type: 'gesture', i, on: false });
     };
     s.ring.addEventListener('pointerup', end);
     s.ring.addEventListener('pointercancel', end);
+    s.ring.addEventListener('click', (e) => { if (s.idx >= 0 && S.P[s.idx].type === 2) e.stopPropagation(); });
     s.ring.addEventListener('dblclick', () => {
       if (s.idx < 0) return;
-      if (S.armed) setMod(S.lfo, s.idx, 0); else setPlain(s.idx, S.P[s.idx].def);
+      if (S.armed) setMod(S.lfo, s.idx, 0); else if (S.P[s.idx].type < 2) setPlain(s.idx, S.P[s.idx].def); else return;
       touch(s.idx);
     });
+    // the mouse over a control explains it
+    s.w.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse' && s.idx >= 0) { S.hover = s.k; updateHelp(); } });
+    s.w.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && S.hover === s.k) { S.hover = null; updateHelp(); drawGlyph(s, null); } });
     const nudge = (dir, fine) => {
       const i = s.idx; if (i < 0) return;
       const d = S.P[i];
@@ -301,10 +395,12 @@
       else setPlain(i, clamp(plain(i) + dir, d.min, d.max));
       touch(i);
     };
-    s.ring.addEventListener('wheel', (e) => { if (s.idx < 0) return; e.preventDefault(); nudge(-Math.sign(e.deltaY), e.shiftKey); }, { passive: false });
+    s.ring.addEventListener('wheel', (e) => { if (s.idx < 0) return; e.preventDefault(); nudge(-Math.sign(e.deltaY) * (S.P[s.idx].type === 2 ? -1 : 1), e.shiftKey); }, { passive: false });
     s.ring.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); nudge(1, e.shiftKey); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); nudge(-1, e.shiftKey); }
+      const list = s.idx >= 0 && S.P[s.idx].type === 2 ? -1 : 1;  // in a list, down is the next line
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); nudge((e.key === 'ArrowUp' ? 1 : -1) * list, e.shiftKey); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); nudge(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey); }
+      else if (e.key === 'Enter' && s.idx >= 0) { const i = s.idx, d = S.P[i]; if (d.type === 2) { e.preventDefault(); e.stopPropagation(); chooser(i); } else if (d.type === 3) { e.preventDefault(); setPlain(i, plain(i) > 0.5 ? 0 : 1); touch(i); } }
     });
   }
   function modArcs(i, n) {
@@ -317,37 +413,63 @@
     });
     return layers.length ? layers.join(',') : 'none';
   }
+  const setOn = (e, c, on) => { if (e.classList.contains(c) !== !!on) e.classList.toggle(c, !!on); };
   function updateEncoders() {
     const bank = curBank();
     S.enc.forEach((s, k) => {
-      const i = bank.items[k] ?? -1;
+      const i = bank.items[k] ?? -1, same = s.idx === i;
       s.idx = i;
-      s.w.classList.toggle('empty', i < 0);
-      s.w.classList.toggle('armed', S.armed && i >= 0 && S.P[i].mod);
-      s.w.style.setProperty('--armc', LFOC[S.lfo]);
-      if (i < 0) {
-        s.dots.forEach((d) => (d.className = 'dot')); s.mod.style.background = 'none';
-        s.ptr.style.transform = 'rotate(-135deg)'; s.ring.setAttribute('aria-valuetext', 'unused'); return;
+      const face = i < 0 ? 'none' : faceOf(S.P[i]);
+      if (s.face !== face) { s.face = face; s.w.dataset.face = face; }
+      setOn(s.w, 'armed', S.armed && i >= 0 && S.P[i].mod);
+      if (s.armc !== S.lfo) { s.armc = S.lfo; s.w.style.setProperty('--armc', LFOC[S.lfo]); }
+      if (i < 0) { s.ring.setAttribute('aria-valuetext', 'unused'); s.ring.tabIndex = -1; s.glKey = ''; s.gl.g.setTransform(1, 0, 0, 1, 0, 0); s.gl.g.clearRect(0, 0, s.gl.c.width, s.gl.c.height); return; }
+      s.ring.tabIndex = 0;
+      const d = S.P[i], n = S.norm[i], v = plain(i);
+      if (face === 'sel') faceSelector(s, d, v, same);
+      else if (face === 'sw') setOn(s.w, 'son', v > 0.5);
+      else {
+        const vals = d.type === 1 ? d.max - d.min + 1 : 25, N = vals <= 17 ? vals : 25;
+        layDots(s, N);
+        const at = (x) => Math.round(clamp(x, 0, 1) * (N - 1)), lit = at(n), bip = d.min < 0 && d.max > 0, mid = at(toNorm(i, 0));
+        const live = S.modNorm.has(i) ? at(S.modNorm.get(i)) : -1, some = N < 25 ? v !== 0 : n > 0.002;
+        s.live = live; s.N = N;
+        for (let j = 0; j < N; j++) {
+          const on = bip ? (j >= Math.min(mid, lit) && j <= Math.max(mid, lit)) : (some && j <= lit);
+          setCls(s.dots[j], j === live && live !== lit ? 'dot live' : on ? 'dot on' : 'dot');
+        }
+        s.mod.style.background = modArcs(i, n);
+        s.ptr.style.transform = `rotate(${(n * 270 - 135).toFixed(1)}deg)`;
       }
-      const d = S.P[i], n = S.norm[i], lit = Math.round(n * 24);
-      const bip = d.min < 0 && d.max > 0 && d.type === 0, mid = Math.round(toNorm(i, 0) * 24);
-      const live = S.modNorm.has(i) ? Math.round(clamp(S.modNorm.get(i), 0, 1) * 24) : -1;
-      s.live = live;
-      s.dots.forEach((dot, j) => {
-        const on = bip ? (j >= Math.min(mid, lit) && j <= Math.max(mid, lit)) : (n > 0.002 && j <= lit);
-        dot.className = j === live && live !== lit ? 'dot live' : on ? 'dot on' : 'dot';
-      });
-      s.mod.style.background = modArcs(i, n);
-      s.ptr.style.transform = `rotate(${(n * 270 - 135).toFixed(1)}deg)`;
+      s.ring.setAttribute('role', face === 'sw' ? 'switch' : face === 'sel' ? 'listbox' : 'slider');
+      if (face === 'sw') s.ring.setAttribute('aria-checked', String(v > 0.5)); else s.ring.removeAttribute('aria-checked');
       s.ring.setAttribute('aria-label', tr(d.name));
-      s.ring.setAttribute('aria-valuetext', fmtVal(i, plain(i)));
+      s.ring.setAttribute('aria-valuetext', fmtVal(i, v));
+      drawGlyph(s, null);
     });
     updateStrip();
   }
+  /// The selector's window: five lines around the choice (all of them when there are five or fewer).
+  function faceSelector(s, d, v, same) {
+    const N = d.choices.length, all = N <= ROWS, top = all ? 0 : v - 2, before = s.top;
+    s.top = top; s.sv = v;
+    s.rows.forEach((r, j) => {
+      const c = top + j, ok = c >= 0 && c < N;
+      setText(r.lastChild, ok ? up(trc(d, d.choices[c])) : '');
+      setCls(r, 'srow' + (c === v ? ' on' : '') + (ok ? '' : ' none') + (!all && (j === 0 || j === ROWS - 1) ? ' far' : ''));
+    });
+    const h = Math.max(12, 76 * Math.min(1, ROWS / N));
+    s.bar.style.opacity = all ? '0' : '1'; s.bar.style.height = h.toFixed(1) + 'px'; s.bar.style.transform = `translateY(${((76 - h) * v / Math.max(1, N - 1)).toFixed(1)}px)`;
+    if (same && !all && before != null && before !== top) {  // the list slides under the window
+      const by = clamp(top - before, -2, 2) * 16;
+      s.list.style.transition = 'none'; s.list.style.transform = `translateY(${by}px)`; void s.list.offsetHeight;
+      s.list.style.transition = ''; s.list.style.transform = '';
+    }
+  }
   function updateLiveDots() {
     S.enc.forEach((s) => {
-      const i = s.idx; if (i < 0 || !S.modNorm.has(i)) return;
-      const lit = Math.round(S.norm[i] * 24), live = Math.round(clamp(S.modNorm.get(i), 0, 1) * 24);
+      const i = s.idx; if (i < 0 || s.face !== 'knob' || !S.modNorm.has(i)) return;
+      const N = s.N, lit = Math.round(S.norm[i] * (N - 1)), live = Math.round(clamp(S.modNorm.get(i), 0, 1) * (N - 1));
       if (s.live === live) return;
       s.live = live;
       s.dots.forEach((dot, j) => {
@@ -355,6 +477,46 @@
         if (j === live && live !== lit) dot.classList.add('live');
       });
     });
+  }
+
+  // ---- the diagram printed under each control. Still, it is silkscreen; while the control moves (or the mouse is on
+  // it), it lights up in the colour of the half and plays.
+  const SILK = '#85888d', SILK_HOT = '#d9dbdf';
+  /// What the other settings of the pattern are: the diagrams of Pulses, Rotate, Phrase length… need them.
+  function glyphCtx(over) {
+    const t = S.track, q = (k) => plain(pid('t' + (t + 1) + '.' + k)), T = TUN.info;
+    return { steps: q('steps'), pulses: q('pulses'), rotate: q('rotate'), phrase: over != null ? over : q('phrase'), tonic: plain(gi(G.Tonic)), scale: SCALES[plain(gi(G.Scale))], cents: T && T.cents, period: T && T.period };
+  }
+  const ctxKey = (c) => c.steps + ',' + c.pulses + ',' + c.rotate + ',' + c.phrase + ',' + c.tonic + ',' + c.scale + (c.cents ? c.cents.length + '/' + c.cents[1] : '');
+  function drawGlyph(s, now) {
+    const i = s.idx; if (i < 0) return;
+    const d = S.P[i], kind = GL.kindOf(kid(i), d), live = now != null, ctx = HALF[S.page] === 'seq' ? glyphCtx() : { eng: ENGINES.indexOf(kid(i).split('.')[0]) };
+    const key = i + '|' + S.norm[i] + '|' + live + '|' + LED + '|' + (HALF[S.page] === 'seq' ? ctxKey(ctx) : '');
+    if (!live && s.glKey === key) return;
+    s.glKey = key;
+    const ph = live && GL.moving(kind) ? (now / 1700) % 1 : null, m = s.gl;
+    m.g.setTransform(m.r, 0, 0, m.r, 0, 0); m.g.clearRect(0, 0, m.w, m.h); m.g.translate(4, 3);
+    GL.draw(m.g, kind, { w: m.w - 8, h: m.h - 6, n: S.norm[i], v: plain(i), d, ph, ink: live ? '#a9adb3' : SILK, hot: live ? LED : SILK_HOT, lw: 1.1, ctx });
+  }
+  /// The control being moved, or under the mouse.
+  function drawMovingGlyphs(now) {
+    S.enc.forEach((s) => {
+      const moving = s.idx >= 0 && ((S.touch && S.touch.i === s.idx && now - S.touch.t < TOUCH_MS) || S.hover === s.k);
+      if (moving) { s.wasMoving = true; drawGlyph(s, now); } else if (s.wasMoving) { s.wasMoving = false; drawGlyph(s, null); }
+      setOn(s.w, 'moving', moving);
+    });
+  }
+
+  // ---- one line under the drawing: what this control does (the last one touched, or the one under the mouse)
+  function updateHelp() {
+    const box = $('#oHelp'); if (!box || !S.L) return;
+    const items = curBank().items, h = S.hover != null ? items[S.hover] : null;
+    const i = h != null ? h : S.touch && items.includes(S.touch.i) ? S.touch.i : -1;
+    const pg = PAGES.find(([id]) => id === S.page);
+    const name = i >= 0 ? pname(i) : pg[1], txt = i >= 0 ? up(GL.help(kid(i), S.P[i])) : S.page === 'sequence' ? up(ALGO_DESC['algo' + plain(si(S.track, SEQ.Algo))]) : pg[4];
+    const key = name + '|' + txt; if (box.__k === key) return;
+    box.__k = key; box.innerHTML = '';
+    box.append(el('b', null, name), el('span', null, txt));
   }
 
   // ======================================================================= the 8 soft labels on the screen
@@ -371,17 +533,17 @@
       const i = bank.items[k] ?? -1;
       if (i < 0) { cell.pn.textContent = ''; cell.pv.textContent = ''; cell.pm.innerHTML = ''; cell.c.className = 'pcell'; return; }
       cell.pn.textContent = pname(i);
-      cell.pv.textContent = fmtVal(i, plain(i));
+      const val = fmtVal(i, plain(i)); cell.pv.textContent = val; setCls(cell.pv, val.length > 11 ? 'pv long' : 'pv');
       const marks = []; S.mods.forEach((m, j) => { if (m.has(i)) marks.push(`<i style="background:${LFOC[j]}"></i>`); });
       cell.pm.innerHTML = marks.join('');
-      const touched = S.touch && S.touch.i === i && tNow - S.touch.t < 1500;
+      const touched = S.touch && S.touch.i === i && tNow - S.touch.t < TOUCH_MS;
       cell.c.className = 'pcell' + (touched ? ' touch' : '') + (S.armed && S.P[i].mod ? ' armed' : '');
       cell.c.style.setProperty('--armc', LFOC[S.lfo]);
     });
   }
-  function updateTouch() { S.touchOn = null; updateInfo(); }
+  function updateTouch() { S.touchOn = null; updateInfo(); updateHelp(); }
   function updateInfo() {
-    const info = $('#oInfo'), on = !!(S.touch && performance.now() - S.touch.t < 1500);
+    const info = $('#oInfo'), on = !!(S.touch && performance.now() - S.touch.t < TOUCH_MS);
     if (on) {
       const i = S.touch.i, a = S.mods[S.lfo].get(i);
       const key = 't' + i + fmtVal(i, plain(i)) + (S.armed ? a : '');
@@ -396,7 +558,7 @@
       const txt = (f && f[58] > 0.5 ? '▶  ' : '■  ') + 'BAR ' + bar + ' · ' + bt;
       if (info.__k !== txt) { info.__k = txt; info.textContent = txt; }
     }
-    if (S.touchOn !== on) { S.touchOn = on; updateStrip(); }
+    if (S.touchOn !== on) { S.touchOn = on; updateStrip(); if (!on) S.lampOff = true; }
   }
   function flash(msg) { S.touch = null; const info = $('#oInfo'); info.__k = null; info.innerHTML = ''; info.append(el('em', null, msg)); S.flashUntil = performance.now() + Math.max(1800, msg.length * 45); }
 
@@ -405,6 +567,14 @@
   const ENGINE_EN = { 'Lames': 'Mallets' };
   const engName = (c) => ENGINE_EN[c] || tr(c);
   // one line per engine in the engine menu (keys: the engine's display name in the core)
+  // the four ways of making notes, and the five manners of the progression
+  const ALGO_DESC = {
+    algo0: 'Notes spread as evenly as possible over a loop of steps', algo1: 'A small figure that grows and shrinks, one note at a time',
+    algo2: 'A small movement that never stops, a melody above, long notes below', algo3: 'Listens to another track and plays its bass',
+    'g.style0': 'Slow swings between two chords, sudden distant keys', 'g.style1': 'One chord stays, the bass walks under it', 'g.style2': 'Warm added notes, a bass that holds',
+    'g.style3': 'Dark minor, chords that slide by semitones', 'g.style4': 'Chords drawn by lot, following the rules of harmony',
+    'brhy0': 'Its own rhythm: see Density', 'brhy1': 'One bass note under each note of its source', 'brhy2': 'One long note per chord',
+  };
   const ENGINE_DESC = {
     'Piano': 'Struck strings: concert grand, baby grand, upright, felt upright, old upright, prepared piano',
     'Strings': 'Bowed and plucked strings: violin, viola, cello, double bass, viol, harp, guitars, pizzicato, sections',
@@ -432,7 +602,7 @@
     tempo.addEventListener('pointerup', endT); tempo.addEventListener('pointercancel', endT);
     tempo.addEventListener('dblclick', () => setPlain(gi(G.Tempo), S.P[gi(G.Tempo)].def));
     tempo.addEventListener('wheel', (e) => { e.preventDefault(); setPlain(gi(G.Tempo), clamp(plain(gi(G.Tempo)) - Math.sign(e.deltaY), 40, 220)); touch(gi(G.Tempo)); }, { passive: false });
-    $('#oKey').addEventListener('click', () => goPage('sequence', 0));
+    $('#oKey').addEventListener('click', () => goPage('harmony', 0));
     $('#oQual').addEventListener('click', () => { const i = gi(G.Quality); setPlain(i, (plain(i) + 1) % (S.P[i].max + 1)); touch(i); });
     const brand = $('.panel > .brand');
     brand.setAttribute('role', 'button'); brand.tabIndex = 0; brand.title = 'About Pénombre · updates';
@@ -510,7 +680,7 @@
     setText($(all ? '#lClrA' : '#lClrT'), 'UNDO'); setText($(all ? '#lClrT' : '#lClrA'), all ? 'TRACK' : 'ALL');
     clearTimeout(S.clearTimer); S.clearTimer = setTimeout(() => { S.clearUndo = null; setText($('#lClrT'), 'TRACK'); setText($('#lClrA'), 'ALL'); }, 5000);
     sendWatch(); saveSoon();
-    S.page = 'sequence'; S.bank.sequence = 2;   // the euclidean bank: PULSES brings notes back
+    S.page = 'sequence'; S.bank.sequence = 0;   // PULSES brings notes back
     buildPage(); updateTop(); updateTracks();
     flash((all ? 'ALL TRACKS' : 'T' + (S.track + 1)) + ' CLEARED · TURN PULSES TO ADD NOTES · PRESS AGAIN TO UNDO');
   }
@@ -543,15 +713,19 @@
     const box = $('#tracks'); box.innerHTML = ''; S.trows = [];
     for (let t = 0; t < 6; t++) {
       const row = el('div', 'trow'), pad = padButton('Track ' + (t + 1)), led = el('i', 'led');
-      row.append(el('i', 'tick'), el('span', 'num', String(t + 1)), pad, led);
+      const info = el('div', 'tinfo'), a = miniCanvas(26, 15), e = miniCanvas(26, 15);  // how it plays, what it sounds like
+      const go = (m, what, page) => { const b = el('button', 'tgo'); b.title = what + ' of track ' + (t + 1); b.setAttribute('aria-label', b.title); b.append(m.c); b.addEventListener('click', () => { selectTrack(t); goPage(page); }); return b; };
+      led.dataset.w = 'seq';  // playing: always the colour of the notes
+      info.append(led, go(a, 'Pattern', 'sequence'), go(e, 'Sound', 'voix'));
+      row.append(el('i', 'tick'), el('span', 'num', String(t + 1)), pad, info);
       pad.addEventListener('click', () => selectTrack(t));
-      box.append(row); S.trows.push({ pad, led });
+      box.append(row); S.trows.push({ pad, led, a, e });
     }
   }
   function trackSummary(t) {
     const eng = engName(choiceName(mi(t, MIX.Engine))), a = plain(si(t, SEQ.Algo)), algo = choiceEn(si(t, SEQ.Algo));
     let detail = algo;
-    if (a === 0) detail += ' ' + plain(si(t, SEQ.Steps)) + '/' + plain(si(t, SEQ.Pulses));
+    if (a === 0) detail += ' ' + Math.min(plain(si(t, SEQ.Pulses)), plain(si(t, SEQ.Steps))) + '/' + plain(si(t, SEQ.Steps));
     if (a === 3) detail += ' ← T' + (plain(si(t, SEQ.BSource)) + 1);
     return { eng, detail, muted: plain(si(t, SEQ.Mute)) > 0.5 };
   }
@@ -561,6 +735,12 @@
       r.pad.classList.toggle('on', t === S.track);
       r.pad.title = 'T' + (t + 1) + ' · ' + s.eng + ' · ' + s.detail + (s.muted ? ' · muted' : '');
       r.led.classList.toggle('mute', s.muted);
+      const algo = plain(si(t, SEQ.Algo)), eng = plain(mi(t, MIX.Engine)), sel = t === S.track, key = algo + '|' + eng + '|' + sel;
+      if (r.key === key) return;
+      r.key = key;
+      const col = (c) => (sel ? c : c + '8c');
+      drawMini(r.a, 'pattern', { v: algo, ink: sel ? '#cdd0d4' : '#7d8085', hot: col(ACC.seq) });
+      drawMini(r.e, 'engine', { v: eng, ink: sel ? '#cdd0d4' : '#7d8085', hot: col(ACC.snd) });
     });
   }
   function selectTrack(t) {
@@ -577,13 +757,17 @@
     return b;
   }
   function buildPages() {
-    const box = $('#pages'); box.innerHTML = ''; S.pbtns = {};
-    PAGES.forEach(([id, label]) => {
-      const b = el('button', 'pagebtn'), pad = padButton(label), led = el('i', 'led');
+    S.pbtns = {};
+    ['seq', 'snd', 'mod'].forEach((w) => { $('#pg-' + w).innerHTML = ''; });
+    PAGES.forEach(([id, label, half, whose, meaning]) => {
+      const b = el('button', 'pagebtn'), pad = padButton(label), txt = el('span', 'ptxt'), sub = el('small', null, whose), ic = miniCanvas(26, 18);
       pad.tabIndex = -1;
-      b.append(pad, led, el('span', null, label));
+      b.title = meaning.charAt(0) + meaning.slice(1).toLowerCase();
+      txt.append(el('b', null, label), sub);
+      b.append(pad, txt, ic.c);
       b.addEventListener('click', () => goPage(id));
-      box.append(b); S.pbtns[id] = { b, pad, led };
+      $('#pg-' + half).append(b); S.pbtns[id] = { b, pad, sub, ic };
+      drawMini(ic, 'page-' + id, { v: 0, ink: '#8c8f94', hot: ACC[half] || '#cdd0d4' });
     });
     const lf = $('#lfos'); lf.innerHTML = ''; S.lbtns = [];
     LFOC.forEach((c, k) => {
@@ -591,14 +775,14 @@
       b.style.setProperty('--c', c); b.setAttribute('aria-label', 'LFO ' + (k + 1) + ': arm to assign');
       b.title = 'Click to arm LFO ' + (k + 1) + ', then turn any encoder to set its depth. Click again to disarm.';
       b.addEventListener('click', () => lfoClick(k));
-      cell.append(b, el('span', null, 'LFO ' + (k + 1)));
+      cell.append(b, el('span', null, String(k + 1)));
       lf.append(cell); S.lbtns.push(b);
     });
   }
   function lfoClick(k) {
     if (S.armed && S.lfo === k) S.armed = false;
     else { S.lfo = k; S.armed = true; }
-    if (S.page === 'modulation') S.bank.modulation = S.lfo;
+    if (S.page === 'modulation') { S.bank.modulation = S.lfo; paintHalf(); }
     updatePages(); updateEncoders(); renderBodyForPage(); updateTouch();
   }
   function goPage(id, bank) {
@@ -608,7 +792,7 @@
     }
     if (id === S.page && bank == null) {
       S.bank[id] = (S.bank[id] + 1) % Math.max(1, S.banks.length);
-      if (id === 'modulation') S.lfo = S.bank[id];
+      if (id === 'modulation') { S.lfo = S.bank[id]; paintHalf(); }
       updateBanks(); updateEncoders(); updatePages(); updateSteps(); renderBodyForPage();
       return;
     }
@@ -618,16 +802,51 @@
     buildPage();
   }
   function updatePages() {
-    PAGES.forEach(([id]) => { const p = S.pbtns[id]; p.pad.classList.toggle('on', id === S.page); p.led.classList.toggle('on', id === S.page); });
+    PAGES.forEach(([id, , , whose]) => {
+      const p = S.pbtns[id]; p.pad.classList.toggle('on', id === S.page); p.b.classList.toggle('on', id === S.page);
+      if (whose === 'TRACK') setText(p.sub, 'TRACK ' + (S.track + 1));
+    });
     S.lbtns.forEach((b, k) => { b.classList.toggle('sel', k === S.lfo); b.classList.toggle('armed', S.armed && k === S.lfo); });
+  }
+
+  // the colour of the half the page belongs to: lights, pads and pointers take it (style.css: [data-w])
+  const accent = () => (S.page === 'modulation' ? LFOC[S.lfo] : ACC[HALF[S.page]]);
+  function paintHalf() {
+    const w = HALF[S.page] === 'mod' ? 'mod' + S.lfo : HALF[S.page], panel = $('#panel');
+    if (panel.dataset.w !== w) panel.dataset.w = w;
+    LED = accent();
+    const pg = PAGES.find(([id]) => id === S.page), own = pg[3] === 'TRACK' ? 'TRACK ' + (S.track + 1) : pg[3];
+    setText($('#deckHalf'), { seq: 'SEQUENCER', snd: 'SOUND', mod: 'MODULATION' }[HALF[S.page]]);
+    setText($('#deckPage'), pg[1] + (S.page === 'modulation' ? ' · LFO ' + (S.lfo + 1) : ' · ' + own));
+  }
+  /// Asks the engine what the page shows: the notes this track is about to play, or the chords.
+  function askPreview() {
+    const want = S.page === 'harmony' ? 6 : S.page === 'sequence' ? S.track : -1;
+    if (S.pvAsked === want) return;
+    S.pvAsked = want; S.pv = null; S.ghost = null; S.pvView = null;
+    post({ type: 'preview', track: want });
   }
 
   // ======================================================================= page assembly
   function buildPage() {
-    sendWatch();
+    sendWatch(); paintHalf(); askPreview();
     S.banks = banksFor(S.page);
     S.bank[S.page] = clamp(S.bank[S.page] || 0, 0, Math.max(0, S.banks.length - 1));
+    $('#oled').classList.toggle('noprog', S.page === 'harmony' && S.mode !== 'phone');  // its own drawing shows the progression, larger
     updateBanks(); updatePages(); updateEncoders(); buildSteps(); buildBody(); updateTouch();
+  }
+  /// The line above the drawing: where we are.
+  function pagePath() {
+    const t = S.track, s = trackSummary(t);
+    return {
+      voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + ' ▾',  // replaced by updatePath() (engine ▸ preset)
+      harmony: 'CHORDS IN ' + up(choiceName(gi(G.Tonic))) + ' ' + (tuningFixedMode() || SCALE_SHORT[choiceName(gi(G.Scale))] || ''),
+      sequence: 'T' + (t + 1) + '  ▸  ' + up(s.detail) + (s.muted ? ' · MUTED' : ''),
+      mix: 'MIXER  ▸  T' + (t + 1) + ' ' + up(s.eng),
+      midi: 'MIDI',
+      effets: 'EFFECTS',
+      modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
+    }[S.page];
   }
   function updateBanks() {
     const box = $('#banks'); box.innerHTML = '';
@@ -641,24 +860,16 @@
     S.banks.forEach((b, k) => {
       const btn = el('button', 'bank' + (k === S.bank[S.page] ? ' on' : ''), b.name);
       btn.addEventListener('click', () => {
-        S.bank[S.page] = k; if (S.page === 'modulation') S.lfo = k;
+        S.bank[S.page] = k; if (S.page === 'modulation') { S.lfo = k; paintHalf(); }
         updateBanks(); updateEncoders(); updatePages(); renderBodyForPage();
       });
       box.append(btn);
     });
     if (layered && !S.detail) box.append(layerBtn('DETAIL ›', true));
-    const t = S.track, s = trackSummary(t);
-    const path = {
-      voix: 'T' + (t + 1) + '  ▸  ' + up(s.eng) + ' ▾',  // replaced by updatePath() (engine ▸ preset)
-      sequence: 'T' + (t + 1) + '  ▸  ' + up(s.detail) + (s.muted ? ' · MUTED' : ''),
-      mix: 'MIXER  ▸  T' + (t + 1) + ' ' + up(s.eng),
-      midi: 'MIDI',
-      effets: 'EFFECTS',
-      modulation: 'MODULATION' + (S.armed ? '  ▸  LFO ' + (S.lfo + 1) + ' ARMED' : ''),
-    }[S.page];
+    const t = S.track;
     const cb = curBank();
     $('#oPath').__k = null;
-    if (S.page === 'voix') updatePath(); else $('#oPath').textContent = cb.path ? cb.path() : path;
+    if (S.page === 'voix') updatePath(); else setText($('#oPath'), cb.path ? cb.path() : pagePath());
     $('#oPath').classList.toggle('hot', S.page === 'voix' || !!(cb.menu && !(isPlugin && cb.name.startsWith('MIDI'))));
     if (S.page === 'voix' && presetsOf(plain(mi(t, MIX.Engine))).length) {  // phones have no path line: the preset's name is a bank button
       const pb = el('button', 'bank presetbtn', presetLabel());
@@ -673,12 +884,13 @@
   // VOICE page path: "T2 ▸ PIANO ▸ FELT LULLABY* ▾" — the engine part opens the engine menu, the preset part the
   // preset menu; ‹ › step through the presets. '*': the sound was edited since the preset was applied.
   function updatePath() {
-    if (S.page !== 'voix' || !S.L) return;
+    if (!S.L) return;
+    if (S.page !== 'voix') { const cb = curBank(); setText($('#oPath'), cb.path ? cb.path() : pagePath()); return; }
     const box = $('#oPath'), t = S.track, e = plain(mi(t, MIX.Engine)), list = presetsOf(e);
     const k = currentPreset(t), edited = k >= 0 && presetEdited(t, e, k);
     const key = t + '|' + e + '|' + k + '|' + edited;
     if (box.__k === key) return;
-    box.__k = key;
+    box.__k = key; box.__t = null;
     const pb = $('.presetbtn'); if (pb) pb.textContent = presetLabel();
     box.innerHTML = '';
     box.append(el('span', 'pe', 'T' + (t + 1) + '  ▸  ' + up(engName(choiceName(mi(t, MIX.Engine))))));
@@ -786,7 +998,12 @@
       for (let k = 0; k < 16; k++) {
         const w = el('div', 'step'), lab = el('span'), pad = padButton('Step ' + (k + 1));
         w.append(lab, pad); box.append(w);
-        pad.addEventListener('click', () => { const f = S.stepDefs && S.stepDefs[k]; if (f && f.act) f.act(); });
+        pad.addEventListener('click', () => {
+          const f = S.stepDefs && S.stepDefs[k]; if (f && f.act) f.act();
+          if (!S.stepDefs && plain(si(S.track, SEQ.Algo)) === 0) {  // PATTERN, Euclid: the pattern begins on this step
+            const i = pid('t' + (S.track + 1) + '.rotate'), st = (S.stepPage || 0) + k; if (st < plain(si(S.track, SEQ.Steps))) { setPlain(i, st); touch(i); }
+          }
+        });
         // momentary pads (notes on the BOW page)
         pad.addEventListener('pointerdown', (e) => { const f = S.stepDefs && S.stepDefs[k]; if (f && f.down) { pad.setPointerCapture(e.pointerId); f.down(); pad.classList.add('on'); } });
         const upFn = () => { const f = S.stepDefs && S.stepDefs[k]; if (f && f.up) { f.up(); pad.classList.remove('on'); } };
@@ -850,30 +1067,40 @@
         blank, blank, blank, blank, { label: 'ALL OFF', act: () => { post({ type: 'allOff' }); setTimeout(updateSteps, 120); } },
         ...notes.map(notePad)];
     }
-    return null;  // pattern view
+    if (S.page === 'harmony') {
+      const va = gi(G.Variation), sy = gi(G.Style);
+      const vars = range(0, 8).map((k) => ({ label: 'VAR ' + (k + 1), on: plain(va) === k, act: () => { setPlain(va, k); touch(va); } }));
+      const styles = S.P[sy].choices.slice(0, 5).map((c, k) => ({ label: up(tr(c)).replace(' / ROSS', ''), on: plain(sy) === k, act: () => { setPlain(sy, k); touch(sy); } }));
+      return [...vars, blank, ...styles, blank, blank].slice(0, 16);
+    }
+    return null;  // the pattern itself
   }
   function updateSteps() {
     if (!S.steps) return;
     S.stepDefs = stepDefsFor();
-    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', midi: 'EACH TRACK: INTERNAL SOUND, MIDI, OR BOTH · CLOCK · OUTPUT', voix: 'TRY THE SOUND · HOLD = THE CHORD RINGS · OCTAVE · SCALE NOTES' }[S.page] : 'STEPS';
+    $('#stepsLabel').textContent = S.stepDefs ? { effets: 'TAPE & REVERB FUNCTIONS', modulation: 'LFO ' + (S.lfo + 1) + ' SHAPE & DIVISION', mix: 'MUTES · BASS EXTRACTION', midi: 'EACH TRACK: INTERNAL SOUND, MIDI, OR BOTH · CLOCK · OUTPUT', voix: 'TRY THE SOUND · HOLD = THE CHORD RINGS · OCTAVE · SCALE NOTES', harmony: 'EIGHT VARIATIONS · THE MANNER OF THE PROGRESSION' }[S.page] : plain(si(S.track, SEQ.Algo)) === 0 ? 'THE STEPS OF TRACK ' + (S.track + 1) + ' · PRESS ONE: THE PATTERN BEGINS THERE' : 'THE STEPS OF TRACK ' + (S.track + 1);
     if (S.stepDefs) {
       S.steps.forEach((s, k) => {
         const d = S.stepDefs[k];
-        s.lab.textContent = d.label; s.w.className = 'step' + (d.on ? ' on' : '') + (d.blank ? ' blank' : '');
+        setText(s.lab, d.label); s.w.className = 'step' + (d.on ? ' on' : '') + (d.blank ? ' blank' : '');
         s.pad.className = 'pad' + (d.on ? ' on' : ''); s.pad.setAttribute('aria-label', d.label || 'unused');
       });
     } else updatePattern();
   }
   function updatePattern() {
-    const f = S.frame, t = S.track;
-    const o = 8 + t * 8, step = f ? f[o] : -1, len = f ? Math.max(1, Math.min(64, f[o + 1] | 0)) : 16;
-    const lo = f ? f[o + 5] >>> 0 : 0, mid = f ? f[o + 6] >>> 0 : 0, hi = f ? f[o + 7] >>> 0 : 0;
-    const bit = (s) => (s < 24 ? (lo >>> s) & 1 : s < 48 ? (mid >>> (s - 24)) & 1 : (hi >>> (s - 48)) & 1);
-    const page0 = step >= 0 ? Math.floor(step / 16) * 16 : 0;
+    const f = S.frame, t = S.track, o = 8 + t * 8;
+    let step, len, bit;
+    if (plain(si(t, SEQ.Algo)) === 0) {  // the loop, as set by the knobs (the engine's own copy only moves when it plays)
+      len = plain(si(t, SEQ.Steps)); step = f ? f[o] : -1;
+      const H = GL.hits(len, Math.min(plain(si(t, SEQ.Pulses)), len), plain(pid('t' + (t + 1) + '.rotate')) % len); bit = (s) => H[s];
+    } else {  // the others are not loops: the next steps, from the preview
+      const pv = S.pv, st = stepBeats(); len = pv ? Math.round(pv.span / st) : 16; step = pv && f ? Math.floor((f[2] - pv.from) / st + 1e-6) : -1; bit = (s) => pv && pv.lit.has(s);
+    }
+    const page0 = step >= 0 ? Math.floor(Math.min(step, len - 1) / 16) * 16 : 0; S.stepPage = page0;
     S.steps.forEach((s, k) => {
-      const st = page0 + k, inside = st < len, hit = inside && bit(st), cur = inside && st === step;
+      const st = page0 + k, inside = st < len, hit = inside && bit(st), cur = inside && st === step && f && f[58] > 0.5;
       setText(s.lab, inside ? String(st + 1) : '');
-      setCls(s.w, 'step' + (hit || cur ? ' on' : '') + (inside ? '' : ' blank'));
+      setCls(s.w, 'step' + (hit || cur ? ' on' : '') + (inside ? '' : ' blank') + (inside && st % 4 === 0 ? ' beat' : ''));
       setCls(s.pad, 'pad' + (cur ? ' play' : hit ? ' on' : ''));
     });
   }
@@ -893,39 +1120,30 @@
     const body = $('#oBody'); body.innerHTML = '';
     const H = body.clientHeight || 196, W = body.clientWidth || 880, wide = W >= 640;
     const B = (S.body = { page: S.page, H, W });
-    const column = (x, w) => { const r = abs(body, '', x, 0, w); r.style.display = 'flex'; r.style.flexDirection = 'column'; r.style.gap = '6px'; if (!wide && x >= W) r.hidden = true; return r; };
-    if (S.page === 'voix' && engId(plain(mi(S.track, MIX.Engine))) === 'strings') {
-      B.pad = canvas(body, 0, 0, W, H);
-      B.pad.c.style.touchAction = 'none'; B.pad.c.style.cursor = 'crosshair';
-      B.hint = abs(body, 'lbl', 0, H - 16, W); B.hint.style.textAlign = 'center';
-      attachBowPad(B.pad);
-    } else if (S.page === 'voix') {
-      const ww = wide ? Math.round(W * 0.59) : W;
-      B.wf = canvas(body, 0, 0, ww, H);
-      const r = column(wide ? ww + 28 : W, wide ? W - ww - 28 : 0);
-      B.tLbl = el('div', 'lbl', 'LAST TOUCHED'); B.tBig = el('div', 'big'); B.tBar = el('div', 'bar'); B.tBarI = el('i'); B.tBar.append(B.tBarI);
-      B.tMod = el('div', 'lbl'); B.cLbl = el('div', 'lbl'); B.cGrid = el('div', 'ogrid'); B.cGrid.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
-      r.append(B.tLbl, B.tBig, B.tBar, B.tMod, B.cLbl, B.cGrid);
-    } else if (S.page === 'sequence') {
-      const os = Math.min(H, wide ? 200 : Math.min(160, W * 0.42));
-      B.orbit = canvas(body, 0, 0, os, os);
-      const l = abs(body, 'olist', os + 22, 0, 150); if (!wide) l.hidden = true;
-      l.append(el('div', 'lbl', 'PATTERN (THIS TRACK)'));
-      B.algos = (S.P[si(S.track, SEQ.Algo)].choices || []).map((c, k) => {
-        const b = el('button', 'oitem', up(tr(c))); b.addEventListener('click', () => { setPlain(si(S.track, SEQ.Algo), k); touch(si(S.track, SEQ.Algo)); }); l.append(b); return b; });
-      const rx = wide ? os + 22 + 150 + 24 : os + 16;
-      B.rollLbl = abs(body, 'lbl', rx, 0, W - rx); B.rollLbl.style.display = 'flex'; B.rollLbl.style.justifyContent = 'space-between';
-      B.roll = canvas(body, rx, 18, W - rx, H - 20);
+    const column = (x, w) => { const r = abs(body, 'bcol', x, 0, w); if (!wide && x >= W) r.hidden = true; return r; };
+    const overlay = () => { const o = abs(body, 'ocard', 0, 0, W); o.style.height = H + 'px'; B.card = buildCard(o, W, H - 78); B.card.over = o; o.hidden = true; };
+    if (S.page === 'voix') {
+      const ww = wide ? Math.round(W * 0.57) : W, cw = wide ? W - ww - 30 : 0;
+      if (engId(plain(mi(S.track, MIX.Engine))) === 'strings') {
+        B.pad = canvas(body, 0, 0, ww, H);
+        B.pad.c.style.touchAction = 'none'; B.pad.c.style.cursor = 'crosshair';
+        B.hint = abs(body, 'lbl', 0, H - 16, ww); B.hint.style.textAlign = 'center';
+        attachBowPad(B.pad);
+      } else B.wf = canvas(body, 0, 0, ww, H);
+      if (wide) B.card = buildCard(column(ww + 30, cw), cw, H - 78); else overlay();
+    } else if (S.page === 'sequence' || S.page === 'harmony') {
+      const os = Math.min(H, wide ? 196 : Math.min(150, W * 0.4)), rx = os + (wide ? 26 : 12);
+      B.algo = canvas(body, 0, 0, os, H);
+      B.roll = canvas(body, rx, 0, W - rx, H);
     } else if (S.page === 'effets') {
-      const rw = wide ? Math.round(Math.min(400, W * 0.45)) : Math.round(W * 0.44);
-      B.reels = canvas(body, 0, 0, rw, H);
-      const r = column(rw + 20, W - rw - 20);
+      const rw = wide ? Math.round(Math.min(400, W * 0.45)) : W, rh = wide ? H : H - 62;
+      B.reels = canvas(body, 0, 0, rw, rh);
+      const r = wide ? column(rw + 20, W - rw - 20) : abs(body, 'bcol', 0, rh + 6, W);
       B.sBig = el('div', 'big'); B.sInfo = el('div', 'lbl'); B.sLbl = el('div', 'lbl', 'TAPE SPEED');
       r.append(B.sBig, B.sInfo, B.sLbl);
-      B.speed = canvas(r, 0, 0, W - rw - 20, wide ? 48 : 30); B.speed.c.style.position = 'relative';
-      B.vLbl = el('div', 'lbl'); r.append(B.vLbl);
-      B.verb = canvas(r, 0, 0, W - rw - 20, wide ? 40 : 26); B.verb.c.style.position = 'relative';
-      if (!wide) { B.sInfo.hidden = true; B.sLbl.hidden = true; B.vLbl.hidden = true; }
+      B.speed = canvas(r, 0, 0, wide ? W - rw - 20 : W, wide ? 48 : 22); B.speed.c.style.position = 'relative';
+      if (wide) B.card = buildCard(r, W - rw - 20, Math.max(30, H - 158));
+      else { B.sInfo.hidden = true; B.sLbl.hidden = true; overlay(); }
     } else if (S.page === 'modulation') {
       const lw = wide ? Math.round(W * 0.61) : W;
       B.lHead = abs(body, '', 0, 0, lw); B.lHead.style.display = 'flex'; B.lHead.style.justifyContent = 'space-between';
@@ -942,28 +1160,8 @@
   // parts of the screen that only change with parameters
   function updateBodyStatic() {
     const B = S.body; if (!B) return;
-    if (B.page === 'voix' && B.tBig) {
-      const ti = S.touch ? S.touch.i : curBank().items[0];
-      if (ti != null && ti >= 0) {
-        B.tBig.innerHTML = ''; B.tBig.append(document.createTextNode(pname(ti) + ' '), el('em', null, fmtVal(ti, plain(ti))));
-        B.tBarI.style.width = (S.norm[ti] * 100).toFixed(1) + '%';
-        const mods = []; S.mods.forEach((m, k) => { if (m.has(ti)) mods.push('LFO ' + (k + 1) + ' ' + (m.get(ti) > 0 ? '+' : '−') + Math.round(Math.abs(m.get(ti)) * 100) + ' %'); });
-        const routes = S.L.macros ? S.L.macros.filter(([m]) => m === ti) : [];
-        B.tMod.textContent = routes.length ? 'MOVES  ' + routes.map(([, tg, d]) => pname(tg) + ' ' + (d > 0 ? '+' : '−') + Math.round(Math.abs(d) * 100)).join(' · ')
-          : mods.length ? '■ ' + mods.join(' · ') : (S.P[ti].mod ? 'NOT MODULATED' : 'NOT MODULATABLE');
-      }
-      const [f, n] = engineRange(S.track);
-      const ci = range(f, n).find((i) => S.P[i].type === 2);
-      B.cGrid.innerHTML = '';
-      if (ci != null) {
-        B.cLbl.textContent = pname(ci);
-        S.P[ci].choices.slice(0, 12).forEach((c, k) => {
-          const b = el('button', 'oitem' + (plain(ci) === k ? ' on' : ''), up(tr(c)));
-          b.style.fontSize = '9.5px'; b.addEventListener('click', () => { setPlain(ci, k); touch(ci); }); B.cGrid.append(b);
-        });
-      } else B.cLbl.textContent = '';
-    } else if (B.page === 'sequence') {
-      const a = plain(si(S.track, SEQ.Algo)); B.algos.forEach((b, k) => b.classList.toggle('on', k === a));
+    if (B.page === 'voix') {
+      updateHelp();
     } else if (B.page === 'modulation') {
       const f = S.L.lfo[S.lfo];
       B.lHead.innerHTML = '';
@@ -984,18 +1182,18 @@
         B.dests.append(row);
       });
       if (m.size > 6) B.dests.append(el('div', 'lbl', '+ ' + (m.size - 6) + ' MORE'));
-    } else if (B.page === 'effets') {
-      const rt = pid('fx.rev.time'), sh = pid('fx.rev.shimmer');
-      B.vLbl.textContent = 'CLOUDS REVERB  ·  TIME ' + fmtVal(rt, plain(rt)) + '  ·  SHIMMER ' + fmtVal(sh, plain(sh));
     }
   }
 
   // ---- per-frame drawing
-  const INK = '#d2f3fb', DIM = '#4f8290', GRID = '#17343c', LED = '#ff7a2e';
-  function renderBodyForPage() {
+  const INK = '#d2f3fb', DIM = '#4f8290', GRID = '#17343c';
+  let LED = ACC.seq;  // the colour of the half on screen: paintHalf()
+  function renderBodyForPage(now = performance.now()) {
     const B = S.body; if (!B) return;
+    if (B.card) drawCard(B.card, now);
     if (B.page === 'voix') { if (B.pad) drawBow(B); else drawWaterfall(B.wf); }
-    else if (B.page === 'sequence') { drawOrbit(B.orbit); drawRoll(B.roll, B.rollLbl); }
+    else if (B.page === 'sequence') { drawAlgo(B.algo, now); drawPreview(B.roll, now); }
+    else if (B.page === 'harmony') { drawWheel(B.algo, now); drawPreview(B.roll, now); }
     else if (B.page === 'effets') drawTape(B);
     else if (B.page === 'modulation') drawLfo(B.lfo);
     else if (B.page === 'midi') drawMidi(B.midi);
@@ -1024,57 +1222,248 @@
     }
     if (!N) { g.fillStyle = DIM; g.fillText('…', 16, h / 2); }
   }
-  function drawOrbit({ g, w, h }) {
+  const NOTE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  // ---- what the track is about to play (engine message `preview`): the bars being played now, drawn ahead of the
+  // playhead. When a control moves, each note slides to its new place; the notes that changed are lit, and the outline
+  // of what they were stays until the hand stops.
+  const ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+  const MORPH = 260;
+  const faded = (t) => clamp((TOUCH_MS + 300 - t) / 500, 0, 1);  // before / after picture: full, then fading
+  function onPreview(a) {
+    const track = Math.round(a[0]), from = a[1], span = a[2], n = Math.round(a[3]);
+    if (track !== S.pvAsked) return;
+    const now = performance.now(), old = S.pv, same = old && old.track === track && Math.abs(old.from - from) < 1e-3 && Math.abs(old.span - span) < 1e-3;
+    const gesture = S.before && now - S.before.t < TOUCH_MS;
+    const notes = [];
+    for (let k = 0; k < n; k++) notes.push({ s: a[4 + k * 4], l: a[5 + k * 4], p: a[6 + k * 4], v: a[7 + k * 4] });
+    const gone = [];
+    if (old && (same || gesture)) {  // pair each note with the one it comes from: same place, else same pitch nearby, else the nearest
+      const k0 = span / old.span, pool = old.notes.map((q) => { const w = shown(q, now, old); return { s: w.s * k0, l: w.l * k0, p: w.p, v: w.v, raw: q, used: false }; });
+      const take = (q, ok) => { let best = null, bd = 1e9; for (const w of pool) if (!w.used && ok(w)) { const dd = Math.abs(w.raw.s * k0 - q.s) * 4 + Math.abs(w.raw.p - q.p) * 0.1; if (dd < bd) { bd = dd; best = w; } } if (best) { best.used = true; q.f = best; } };
+      for (const q of notes) take(q, (w) => Math.abs(w.raw.s * k0 - q.s) < 0.02 && Math.abs(w.raw.p - q.p) < 0.02);
+      for (const q of notes) if (!q.f) take(q, (w) => Math.abs(w.raw.s * k0 - q.s) < 0.02);
+      for (const q of notes) if (!q.f) take(q, (w) => Math.abs(w.raw.p - q.p) < 0.02 && Math.abs(w.raw.s * k0 - q.s) < span / 12);
+      for (const q of notes) if (!q.f) take(q, (w) => Math.abs(w.raw.s * k0 - q.s) < span / 16);
+      pool.forEach((w) => { if (!w.used) gone.push({ s: w.s, l: w.l, p: w.p, v: w.v }); });
+    }
+    const pv = S.pv = { track, from, span, notes, gone, t0: old && (same || gesture) ? now : -1e9 };
+    if (S.ghost && (S.ghost.track !== track || (!gesture && !same))) S.ghost = null;
+    const g = S.ghost;
+    if (g) {
+      const r = span / g.span, near = (q, w) => Math.abs(w.s * r - q.s) < 0.012 && Math.abs(w.p - q.p) < 0.02 && Math.abs(w.l * r - q.l) < 0.012 && Math.abs(w.v - q.v) < 0.012;
+      g.notes.forEach((w) => { w.kept = false; });
+      notes.forEach((q) => { const w = g.notes.find((x) => !x.kept && near(q, x)); if (w) w.kept = true; q.ch = !w; });
+    }
+    // the pads of the patterns that are not a loop of steps: where the notes really fall
+    pv.lit = new Set(); const st = stepBeats(); notes.forEach((q) => pv.lit.add(Math.floor(q.s / st + 0.02)));
+  }
+  const stepBeats = () => GL.DIV[plain(si(S.track, SEQ.Division))] || 1;
+  function shown(q, now, pv) {  // a note on its way
+    const e = ease((now - pv.t0) / MORPH), f = q.f;
+    if (e >= 1) return q;
+    if (!f) return { s: q.s, l: q.l * e, p: q.p, v: q.v, a: e };
+    return { s: f.s + (q.s - f.s) * e, l: f.l + (q.l - f.l) * e, p: f.p + (q.p - f.p) * e, v: f.v + (q.v - f.v) * e };
+  }
+  const inTouch = (now) => (S.touch && curBank().items.includes(S.touch.i) ? now - S.touch.t : 1e9);
+  const beatsPerBar = () => parseInt(choiceName(gi(G.Bpb)), 10) || 4;
+  const font = (px, w = 500) => w + ' ' + px + 'px "JetBrains Mono"';
+
+  function drawPreview({ g, w, h }, now) {
     g.clearRect(0, 0, w, h);
-    const f = S.frame; if (!f) return;
-    const c = w / 2, R = [0.46, 0.39, 0.32, 0.25, 0.18, 0.11].map((k) => k * w);
-    for (let t = 0; t < 6; t++) {
-      const o = 8 + t * 8, step = f[o], len = Math.max(1, Math.min(64, f[o + 1] | 0));
-      const lo = f[o + 5] >>> 0, mid = f[o + 6] >>> 0, hi = f[o + 7] >>> 0;
-      const bit = (s) => (s < 24 ? (lo >>> s) & 1 : s < 48 ? (mid >>> (s - 24)) & 1 : (hi >>> (s - 48)) & 1);
-      const sel = t === S.track, muted = plain(si(t, SEQ.Mute)) > 0.5;
-      for (let s = 0; s < len; s++) {
-        const a = 2 * Math.PI * s / len - Math.PI / 2, hit = bit(s), cur = s === step;
-        const d = cur ? 7 : hit ? (sel ? 6 : 5) : 2.5;
-        g.fillStyle = cur && !muted ? LED : hit ? (muted ? GRID : sel ? INK : DIM) : GRID;
-        g.fillRect(c + R[t] * Math.cos(a) - d / 2, c + R[t] * Math.sin(a) - d / 2, d, d);
+    const f = S.frame, pv = S.pv, chords = S.page === 'harmony';
+    if (!f || !pv) return;
+    const bpb = beatsPerBar(), cb = chordBeats(), nch = Math.max(1, S.chords.length), tk = inTouch(now), gh = S.ghost && tk < TOUCH_MS + 300 ? S.ghost : null, ga = gh ? faded(tk) : 0;
+    const L = chords ? 34 : 0, top = chords ? 34 : 18, vel = chords ? 0 : 24, bot = h - vel - 4, W = w - L - 2;
+    // pitch range: glides, so that the picture never jumps
+    let lo = 1e9, hi = -1e9;
+    const add = (q) => { lo = Math.min(lo, q.p); hi = Math.max(hi, q.p); };
+    pv.notes.forEach(add); if (gh) gh.notes.forEach(add);
+    if (lo > hi) { lo = 57; hi = 69; }
+    if (chords) { const T = TUN.info; lo = T && T.pitches && T.pitches.length ? T.pitches[0] : 60 + plain(gi(G.Tonic)); hi = lo + (T ? T.period / 100 : 12); }
+    else { const m = (lo + hi) / 2, r = Math.max(hi - lo + 4, 14) / 2; lo = m - r; hi = m + r; }
+    const V = S.pvView || (S.pvView = { lo, hi }); V.lo += (lo - V.lo) * 0.22; V.hi += (hi - V.hi) * 0.22;
+    const X = (b) => L + 1 + b / pv.span * W, Y = (p) => bot - 5 - (p - V.lo) / Math.max(1e-6, V.hi - V.lo) * (bot - top - 10);
+    // grid: steps, beats, bars
+    const st = chords ? 0 : stepBeats();
+    if (st && pv.span / st <= 72) { g.fillStyle = 'rgba(60,110,124,.16)'; for (let k = 0; k * st < pv.span; k++) g.fillRect(X(k * st), top, 1, bot - top); }
+    if (!chords || pv.span <= 32) for (let b = 0; b < pv.span; b++) { g.fillStyle = b % bpb ? 'rgba(60,110,124,.25)' : 'rgba(90,150,166,.5)'; g.fillRect(X(b), top - (b % bpb ? 0 : 6), 1, bot - top + (b % bpb ? 0 : 6)); }
+    // the scale, as lines (HARMONY)
+    if (chords) {
+      const T = TUN.info, P = T && T.pitches && T.pitches.length ? T.pitches : null;
+      g.font = font(9); g.textAlign = 'right';
+      if (P) P.forEach((p, k) => { const y = Y(p); g.fillStyle = 'rgba(60,110,124,.35)'; g.fillRect(L, y, W, 1); g.fillStyle = k === 0 || k === P.length - 1 ? INK : DIM; g.fillText(keyLabel(T.registers[4] + T.mode[k % T.mode.length]) || NOTE[((Math.round(p) % 12) + 12) % 12], L - 8, y + 3); });
+      g.textAlign = 'start';
+    }
+    // the chords above
+    const beat = f[2], cur = Math.floor(beat / cb) % nch, kc = Math.ceil(pv.span / cb - 1e-6), cw = cb / pv.span * W;
+    for (let k = 0; k < kc; k++) {
+      const abs0 = Math.floor(pv.from / cb + 1e-6) + k, idx = abs0 % nch, x = X(abs0 * cb - pv.from), on = f[58] > 0.5 && idx === cur && Math.floor(beat / cb) === abs0;
+      if (chords) {
+        g.fillStyle = 'rgba(90,150,166,.5)'; g.fillRect(x, 0, 1, bot);
+        if (on) { g.fillStyle = 'rgba(120,200,220,.05)'; g.fillRect(x, 0, cw, bot); }
+        g.fillStyle = on ? LED : INK;
+        if (cw < 62) { g.font = font(11, 700); g.fillText(degree(S.chords[idx]), x + 4, 20); }  // (the names are in the line above)
+        else { g.font = font(15, 700); g.fillText(clip(g, S.chords[idx] || '', cw - 8), x + 7, 15); g.font = font(9); g.fillStyle = DIM; g.fillText(degree(S.chords[idx]), x + 7, 27); }
+      } else if (cw > 24) { g.font = font(9); g.fillStyle = on ? INK : DIM; g.fillText(clip(g, S.chords[idx] || '', cw - 6), Math.max(X(0), x) + 4, 10); if (x > 2) { g.fillStyle = 'rgba(90,150,166,.5)'; g.fillRect(x, 0, 1, 12); } }
+    }
+    const NH = chords ? 7 : clamp((bot - top) / Math.max(12, V.hi - V.lo) * 0.8, 3.5, 8);
+    const muted = !chords && plain(si(S.track, SEQ.Mute)) > 0.5, pos = beat - pv.from, playing = f[58] > 0.5;
+    // before: outlines
+    if (gh) {
+      const r = pv.span / gh.span; g.strokeStyle = `rgba(210,243,251,${(0.5 * ga).toFixed(2)})`; g.lineWidth = 1;
+      gh.notes.forEach((q) => { if (q.kept) return; const x0 = X(Math.max(0, q.s * r)), x1 = Math.min(L + W, X(q.s * r + q.l * r)); if (x1 > x0) g.strokeRect(x0 + 0.5, Y(q.p) - NH / 2, Math.max(2, x1 - x0 - 2), NH); });
+    }
+    const note = (q, col, a) => {
+      const x0 = X(Math.max(0, q.s)), x1 = Math.min(L + W, X(q.s + q.l)); if (x1 <= x0 - 1) return;
+      g.globalAlpha = a; g.fillStyle = col; g.fillRect(x0, Y(q.p) - NH / 2, Math.max(2.5, x1 - x0 - 1.5), NH);
+      if (vel) { g.fillRect(x0, h - 1 - q.v * (vel - 5), 2, q.v * (vel - 5)); g.fillRect(x0 - 1, h - 2 - q.v * (vel - 5), 4, 2.5); }
+      g.globalAlpha = 1;
+    };
+    const e = ease((now - pv.t0) / MORPH);
+    if (e < 1) pv.gone.forEach((q) => note(q, INK, (1 - e) * 0.6));
+    pv.notes.forEach((q0) => {
+      const q = shown(q0, now, pv), sounding = playing && !muted && pos >= q0.s && pos < q0.s + Math.max(q0.l, 0.12);
+      const root = chords && (q0.v % 2) > 0.8, alt = chords && q0.v > 1.5;
+      let a = chords ? (root ? 1 : 0.62) : 0.5 + 0.5 * q.v; if (q.a != null) a *= q.a; if (muted) a *= 0.35;
+      note(chords ? { s: q.s, l: q.l, p: q.p, v: 0 } : q, sounding || alt || (chords && root) ? LED : INK, a);
+      if (q0.ch && ga > 0 && !(sounding && !chords)) note(chords ? { ...q, v: 0 } : q, LED, a * ga);
+    });
+    if (vel) { g.fillStyle = 'rgba(90,150,166,.35)'; g.fillRect(L, h - 1, W, 1); }
+    // playhead
+    if (pos >= 0 && pos <= pv.span) { g.fillStyle = LED; g.globalAlpha = playing ? 1 : 0.4; g.fillRect(X(pos), chords ? 0 : 12, 1.5, h); g.globalAlpha = 1; }
+    if (!pv.notes.length) { g.font = font(11, 700); g.fillStyle = DIM; g.fillText('NO NOTES · TURN PULSES UP', X(0) + 14, (top + bot) / 2); }
+  }
+  function clip(g, t, w) { if (g.measureText(t).width <= w) return t; while (t.length > 1 && g.measureText(t + '…').width > w) t = t.slice(0, -1); return t.length > 1 ? t + '…' : ''; }
+
+  // ---- HARMONY: the scale as a clock. The tonic is at the top; the notes of the scale are the dots, the chord of the
+  // moment the shape that joins its own.
+  function drawWheel({ g, w, h }, now) {
+    g.clearRect(0, 0, w, h);
+    const T = TUN.info, f = S.frame; if (!T || !f) return;
+    const m = w / 2, cy = h / 2, R = Math.min(m, cy) - 15, per = T.period || 1200;
+    const at = (c, r = R) => { const a = c / per * 2 * Math.PI - Math.PI / 2; return [m + r * Math.cos(a), cy + r * Math.sin(a)]; };
+    const cents = T.cents && T.cents.length ? T.cents : range(0, 12).map((k) => k * 100), mode = T.mode || [];
+    const tk = inTouch(now), ga = tk < TOUCH_MS + 300 ? faded(tk) : 0, hot = S.touch && ga ? kid(S.touch.i) : '';
+    g.strokeStyle = GRID; g.lineWidth = 1; g.beginPath(); g.arc(m, cy, R, 0, 7); g.stroke();
+    // a new key turns the names round the clock; the tonic stays at the top
+    const tonic = plain(gi(G.Tonic)); if (S.wheel == null) S.wheel = tonic;
+    let dt = ((tonic - S.wheel + 18) % 12) - 6; S.wheel += dt * 0.2; if (Math.abs(dt) < 0.01) S.wheel = tonic;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (!T.degree) for (let k = 0; k < 12; k++) { const rel = (((k - S.wheel) % 12) + 12) % 12, on = mode.includes(Math.round(rel) % 12), [x, y] = at(rel / 12 * per, R + 10); g.font = font(8.5, on ? 700 : 500); g.fillStyle = Math.round(rel) % 12 === 0 ? LED : on ? DIM : GRID; g.fillText(NOTE[k], x, y); }
+    // the chord being played
+    const pv = S.pv, pos = pv ? f[2] - pv.from : -1, base = T.pitches && T.pitches[0];
+    const now_ = pv && base != null ? pv.notes.filter((q) => pos >= q.s && pos < q.s + q.l) : [];
+    if (now_.length > 1) {
+      const pts = now_.map((q) => ((q.p - base) * 100 % per + per) % per).sort((a, b) => a - b).map((c) => at(c));
+      g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = 'rgba(255,122,46,.14)'; g.fill(); g.strokeStyle = LED; g.lineWidth = 1.5; g.stroke();
+    }
+    cents.forEach((c, k) => { const [x, y] = at(c), on = mode.includes(k), rt = now_.some((q) => Math.abs((((q.p - base) * 100 % per + per) % per) - c) < 6);
+      g.fillStyle = rt ? LED : on ? INK : GRID; g.beginPath(); g.arc(x, y, (on ? 4.2 : 1.8) + (hot === 'g.scale' && on ? 1.6 * ga : 0), 0, 7); g.fill(); });
+    g.textAlign = 'start'; g.textBaseline = 'alphabetic';
+  }
+
+  // ---- PATTERN: how the pattern works, one picture for each way of making notes. What the last control moves is lit.
+  function drawAlgo(C, now) {
+    const { g, w, h } = C, f = S.frame; g.clearRect(0, 0, w, h); if (!f) return;
+    const t = S.track, algo = plain(si(t, SEQ.Algo)), tk = inTouch(now), ga = tk < TOUCH_MS + 300 ? faded(tk) : 0, hot = S.touch && ga ? kid(S.touch.i) : '';
+    const q = (k) => plain(pid('t' + (t + 1) + '.' + k)), was = (k) => { const i = pid('t' + (t + 1) + '.' + k); return S.before && S.before.i === i && ga ? toPlain(i, S.before.n) : plain(i); };
+    const col = (...ids) => (ids.includes(hot) ? LED : null), step = f[8 + t * 8], playing = f[58] > 0.5, m = w / 2;
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.textAlign = 'center';
+    if (algo === 0) {
+      // the loop as a ring: its steps, the notes spread over them, the hand that goes round
+      const R = Math.min(m, h / 2) - 13, cy = h / 2, ang = (s, n) => 2 * Math.PI * s / n - Math.PI / 2, pt = (a, r) => [m + r * Math.cos(a), cy + r * Math.sin(a)];
+      const shape = (N, P, rot) => { const H = GL.hits(N, Math.min(P, N), rot % N); return { N, H, on: range(0, N).filter((k) => H[k]) }; };
+      const A = shape(q('steps'), q('pulses'), q('rotate')), B = shape(was('steps'), was('pulses'), was('rotate')), moved = A.N !== B.N || A.on.join() !== B.on.join();
+      // the ring turns from the old pattern to the new one
+      const key = A.N + ':' + A.on.join(), V = C.v || (C.v = { key: '', pos: [] });
+      const goal = A.on.map((k) => k / A.N);
+      if (V.key !== key) { V.from = goal.map((u, k) => { const p = V.pos[k]; return p == null ? u : p; }); V.key = key; V.t0 = V.t0 == null ? -1e9 : now; }
+      const e = ease((now - V.t0) / MORPH); V.pos = goal.map((u, k) => { const a = V.from[k]; let d = u - a; if (d > 0.5) d -= 1; if (d < -0.5) d += 1; return a + d * e; });
+      const poly = (us, stroke, fill, lw) => { if (us.length < 2) return; g.beginPath(); us.forEach((u, k) => { const [x, y] = pt(u * 2 * Math.PI - Math.PI / 2, R); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); };
+      if (moved && ga) { g.globalAlpha = ga * 0.7; g.setLineDash([3, 4]); poly(B.on.map((k) => k / B.N), DIM, null, 1); g.setLineDash([]); g.globalAlpha = 1; }
+      poly(V.pos, col('pulses', 'steps', 'rotate') || DIM, 'rgba(120,200,220,.05)', 1.2);
+      for (let k = 0; k < A.N; k++) { const [x, y] = pt(ang(k, A.N), R); g.fillStyle = hot === 'steps' ? LED : '#3a6a77'; g.beginPath(); g.arc(x, y, A.N > 32 ? 1.2 : 2, 0, 7); g.fill(); }
+      V.pos.forEach((u) => { const [x, y] = pt(u * 2 * Math.PI - Math.PI / 2, R); g.fillStyle = col('pulses', 'rotate') || INK; g.beginPath(); g.arc(x, y, A.N > 32 ? 3 : 5, 0, 7); g.fill(); });
+      if (q('repeats') > 0) V.pos.forEach((u) => { for (let r = 1; r <= Math.min(5, q('repeats')); r++) { const [x, y] = pt((u + r * 0.013 * (1 + 0.4 * r * -q('pace'))) * 2 * Math.PI - Math.PI / 2, R + 7); g.globalAlpha = 1 - r * 0.15; g.fillStyle = col('repeats', 'rtime', 'pace') || DIM; g.fillRect(x - 1, y - 1, 2, 2); g.globalAlpha = 1; } });
+      { const a = ang(q('rotate') % A.N, A.N), [x, y] = pt(a, R + 10); g.fillStyle = col('rotate') || DIM; g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill(); }
+      const [hx, hy] = pt(ang(step, A.N), R); g.strokeStyle = LED; g.lineWidth = 1.5; g.globalAlpha = playing ? 1 : 0.35; g.beginPath(); g.moveTo(m + (hx - m) * 0.42, cy + (hy - cy) * 0.42); g.lineTo(hx, hy); g.stroke(); g.globalAlpha = 1;
+      g.textBaseline = 'middle'; g.font = font(19, 700);
+      const a = String(Math.min(q('pulses'), A.N)), b = String(A.N); g.fillStyle = '#020304'; g.beginPath(); g.ellipse(m, cy + 1, Math.min(44, R * 0.62), 20, 0, 0, 7); g.fill(); g.fillStyle = col('pulses') || INK; g.textAlign = 'right'; g.fillText(a, m - 6, cy - 5); g.fillStyle = DIM; g.textAlign = 'center'; g.fillText('/', m, cy - 5); g.fillStyle = col('steps') || INK; g.textAlign = 'left'; g.fillText(b, m + 6, cy - 5);
+      g.textAlign = 'center'; g.font = font(8); g.fillStyle = DIM; g.fillText('NOTES / STEPS', m, cy + 11); g.textBaseline = 'alphabetic';
+    } else if (algo === 1) {
+      // the stages of the process as columns; the figure inside
+      const F = GL.FIGURES[q('gfig')], n = F.length, R = q('greps'), pr = q('gproc'), st = pr === 0 ? [n] : pr === 1 ? range(1, n) : pr === 2 ? range(1, n).reverse() : pr === 3 ? [...range(1, n), ...range(2, n - 2).reverse()] : [n, 2 * n, 3 * n, 2 * n];
+      let c = Math.max(0, step), k0 = 0; while (k0 < st.length - 1 && c >= st[k0] * R) { c -= st[k0] * R; k0++; } const inside = c % st[k0], rep_ = Math.floor(c / st[k0]) + 1;
+      const mx = Math.max(...st), bw = Math.min(26, (w - 8) / st.length), x0 = m - bw * st.length / 2, H = h - 62, ch = Math.min(13, H / mx);
+      st.forEach((s, k) => { for (let j = 0; j < s; j++) { const now_ = k === k0 && j === inside && playing; g.fillStyle = now_ ? LED : k === k0 ? INK : col('gproc', 'gfig') || '#3a6a77'; g.fillRect(x0 + k * bw + 1.5, H - (j + 1) * ch + 6, bw - 3, ch - 1.8); } });
+      const fw = Math.min(w - 20, n * 18), fx = m - fw / 2, mf = Math.max(2, ...F), fi = pr === 4 ? Math.floor(inside / [1, 2, 3, 2][k0]) % n : inside % n;
+      F.forEach((v, k) => { const x = fx + (k + 0.5) * fw / n, y = h - 20 - v / mf * 20; if (k) { g.strokeStyle = GRID; g.lineWidth = 1; g.beginPath(); g.moveTo(fx + (k - 0.5) * fw / n, h - 20 - F[k - 1] / mf * 20); g.lineTo(x, y); g.stroke(); } });
+      F.forEach((v, k) => { g.fillStyle = k === fi && playing ? LED : col('gfig') || INK; g.beginPath(); g.arc(fx + (k + 0.5) * fw / n, h - 20 - v / mf * 20, 2.8, 0, 7); g.fill(); });
+      g.font = font(8.5); g.fillStyle = col('greps') || DIM; g.fillText('EACH × ' + R + (playing ? '   NOW ' + rep_ : ''), m, h - 3);
+    } else if (algo === 2) {
+      // three hands: the melody, the small movement, the long low notes; one wave of loudness over them all
+      const O = GL.OSTINATI[q('fost')], N = 12, beat = f[2], bars = q('fswell'), bpb = beatsPerBar(), X = (u) => 6 + u * (w - 12);
+      const wave = (dep, u) => 1 - dep + dep * (0.35 + 0.65 * (0.5 - 0.5 * Math.cos(2 * Math.PI * u)));
+      const curve = (dep, c, lw) => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); for (let k = 0; k <= 60; k++) { const y = 34 - wave(dep, k / 60) * 28; k ? g.lineTo(X(k / 60), y) : g.moveTo(X(0), y); } g.stroke(); };
+      if (ga && hot === 'fswdep') { g.globalAlpha = ga * 0.6; g.setLineDash([3, 4]); curve(was('fswdep'), DIM, 1); g.setLineDash([]); g.globalAlpha = 1; }
+      curve(q('fswdep'), col('fswell', 'fswdep') || DIM, 1.6);
+      const u = (beat / (bars * bpb)) % 1; g.fillStyle = LED; g.globalAlpha = playing ? 1 : 0.4; g.beginPath(); g.arc(X(u), 34 - wave(q('fswdep'), u) * 28, 3.5, 0, 7); g.fill(); g.globalAlpha = 1;
+      const y1 = h * 0.3, y2 = h * 0.52, y3 = h - 30;
+      g.globalAlpha = 0.18 + 0.82 * q('fmel'); [[0.02, 0.2, 9], [0.28, 0.12, 2], [0.42, 0.16, 6], [0.6, 0.36, 0]].forEach(([a, l, y]) => { g.fillStyle = col('fmel') || INK; g.fillRect(X(a), y1 + y, l * (w - 12), 3.5); }); g.globalAlpha = 1;
+      const k1 = Math.floor((step % N + N) % N), ped = q('fped');
+      for (let k = 0; k < N; k++) { const play = k === 0 || hash01(k + 21) < q('fdens') + 0.05, brk = k >= 9 && q('fbreath') > 0.5; O[k % 4].forEach((v) => { const x = X((k + 0.3) / N), y = y2 + 24 - v * 8; g.fillStyle = k === k1 && playing ? LED : col('fost', 'fdens', 'fped') || INK; g.globalAlpha = play && !brk ? 1 : 0.16; g.beginPath(); g.arc(x, y, 2.7, 0, 7); g.fill(); if (ped > 0.05 && play && !brk) { g.globalAlpha = 0.35; g.fillRect(x, y - 0.6, Math.min(w - 6 - x, ped * ped * (w * 0.5)), 1.2); } g.globalAlpha = 1; }); }
+      g.fillStyle = col('fbass') || INK; g.globalAlpha = q('fbass') > 0.5 ? 1 : 0.15; g.fillRect(X(0), y3, (w - 12) * 0.49, 4); g.fillRect(X(0.51), y3, (w - 12) * 0.49, 4); g.globalAlpha = 1;
+      g.font = font(8); g.fillStyle = DIM; g.fillText('LOUDNESS · ' + bars + ' BARS', m, 46); g.fillText('MELODY · OSTINATO · LEFT HAND', m, h - 8);
+    } else {
+      // the track it listens to, above; what it makes of it, below
+      const src = q('bsrc'), so = 8 + src * 8, act = f[so + 2] || 0, mine = f[8 + t * 8 + 2] || 0, y1 = 34, y2 = h - 40, st = GL.BASS[q('bstyle')], rh = q('brhy');
+      const top_ = [0.05, 0.19, 0.31, 0.5, 0.62, 0.74, 0.88], bot_ = rh === 1 ? top_ : rh === 0 ? [0.05, 0.28, 0.5, 0.73] : [2, 3, 4, 5, 6, 7].slice(0, st.length > 5 ? 6 : 2).map((_, k, a) => 0.05 + k * 0.9 / a.length);
+      top_.forEach((u, k) => { g.fillStyle = act > 0.3 ? INK : DIM; g.fillRect(8 + u * (w - 16), y1 + [6, 0, 9, 3, 12, 5, 8][k], 10, 4); });
+      bot_.forEach((u, k) => { const v = st[k % st.length]; if (v == null) return; const x = 8 + u * (w - 16), y = y2 - v * 7; g.strokeStyle = GRID; g.lineWidth = 1; if (rh === 1) { g.beginPath(); g.moveTo(x + 4, y1 + 22); g.lineTo(x + 4, y - 5); g.stroke(); }
+        g.fillStyle = mine > 0.3 && playing ? LED : col('bstyle', 'brhy', 'bdens') || INK; g.fillRect(x, y, rh === 2 && bot_.length === 2 ? (w - 16) * 0.42 : (w - 16) / bot_.length * 0.7, 5); });
+      if (rh !== 1) { g.strokeStyle = DIM; g.lineWidth = 1.2; g.beginPath(); g.moveTo(m, y1 + 26); g.lineTo(m, y2 - 32); g.moveTo(m - 4, y2 - 37); g.lineTo(m, y2 - 32); g.lineTo(m + 4, y2 - 37); g.stroke(); }
+      g.font = font(10, 700); g.fillStyle = col('bsrc') || INK; g.fillText(src === t ? 'NO SOURCE' : 'LISTENS TO T' + (src + 1), m, 18); g.fillStyle = INK; g.fillText('T' + (t + 1) + ' ' + up(choiceEn(pid('t' + (t + 1) + '.bstyle'))), m, h - 14);
+    }
+    g.textAlign = 'start';
+  }
+  const hash01 = (k) => { const s = Math.sin(k * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  // ---- SOUND pages: the last control, large, with the value it had before
+  function buildCard(parent, w, h) {
+    const C = { box: el('div', 'card') }; C.lbl = el('div', 'lbl'); C.big = el('div', 'big'); C.name = document.createTextNode(''); C.val = el('em'); C.big.append(C.name, C.val);
+    C.box.append(C.lbl, C.big); parent.append(C.box);
+    C.cv = canvas(C.box, 0, 0, w, h); C.cv.c.style.position = 'relative'; C.more = el('div', 'lbl more'); C.box.append(C.more);
+    return C;
+  }
+  function drawCard(C, now) {
+    if (C.over) {  // small screens: over the page's own drawing, while a control moves
+      const on = !!S.touch && curBank().items.includes(S.touch.i) && now - S.touch.t < TOUCH_MS;
+      if (C.over.hidden === on) { C.over.hidden = !on; C.key = null; }
+      if (!on) return;
+    }
+    const items = curBank().items, h = S.hover != null ? items[S.hover] : null, i = h != null ? h : S.touch && items.includes(S.touch.i) ? S.touch.i : (items.find((q) => S.P[q].type === 0) ?? items[0]);
+    if (i == null || i < 0) return;
+    const d = S.P[i], kind = GL.kindOf(kid(i), d), tk = S.touch && S.touch.i === i ? now - S.touch.t : 1e9, moving = (tk < TOUCH_MS || h != null) && GL.moving(kind);
+    const ga = S.before && S.before.i === i && Math.abs(S.before.n - S.norm[i]) > 1e-4 && tk < TOUCH_MS + 300 ? faded(tk) : 0;
+    const key = i + '|' + S.norm[i] + '|' + LED + '|' + (moving || ga ? now : 0); if (C.key === key) return; C.key = key;
+    const { g, w } = C.cv, H = C.cv.h, z = 2.7;
+    if (C.name.data !== pname(i) + ' ') C.name.data = pname(i) + ' ';
+    setText(C.val, fmtVal(i, plain(i)));
+    setText(C.lbl, ga ? 'WAS ' + fmtVal(i, toPlain(i, S.before.n)) : tk < 1e8 ? 'LAST TOUCHED' : 'THIS CONTROL');
+    const mods = []; S.mods.forEach((m, k) => { if (m.has(i)) mods.push('LFO ' + (k + 1) + ' ' + (m.get(i) > 0 ? '+' : '−') + Math.round(Math.abs(m.get(i)) * 100) + ' %'); });
+    const routes = S.L.macros ? S.L.macros.filter(([m]) => m === i) : [];
+    setText(C.more, routes.length ? 'MOVES ' + routes.map(([, tg, dd]) => pname(tg) + (dd > 0 ? ' ↑' : ' ↓')).join(' · ') : mods.length ? mods.join(' · ') : '');
+    g.clearRect(0, 0, w, H);
+    const pic = (n, ink, hot, a) => { g.save(); g.globalAlpha = a; g.translate(4, 4); g.scale(z, z); GL.draw(g, kind, { w: (w - 8) / z, h: (H - 8) / z, n, v: toPlain(i, n), d, ph: moving ? (now / 1900) % 1 : null, ink, hot, lw: 0.7, ctx: { eng: ENGINES.indexOf(kid(i).split('.')[0]) } }); g.restore(); };
+    if (kind === 'choice' || kind === 'nth' || kind === 'model') {  // the names themselves
+      if (d.type === 2) {
+        const N = d.choices.length, cols = N > 14 ? 3 : N > 5 ? 2 : 1, rows = Math.max(5, Math.ceil(N / cols)), lh = Math.min(17, H / rows), v = plain(i), was = ga ? toPlain(i, S.before.n) : -1;
+        d.choices.forEach((c, k) => { const x = Math.floor(k / rows) * w / cols, y = (k % rows + 0.75) * lh; g.font = font(Math.min(10, lh - 2), k === v ? 700 : 500); g.fillStyle = k === v ? (tk < TOUCH_MS ? LED : INK) : k === was ? '#9cc3cd' : '#3f6b77'; g.fillText(clip(g, up(trc(d, c)), w / cols - 8), x + 1, y); });
+        return;
       }
     }
-  }
-  const NOTE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-  const noteName = (n) => NOTE[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
-  function drawRoll({ g, w, h }, lbl) {
-    g.clearRect(0, 0, w, h);
-    const f = S.frame; if (!f) return;
-    const bpb = parseInt(choiceName(gi(G.Bpb)), 10) || 4, span = bpb * 2;
-    const notes = [];
-    for (let k = 0; k < FR.nNotes; k++) {
-      const o = FR.notes + k * 4, st = f[o], en = f[o + 1], n = f[o + 2];
-      if (!n || st < -span - 2) continue;
-      notes.push([st, Math.min(en, 0.05), n, f[o + 3]]);
-    }
-    let lo = 127, hi = 0; notes.forEach((x) => { lo = Math.min(lo, x[2]); hi = Math.max(hi, x[2]); });
-    if (lo > hi) { lo = 48; hi = 72; }
-    lo -= 2; hi += 2; if (hi - lo < 14) { const m = (hi + lo) / 2; lo = m - 7; hi = m + 7; }
-    const X = (b) => (1 + b / span) * w, Y = (n) => h - 4 - ((n - lo) / (hi - lo)) * (h - 10);
-    const beat = f[2];
-    g.strokeStyle = '#0b1a1e'; g.lineWidth = 1;
-    for (let b = -Math.ceil(span); b <= 0; b++) {
-      const bb = Math.floor(beat) + b - beat, x = X(bb);
-      g.strokeStyle = (Math.floor(beat) + b) % bpb === 0 ? GRID : '#0b1a1e';
-      g.beginPath(); g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, h); g.stroke();
-    }
-    notes.forEach(([st, en, n, v], k) => {
-      const x0 = X(Math.max(st, -span)), x1 = Math.max(x0 + 3, X(en));
-      g.fillStyle = k === 0 && en > -0.02 ? LED : `rgba(210,243,251,${(0.45 + 0.55 * v).toFixed(2)})`;
-      g.fillRect(x0, Y(n) - 3, x1 - x0 - 1, 6);
-    });
-    g.fillStyle = LED; g.fillRect(w - 2, 0, 2, h);
-    const rng = notes.length ? noteName(Math.round(lo + 2)) + ' – ' + noteName(Math.round(hi - 2)) : 'SILENCE';
-    if (lbl.__r !== rng || lbl.__t !== S.track) {
-      lbl.__r = rng; lbl.__t = S.track; lbl.innerHTML = '';
-      lbl.append(el('span', null, 'T' + (S.track + 1) + '  ·  LAST 2 BARS'), el('span', null, rng));
-    }
+    if (ga) pic(S.before.n, 'rgba(0,0,0,0)', '#6f97a1', 0.65 * ga);
+    pic(S.norm[i], '#4f8290', tk < TOUCH_MS ? LED : INK, 1);
   }
   function drawTape(B) {
     const f = S.frame, R = B.reels; R.g.clearRect(0, 0, R.w, R.h);
@@ -1112,15 +1501,6 @@
     const n = S.speedHist.length;
     S.speedHist.forEach((v, k) => { const x = sp.w - (n - 1 - k) * (sp.w / 220), y = 8 + clamp(1 - Math.abs(v), -0.2, 1) * (sp.h - 12); k ? sp.g.lineTo(x, y) : sp.g.moveTo(x, y); });
     sp.g.stroke();
-    // reverb envelope from its Temps
-    const vb = B.verb, t = plain(pid('fx.rev.time'));
-    const pts = [[0, 1.35], [50, 3.7], [85, 15], [100, 89]];
-    let rt = 1.35; for (let k = 1; k < pts.length; k++) if (t <= pts[k][0]) { const [a0, r0] = pts[k - 1], [a1, r1] = pts[k]; rt = r0 * Math.pow(r1 / r0, (t - a0) / (a1 - a0)); break; }
-    vb.g.clearRect(0, 0, vb.w, vb.h); vb.g.strokeStyle = '#5b8f9c'; vb.g.lineWidth = 1; vb.g.beginPath();
-    const win = Math.max(4, Math.min(30, rt * 1.2));
-    for (let x = 2; x < vb.w; x += 3) { const ts = x / vb.w * win, a = Math.exp(-6.9 * ts / rt) * (0.55 + 0.45 * Math.abs(Math.sin(x * 0.9) * Math.sin(x * 0.37))); vb.g.moveTo(x, vb.h / 2 - a * (vb.h / 2 - 1)); vb.g.lineTo(x, vb.h / 2 + a * (vb.h / 2 - 1)); }
-    vb.g.stroke();
-    vb.g.fillStyle = DIM; vb.g.font = '10px "JetBrains Mono"'; vb.g.fillText('RT60 ≈ ' + rt.toFixed(1) + ' s', vb.w - 110, 11);
   }
   function drawLfo({ g, w, h }) {
     g.clearRect(0, 0, w, h);
@@ -1171,7 +1551,7 @@
     const f = S.frame, cols = 8, cw = w / cols;
     g.font = '700 10.5px "JetBrains Mono"'; g.textAlign = 'center';
     for (let k = 0; k < cols; k++) {
-      const x = k * cw + cw / 2, top = 6, bot = h - 34;
+      const x = k * cw + cw / 2 - (k < 6 && cw > 70 ? 8 : 0), top = 6, bot = h - 40, fw = Math.min(26, cw * 0.42);
       const isTrack = k < 6;
       const lvl = isTrack ? mi(k, MIX.Level) : gi(k === 6 ? G.EchoRet : G.RevRet);
       const meter = isTrack && f ? f[8 + k * 8 + 3] : 0;
@@ -1179,11 +1559,16 @@
       g.strokeStyle = GRID; g.strokeRect(x - 11.5, top + 0.5, 23, bot - top);
       if (isTrack) { const gr = g.createLinearGradient(0, bot, 0, top); gr.addColorStop(0, '#3fd6b4'); gr.addColorStop(1, INK); g.fillStyle = gr; g.fillRect(x - 11, bot - mh * (bot - top), 22, mh * (bot - top)); }
       const fy = bot - S.norm[lvl] * (bot - top);
-      g.fillStyle = LED; g.fillRect(x - 19, fy - 1, 38, 2);
+      g.fillStyle = LED; g.fillRect(x - Math.min(19, fw), fy - 1, 2 * Math.min(19, fw), 2);
+      if (isTrack) {  // where it sits between the speakers, what it sends to the echo, the reverb and the room
+        const px = x + plain(mi(k, MIX.Pan)) * fw; g.fillStyle = GRID; g.fillRect(x - fw, bot + 4, 2 * fw, 1); g.fillStyle = INK; g.fillRect(px - 1.5, bot + 2, 3, 5);
+        if (cw > 70) { g.font = font(7); g.fillStyle = DIM; ['E', 'R', 'S'].forEach((q, j) => g.fillText(q, x + 27 + j * 6, bot + 5)); g.font = '700 10.5px "JetBrains Mono"'; }
+        if (cw > 70) [MIX.Echo, MIX.Reverb, MIX.Space].forEach((q, j) => { const v = S.norm[mi(k, q)], bx = x + 25 + j * 6; g.fillStyle = GRID; g.fillRect(bx, top + 4, 3, bot - top - 8); g.fillStyle = S.touch && S.touch.i === mi(k, q) && performance.now() - S.touch.t < TOUCH_MS ? LED : DIM; g.fillRect(bx, bot - 4 - v * (bot - top - 8), 3, v * (bot - top - 8)); });
+      }
       const sel = isTrack && k === S.track, muted = isTrack && plain(si(k, SEQ.Mute)) > 0.5;
       g.fillStyle = sel ? LED : muted ? DIM : INK;
       g.fillText(isTrack ? 'T' + (k + 1) : k === 6 ? 'ECHO' : 'VERB', x, h - 19);
-      g.fillStyle = DIM; g.fillText(muted ? 'MUTED' : fmtVal(lvl, plain(lvl)), x, h - 4);
+      g.fillStyle = DIM; if (cw < 60) g.font = font(9); g.fillText(muted ? 'MUTED' : cw < 60 ? fmtVal(lvl, plain(lvl)).replace(/\.\d+ dB|\.0+$| dB/, '') : fmtVal(lvl, plain(lvl)), x, h - 4); g.font = '700 10.5px "JetBrains Mono"';
     }
     g.textAlign = 'start';
   }
@@ -1249,10 +1634,10 @@
     g.fillText('BRIDGE', 8, 14); g.fillText('FINGERBOARD', 8, h - 24);
     // the bow: a band at the contact height, its brightness from the speed, its thickness from the force
     const y = (b.active ? b.pos : 0.4) * (h - 30) + 4, th = 3 + 10 * (b.active ? b.pressure : 0.4);
-    g.fillStyle = b.active ? `rgba(255,122,46,${(0.35 + 0.65 * b.speed).toFixed(2)})` : 'rgba(111,151,161,.25)';
+    g.fillStyle = b.active ? `rgba(77,181,255,${(0.35 + 0.65 * b.speed).toFixed(2)})` : 'rgba(111,151,161,.25)';
     g.fillRect(0, y - th / 2, w, th);
     if (b.active) {
-      g.strokeStyle = 'rgba(255,208,168,.55)'; g.lineWidth = 2; g.beginPath();
+      g.strokeStyle = 'rgba(190,228,255,.6)'; g.lineWidth = 2; g.beginPath();
       b.trail.forEach(([x, yy], k) => { const px = x * w, py = yy * h; k ? g.lineTo(px, py) : g.moveTo(px, py); }); g.stroke();
     }
     // speed and force readouts
@@ -1262,8 +1647,8 @@
     const exi = bowParam('exciter'), bowed = exi < 0 || Math.round(plain(exi)) === 0;
     const hint = S.mode === 'phone' ? (!bowed ? 'PLAY THE NOTE PADS BELOW' : droning ? 'RUB LEFT ↔ RIGHT · UP = BRIDGE' : 'HOLD A NOTE PAD, RUB THE STRING')
       : !bowed ? 'PLAY THE NOTE PADS BELOW · THE STRING SHOWS THE SOUND'
-      : droning ? 'YOUR HAND IS THE BOW · RUB LEFT ↔ RIGHT, HIGHER = NEAR THE BRIDGE'
-      : 'HOLD CHORD OR A NOTE PAD, THEN RUB THE STRING WITH YOUR FINGER';
+      : droning ? 'YOUR HAND IS THE BOW · RUB LEFT ↔ RIGHT · UP = BRIDGE'
+      : 'PRESS HOLD OR A NOTE PAD, THEN RUB THE STRING';
     setText(B.hint, hint);
   }
 
@@ -1316,6 +1701,7 @@
       if (S.modNorm.size > S.watch.length) S.modNorm.clear();
       S.watch.forEach((i, k) => { const v = m.mods[k]; if (Math.abs(v - S.norm[i]) > 1e-4) S.modNorm.set(i, v); else S.modNorm.delete(i); });
     }
+    if (m.preview) onPreview(m.preview);
     if (m.chords != null) { try { S.chords = typeof m.chords === 'string' ? JSON.parse(m.chords) : JSON.parse(dec.decode(m.chords)); } catch (e) { /* ignore */ } }
     for (let k = 0; k < 4; k++) { const hh = S.lfoHist[k]; hh.push(f[4 + k]); if (hh.length > 240) hh.shift(); }
     S.speedHist.push(f[56]); if (S.speedHist.length > 220) S.speedHist.shift();
@@ -1329,7 +1715,8 @@
     S.lastDraw = now;
     updateChords();
     if (!S.stepDefs) updatePattern();
-    renderBodyForPage();
+    renderBodyForPage(now);
+    drawMovingGlyphs(now);
     updateLiveDots();
     if (!(S.flashUntil && performance.now() < S.flashUntil)) updateInfo();
     S.trows.forEach((r, t) => {
@@ -1410,7 +1797,7 @@
         }
       }
     }
-    updateTop(); if (S.page === 'voix') updateSteps(); if (S.page === 'sequence') updateBanks();
+    updateTop(); if (S.page === 'voix') updateSteps(); if (S.page === 'harmony' || S.page === 'sequence') { updateBanks(); updateEncoders(); }
     window.dispatchEvent(new CustomEvent('pnb-tuning', { detail: t }));
   }
   function tuningImportText(scl, kbm, name, select) {

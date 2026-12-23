@@ -61,7 +61,8 @@ private:
     std::vector<int> watch_;                // `watch` list, in the page's order
     std::vector<std::pair<int, float>> held_;  // notes held on the page keyboard (track, note)
     std::array<float, pnb::Engine::kUiFrameSize> frame_{};
-    uint32_t frameSerial_ = 0, stateSerial_ = 0;
+    uint32_t frameSerial_ = 0, stateSerial_ = 0, previewSerial_ = 0;
+    std::array<float, pnb::Engine::kPreviewSize> preview_{};
     std::string chords_;                    // last chord list sent
     uint32_t tuningSerial_ = 0;             // tuning the page knows (PenombreProcessor::tuningSerial)
     std::unique_ptr<juce::FileChooser> chooser_;

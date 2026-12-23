@@ -7,7 +7,13 @@ Le même cœur C++17 (aucune dépendance) est compilé :
 - en **plugin JUCE** : Standalone (APP), VST3, AU (macOS), LV2 (Linux) ;
 - en **WebAssembly** (SIMD) pour la **version navigateur** (AudioWorklet).
 
-L’**interface « Instrument »** (HTML/CSS/JS, en anglais) est la même partout : le navigateur l’affiche directement, le plugin l’embarque dans une WebView JUCE (`juce::WebBrowserComponent`). Une façade minimale (6 pads de pistes, 8 encodeurs numérotés, 16 pas, pages, 4 LFO) et un écran OLED qui porte toute l’information. Elle s’adapte à l’écran : façade complète (ordinateur, iPad à l’horizontale), tablette à la verticale, téléphone en une colonne. Protocole interface ↔ moteur : `docs/UI_BRIDGE.md`.
+L’**interface « Instrument »** (HTML/CSS/JS, en anglais) est la même partout : le navigateur l’affiche directement, le plugin l’embarque dans une WebView JUCE (`juce::WebBrowserComponent`). Une façade minimale (6 pads de pistes, 8 commandes, 16 pas, 7 pages, 4 LFO) et un écran OLED qui porte toute l’information.
+
+- **Deux moitiés, deux couleurs.** *SEQUENCER*, en orange, décide quelles notes sont jouées : **HARMONY** (les accords des six pistes), **PATTERN** (le motif de la piste), **MIDI OUT**. *SOUND*, en bleu, décide comment elles sonnent : **VOICE** (l’instrument de la piste), **MIX**, **FX**. *MODULATION* prend la couleur du LFO choisi. Toute la façade prend la couleur de la page affichée.
+- **Trois commandes.** Un potard pour une quantité, une fenêtre de sélection pour un choix (un clic sur une ligne la choisit ; un clic sur la ligne allumée ouvre la liste entière), un interrupteur pour marche / arrêt.
+- **Des schémas vivants.** Sous chaque commande, un petit dessin montre ce que fait le réglage à sa valeur actuelle ; il s’allume et s’anime pendant le geste (`web/assets/glyphs.js`). L’écran donne le nom du réglage, une phrase, et l’effet : sur PATTERN, les notes que la piste **va** jouer, calculées par le vrai séquenceur, glissent vers leur nouvelle place, avec le contour de l’état d’avant.
+
+Elle s’adapte à l’écran : façade complète (ordinateur, iPad à l’horizontale), tablette à la verticale, téléphone en une colonne. Protocole interface ↔ moteur : `docs/UI_BRIDGE.md`.
 
 ---
 
@@ -47,18 +53,18 @@ Toutes les valeurs passent par un registre unique (`ParamLayout`). Les identifia
 
 ### Séquenceur
 
-Chaque piste choisit un **algorithme** :
+Chaque piste choisit un **algorithme** (page *PATTERN*, commande *Pattern* ; à l’écran : *Euclid*, *Process*, *Ostinato*, *Bass*). Les noms de compositeurs ne servent qu’aux **progressions d’accords** (page *HARMONY*) :
 
 | Algorithme | Idée |
 |---|---|
-| **Euclide (T1)** | Pas / impulsions / rotation, répétitions avec rythme « balle qui rebondit » (temps, allure), voicing et styles d’arpège, hauteur / harmonie / phrase / mélodie, accents. |
-| **Glass** | Figures arpégées sur l’accord courant et *processus additif / soustractif* : la figure grandit ou rétrécit note par note, se répète N fois par étape, avec voix croisées (3:2, 4:3, octave) et conduite des voix entre accords. |
-| **Frahm** | Ostinato qui oscille entre deux notes de l’accord (intervalle de tierce à quinte), basse pédale, mélodie motivique dans un registre restreint, « houle » de vélocité, rubato, respirations et densité. |
-| **Basse** | Lit les notes jouées par une autre piste et en dérive une basse (fondamentale, quinte, octaves, marche, pédale, contrepoint…) avec son propre rythme et du portamento. |
+| **Euclid** (façon Torso T1) | Pas / impulsions / rotation, répétitions avec rythme « balle qui rebondit » (temps, allure), voicing et styles d’arpège, hauteur / harmonie / phrase / mélodie, accents. |
+| **Process** (répétitif, façon Glass) | Figures arpégées sur l’accord courant et *processus additif / soustractif* : la figure grandit ou rétrécit note par note, se répète N fois par étape, avec voix croisées (3:2, 4:3, octave) et conduite des voix entre accords. |
+| **Ostinato** (façon Frahm) | Ostinato qui oscille entre deux notes de l’accord (intervalle de tierce à quinte), basse pédale, mélodie motivique dans un registre restreint, « houle » de vélocité, rubato, respirations et densité. |
+| **Bass** | Lit les notes jouées par une autre piste et en dérive une basse (fondamentale, quinte, octaves, marche, pédale, contrepoint…) avec son propre rythme et du portamento. |
 
 **Harmonie** : tonique et gamme (10 modes), accordage (voir plus bas), style de progression, **nombre de changements de 1 à 8**, mesures par accord, variation et mutation (les cycles suivants se transforment peu à peu : relatif, sus, add9, renversements, emprunts). Le mode « accord au clavier » laisse un accord tenu au clavier remplacer la progression.
 
-**Extraction de basse** : dans l’onglet *Mixage*, choisissez la piste à suivre et la piste de destination, puis cliquez sur « Extraire la basse ». La destination passe en algorithme *Basse* avec un son de basse, à l’octave 2.
+**Extraction de basse** : page *MIX*, choisissez la piste à suivre, puis touchez l’un des pads *BASS → n* : la piste *n* jouera la basse. La destination passe en algorithme *Basse* avec un son de basse, à l’octave 2.
 
 ### Moteurs de voix
 
@@ -91,7 +97,7 @@ Chaque moteur choisit son facteur de suréchantillonnage (1×, 2× ou 4×) selon
 
 ### Modulation (façon Torso S4)
 
-Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libres ou synchronisés au tempo. Pour assigner : touchez un pad LFO (il clignote), puis tournez n’importe quel encodeur, sur n’importe quelle page. Le geste règle la profondeur, bipolaire ; un double‑clic retire l’assignation ; re-toucher le pad ou Échap désarme. Chaque LFO accepte 12 destinations. Les arcs de couleur autour des encodeurs montrent la plage modulée, et la LED blanche la valeur instantanée.
+Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libres ou synchronisés au tempo. Pour assigner : touchez un pad LFO (il clignote), puis tournez n’importe quelle commande, sur n’importe quelle page. Le geste règle la profondeur, bipolaire ; un double‑clic retire l’assignation ; re-toucher le pad ou Échap désarme. Chaque LFO accepte 12 destinations. Les arcs de couleur autour des potards montrent la plage modulée, et la LED blanche la valeur instantanée.
 
 ### Expression
 
@@ -102,13 +108,13 @@ Quatre LFO (sinus, triangle, rampes, carré, aléatoire, lissé, dérive), libre
 
 ### Accordages microtonaux
 
-Paramètre **Accordage** (page SEQ, banque *TUNING* ; le chemin en haut de l’écran, *TUNING ▸ LOAD SCALA ▾*, ouvre le menu d’import) : 12-TET, Pythagoricien, Mésotonique 1/4, Werckmeister III, Vallotti, Kirnberger III, Juste 5 et 7-limite, maqam Rast, Bayati, Hijaz, Saba, Sikah, makam Hicaz et Uşşak (53 commas), dastgah Shur et Segah, ragas Yaman, Bhairav, Bhairavi, 22 shrutis, série harmonique, slendro et pelog (mesures de gamelans), Thaï 7-EDO, 19/22/24/31/53-EDO, Bohlen–Pierce, Carlos Alpha et Beta, ou une gamme **Scala** (.scl + .kbm) importée par fichier ou glisser-déposer (gardée dans l’état du plugin et dans le navigateur). Réglages : *Dosage* (fondu 12-TET → accordage), *Ancrage* (tonique ou Do pour les tempéraments), *Diapason* (La 400–480 Hz), *MTS-ESP* (le plugin suit un maître ou en devient un).
+Paramètre **Accordage** (page *HARMONY*, banque *TUNING* ; le chemin en haut de l’écran, *TUNING ▸ LOAD SCALA ▾*, ouvre le menu d’import) : 12-TET, Pythagoricien, Mésotonique 1/4, Werckmeister III, Vallotti, Kirnberger III, Juste 5 et 7-limite, maqam Rast, Bayati, Hijaz, Saba, Sikah, makam Hicaz et Uşşak (53 commas), dastgah Shur et Segah, ragas Yaman, Bhairav, Bhairavi, 22 shrutis, série harmonique, slendro et pelog (mesures de gamelans), Thaï 7-EDO, 19/22/24/31/53-EDO, Bohlen–Pierce, Carlos Alpha et Beta, ou une gamme **Scala** (.scl + .kbm) importée par fichier ou glisser-déposer (gardée dans l’état du plugin et dans le navigateur). Réglages : *Dosage* (fondu 12-TET → accordage), *Ancrage* (tonique ou Do pour les tempéraments), *Diapason* (La 400–480 Hz), *MTS-ESP* (le plugin suit un maître ou en devient un).
 
 Les séquenceurs pensent en **touches** ; l’accordage les change en hauteurs. Les accordages à 12 cases gardent toute l’harmonie d’origine (bit pour bit en 12-TET) et ne changent que la justesse ; les autres (5, 7, 13, 22, 31, 53 pas…, périodes autres que l’octave) font travailler progressions, accords et quatre algorithmes sur les degrés d’un mode de l’accordage. Détails, sources et limites : `docs/TUNING.md`.
 
 ### Séquenceur MIDI
 
-Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI » la voix n’est plus calculée), un **canal**, une transposition et une tessiture (page **MIDI** : un tableau des six pistes, un pad par piste pour passer de *INT* à *MIDI* puis *BOTH*, *CLOCK*, *OUTPUT* pour choisir la sortie, *PANIC*). Les hauteurs microtonales passent en **MPE** (un canal par note, pitch bend ±48), en **MIDI Tuning Standard** (accord temps réel de chaque touche par SysEx) ou en touches brutes pour un synthé accordé pareil (ou client MTS-ESP). **Horloge MIDI** (24 par noire, start / continue / stop, position) qui suit l’hôte. Plugin : bus de sortie MIDI (application autonome : *Options*, sortie MIDI) ; navigateur : **Web MIDI** (choix de la sortie, envoi horodaté aligné sur le son). Aucune note bloquée aux changements de canal, de destination ou à l’arrêt. Détails : `docs/MIDI.md`.
+Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI » la voix n’est plus calculée), un **canal**, une transposition et une tessiture (page **MIDI OUT** : un tableau des six pistes, un pad par piste pour passer de *INT* à *MIDI* puis *BOTH*, *CLOCK*, *OUTPUT* pour choisir la sortie, *PANIC*). Les hauteurs microtonales passent en **MPE** (un canal par note, pitch bend ±48), en **MIDI Tuning Standard** (accord temps réel de chaque touche par SysEx) ou en touches brutes pour un synthé accordé pareil (ou client MTS-ESP). **Horloge MIDI** (24 par noire, start / continue / stop, position) qui suit l’hôte. Plugin : bus de sortie MIDI (application autonome : *Options*, sortie MIDI) ; navigateur : **Web MIDI** (choix de la sortie, envoi horodaté aligné sur le son). Aucune note bloquée aux changements de canal, de destination ou à l’arrêt. Détails : `docs/MIDI.md`.
 
 ---
 
@@ -124,7 +130,7 @@ Chaque piste a une **Destination** (voix interne, MIDI, les deux — en « MIDI 
 - **Version** : écrite une seule fois, dans `core/src/Version.h` (le tag doit correspondre). Les notes de
   version viennent de `CHANGELOG.md`.
 - **Publier une version** : changer `core/src/Version.h`, ajouter la section dans `CHANGELOG.md`, pousser,
-  puis sur GitHub : *Actions › macOS › Run workflow*, cocher *Publier* (ou pousser un tag `v0.3.0`).
+  puis sur GitHub : *Actions › macOS › Run workflow*, cocher *Publier* (ou pousser un tag `v0.4.0`).
 - **Mises à jour dans l’instrument** (`plugin/src/Updater.*`) : un clic sur PÉNOMBRE (en haut à gauche) ouvre
   le menu À propos. L’application et les plug-ins demandent à l’API GitHub la dernière version (au plus une
   fois par jour, désactivable ; aucune donnée envoyée hors de la requête), téléchargent le DMG dans

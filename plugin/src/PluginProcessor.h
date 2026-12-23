@@ -105,6 +105,9 @@ public:
     void removeUiFrameConsumer() { uiFrameConsumers_.fetch_sub(1); }
     /// Copies the newest frame (kUiFrameSize floats) if it is newer than `serial`; updates `serial`.
     bool copyUiFrame(float* dest, uint32_t& serial) const;
+    /// The newest preview (Engine::preview), if it changed since `serial`; returns its number of floats, else 0.
+    int copyPreview(float* dest, uint32_t& serial) const;
+    std::atomic<int> previewTrack{-1};       // Engine::setPreviewTrack, applied by the audio thread
     std::atomic<int> scopeTrack{0};          // track whose scope / notes go into the frame (-1 = none)
     std::atomic<uint32_t> stateSerial{0};    // incremented by setStateInformation
 
@@ -170,6 +173,9 @@ private:
     mutable juce::SpinLock uiFrameLock_;  // audio thread: try-lock only
     std::array<float, pnb::Engine::kUiFrameSize> uiFrame_{}, uiFrameWork_{};
     uint32_t uiFrameSerial_ = 0;
+    std::array<float, pnb::Engine::kPreviewSize> preview_{};  // guarded by uiFrameLock_
+    int previewFloats_ = 0, previewTrackNow_ = -1;
+    uint32_t previewSerial_ = 0;
     int uiFrameInterval_ = 800, uiFrameCountdown_ = 0;
 
     juce::AudioBuffer<float> scratch_;
